@@ -58,7 +58,7 @@
             <li class="nav-item">
                 <a class="nav-link"
                    href="{{ route('targetField.index', ['prj' => $prj, 'sid' => $sid]) }}">
-                   <i class="fa-solid fa-arrows-down-to-people"></i> Imposta Target
+                   <i class="fa-solid fa-arrows-down-to-people me-1"></i> Imposta Target
                 </a>
             </li>
 
