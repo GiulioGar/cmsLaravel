@@ -1813,16 +1813,134 @@ public function applyMissingGeo()
 public function getUnconfirmedList()
 {
     $rows = $this->unconfirmedActiveZeroQuery()
-        ->select('user_id', 'email', 'reg_date', 'confirm')
+        ->select('user_id', 'email', 'reg_date', 'confirm', 'birth_date', 'pwd')
         ->orderBy('reg_date', 'desc')
         ->limit(2000)
         ->get();
+
+    $risk = $this->unconfirmedFraudRisk($rows);
+
+    $rows = $rows->map(function ($row) use ($risk) {
+        unset($row->pwd, $row->birth_date);
+        $r = $risk[$row->user_id] ?? ['level' => 'none', 'reasons' => []];
+        $row->risk_level = $r['level'];
+        $row->risk_reasons = $r['reasons'];
+        return $row;
+    })->values();
 
     return response()->json([
         'success' => true,
         'count' => $rows->count(),
         'rows' => $rows,
     ]);
+}
+
+/**
+ * Rischio antifrode "incrociato" tra i soli iscritti non confermati passati
+ * in input (stesso elenco del tile "Email di conferma non ricevuta"):
+ * nessuna query aggiuntiva, lavora sui campi gia' letti da t_user_info.
+ *
+ * Tre segnali verificabili sui dati del form di iscrizione, scelti perche'
+ * su questa tabella non esiste una colonna IP di registrazione:
+ *  - stesso hash pwd tra email diverse: password identica su piu' account
+ *    (segnale quasi certo -> "alto rischio")
+ *  - stessa data di nascita tra email diverse
+ *  - email testualmente molto simili sullo stesso domain (variante/refuso
+ *    per bypassare un controllo di univocita')
+ * Gli ultimi due, da soli, restano "sospetto": su un panel grande possono
+ * capitare per coincidenza.
+ *
+ * Soglia di similarita' email 82%, coerente con la soglia gia' usata per il
+ * similarity-check di FieldQuality (vedi memoria fieldquality_similarity).
+ */
+private const EMAIL_SIMILARITY_THRESHOLD = 82;
+
+private function unconfirmedFraudRisk($rows): array
+{
+    $byPwd = [];
+    $byBirth = [];
+    $byDomain = [];
+
+    foreach ($rows as $row) {
+        $uid = $row->user_id;
+
+        $pwd = trim((string) ($row->pwd ?? ''));
+        if ($pwd !== '') {
+            $byPwd[$pwd][] = $uid;
+        }
+
+        $birth = trim((string) ($row->birth_date ?? ''));
+        if ($birth !== '' && $birth !== '0000-00-00') {
+            $byBirth[$birth][] = $uid;
+        }
+
+        $email = strtolower(trim((string) ($row->email ?? '')));
+        if ($email !== '' && strpos($email, '@') !== false) {
+            [$local, $domain] = explode('@', $email, 2);
+            $byDomain[$domain][] = ['user_id' => $uid, 'local' => $local];
+        }
+    }
+
+    $emailMatches = [];
+    foreach ($byDomain as $entries) {
+        $count = count($entries);
+        for ($i = 0; $i < $count; $i++) {
+            for ($j = $i + 1; $j < $count; $j++) {
+                $a = $entries[$i];
+                $b = $entries[$j];
+
+                if ($a['local'] === $b['local']) {
+                    continue;
+                }
+
+                similar_text($a['local'], $b['local'], $pct);
+
+                if ($pct >= self::EMAIL_SIMILARITY_THRESHOLD) {
+                    $emailMatches[$a['user_id']][] = $b['user_id'];
+                    $emailMatches[$b['user_id']][] = $a['user_id'];
+                }
+            }
+        }
+    }
+
+    $risk = [];
+
+    foreach ($rows as $row) {
+        $uid = $row->user_id;
+        $reasons = [];
+        $level = 'none';
+
+        $pwd = trim((string) ($row->pwd ?? ''));
+        if ($pwd !== '' && count($byPwd[$pwd] ?? []) > 1) {
+            $others = array_values(array_diff($byPwd[$pwd], [$uid]));
+            if (!empty($others)) {
+                $reasons[] = 'Password identica a: ' . implode(', ', $others);
+                $level = 'high';
+            }
+        }
+
+        $birth = trim((string) ($row->birth_date ?? ''));
+        if ($birth !== '' && $birth !== '0000-00-00' && count($byBirth[$birth] ?? []) > 1) {
+            $others = array_values(array_diff($byBirth[$birth], [$uid]));
+            if (!empty($others)) {
+                $reasons[] = 'Stessa data di nascita di: ' . implode(', ', $others);
+                $level = $level === 'high' ? 'high' : 'suspect';
+            }
+        }
+
+        if (!empty($emailMatches[$uid])) {
+            $others = array_values(array_unique($emailMatches[$uid]));
+            $reasons[] = 'Email simile a quella di: ' . implode(', ', $others);
+            $level = $level === 'high' ? 'high' : 'suspect';
+        }
+
+        $risk[$uid] = [
+            'level' => $level,
+            'reasons' => $reasons,
+        ];
+    }
+
+    return $risk;
 }
 
 public function getImplausibleAgeList()

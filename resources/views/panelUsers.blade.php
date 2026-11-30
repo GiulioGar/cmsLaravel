@@ -120,16 +120,29 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
-                <p class="text-muted small mb-3">
+                <p class="text-muted small mb-2">
                     Iscritti risultati <strong>non attivi</strong> negli ultimi 6 mesi: in alcuni casi l'email di conferma non arriva mai.
                     Verifica e abilita manualmente chi ritieni valido.
+                </p>
+                <p class="text-muted small mb-3">
+                    La colonna <strong>Rischio</strong> incrocia password, data di nascita ed email simili tra gli iscritti di questa lista:
+                    <span class="badge bg-danger">Alto rischio</span> password identica a un altro account,
+                    <span class="badge bg-warning text-dark">Sospetto</span> data di nascita o email simile condivisa. Passa il mouse sul badge per i dettagli.
                 </p>
                 <div id="unconfirmedLoader" class="text-center py-4">
                     <div class="spinner-border text-secondary mb-2" style="width:1.8rem;height:1.8rem;"></div>
                     <div class="text-muted small">Caricamento in corso...</div>
                 </div>
                 <div class="table-responsive d-none" id="unconfirmedTableWrap">
-                    <div class="d-flex justify-content-end mb-2">
+                    <div class="d-flex justify-content-end gap-2 mb-2">
+                        <button type="button" id="btnEnableAllExceptHigh" class="btn btn-sm btn-outline-warning"
+                                title="Abilita tutti tranne le righe 'Alto rischio' (password duplicata).">
+                            <i class="bi bi-check2-circle me-1"></i>Abilita tutti tranne alto rischio
+                        </button>
+                        <button type="button" id="btnEnableAllExceptSuspect" class="btn btn-sm btn-outline-danger"
+                                title="Abilita solo le righe senza alcuna segnalazione: esclude sia 'Sospetto' che 'Alto rischio'.">
+                            <i class="bi bi-shield-check me-1"></i>Abilita tutti tranne sospetti
+                        </button>
                         <button type="button" id="btnEnableAllUnconfirmed" class="btn btn-sm btn-success">
                             <i class="bi bi-check-all me-1"></i>Abilita tutti
                         </button>
@@ -141,6 +154,7 @@
                                 <th>Email</th>
                                 <th>Iscrizione</th>
                                 <th>Email confermata</th>
+                                <th>Rischio</th>
                                 <th class="text-end">Azione</th>
                             </tr>
                         </thead>
@@ -1550,18 +1564,30 @@ $(document).ready(function () {
                 $('#unconfirmedTableWrap').removeClass('d-none');
 
                 if (!response.success || !response.rows.length) {
-                    $('#unconfirmedTableBody').html('<tr><td colspan="5" class="text-center text-muted py-3">Nessun iscritto da segnalare.</td></tr>');
+                    $('#unconfirmedTableBody').html('<tr><td colspan="6" class="text-center text-muted py-3">Nessun iscritto da segnalare.</td></tr>');
                     return;
+                }
+
+                function riskBadge(level, reasons) {
+                    reasons = reasons || [];
+                    if (level === 'high') {
+                        return '<span class="badge bg-danger" data-bs-toggle="tooltip" title="' + reasons.join(' • ').replace(/"/g, '&quot;') + '">Alto rischio</span>';
+                    }
+                    if (level === 'suspect') {
+                        return '<span class="badge bg-warning text-dark" data-bs-toggle="tooltip" title="' + reasons.join(' • ').replace(/"/g, '&quot;') + '">Sospetto</span>';
+                    }
+                    return '<span class="text-muted small">—</span>';
                 }
 
                 let html = '';
                 response.rows.forEach(function (row) {
                     html += `
-                        <tr data-uid="${row.user_id}">
+                        <tr data-uid="${row.user_id}" data-risk="${row.risk_level || 'none'}">
                             <td class="fw-bold">${row.user_id}</td>
                             <td>${row.email ?? ''}</td>
                             <td>${row.reg_date ?? ''}</td>
                             <td>${parseInt(row.confirm, 10) === 1 ? '<span class="text-success">Sì</span>' : '<span class="text-danger">No</span>'}</td>
+                            <td>${riskBadge(row.risk_level, row.risk_reasons)}</td>
                             <td class="text-end">
                                 <button type="button" class="btn btn-sm btn-outline-success btn-enable-user">
                                     <i class="bi bi-check-circle me-1"></i>Abilita
@@ -1572,11 +1598,14 @@ $(document).ready(function () {
                 });
 
                 $('#unconfirmedTableBody').html(html);
+
+                [].slice.call(document.querySelectorAll('#unconfirmedTableBody [data-bs-toggle="tooltip"]'))
+                    .forEach(function (el) { new bootstrap.Tooltip(el); });
             },
             error: function () {
                 $('#unconfirmedLoader').addClass('d-none');
                 $('#unconfirmedTableWrap').removeClass('d-none');
-                $('#unconfirmedTableBody').html('<tr><td colspan="5" class="text-center text-danger py-3">Errore nel caricamento.</td></tr>');
+                $('#unconfirmedTableBody').html('<tr><td colspan="6" class="text-center text-danger py-3">Errore nel caricamento.</td></tr>');
             }
         });
     }
@@ -1614,20 +1643,21 @@ $(document).ready(function () {
         });
     });
 
-    $('#btnEnableAllUnconfirmed').on('click', function () {
-        const bulkBtn = $(this);
-        const rows = $('#unconfirmedTableBody tr[data-uid]').toArray();
-
+    function bulkEnableRows(bulkBtn, rows, idleLabelHtml) {
         if (!rows.length) return;
 
+        const otherBtns = $('#btnEnableAllUnconfirmed, #btnEnableAllExceptHigh, #btnEnableAllExceptSuspect').not(bulkBtn);
         bulkBtn.prop('disabled', true);
+        otherBtns.prop('disabled', true);
+
         let done = 0;
         let failed = 0;
 
         function next() {
             if (!rows.length) {
                 loadAnomaliesSummary();
-                bulkBtn.prop('disabled', false).html('<i class="bi bi-check-all me-1"></i>Abilita tutti');
+                bulkBtn.prop('disabled', false).html(idleLabelHtml);
+                otherBtns.prop('disabled', false);
                 if (failed > 0) {
                     alert(failed + ' utenti non abilitati per errore su ' + (done + failed) + '.');
                 }
@@ -1651,6 +1681,21 @@ $(document).ready(function () {
         }
 
         next();
+    }
+
+    $('#btnEnableAllUnconfirmed').on('click', function () {
+        const rows = $('#unconfirmedTableBody tr[data-uid]').toArray();
+        bulkEnableRows($(this), rows, '<i class="bi bi-check-all me-1"></i>Abilita tutti');
+    });
+
+    $('#btnEnableAllExceptHigh').on('click', function () {
+        const rows = $('#unconfirmedTableBody tr[data-uid]').not('[data-risk="high"]').toArray();
+        bulkEnableRows($(this), rows, '<i class="bi bi-check2-circle me-1"></i>Abilita tutti tranne alto rischio');
+    });
+
+    $('#btnEnableAllExceptSuspect').on('click', function () {
+        const rows = $('#unconfirmedTableBody tr[data-uid]').not('[data-risk="high"], [data-risk="suspect"]').toArray();
+        bulkEnableRows($(this), rows, '<i class="bi bi-shield-check me-1"></i>Abilita tutti tranne sospetti');
     });
 
     // --- Modale: Età poco credibile ---
