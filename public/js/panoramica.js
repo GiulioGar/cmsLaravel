@@ -494,6 +494,7 @@
         $('pnCompleteNote').title = 'Interviste complete che hanno risposto alla domanda';
 
         disposeTextTooltips($('pnCompleteBody'));
+        updateCompleteExport(q, dist);
 
         if (dist.base === 0) {
             $('pnCompleteBody').innerHTML = emptyInline('Nessuna intervista completa ha ancora risposto a questa domanda');
@@ -585,6 +586,10 @@
         return html + '</tbody></table></div>';
     }
 
+    function capitalize(text) {
+        return text.charAt(0).toUpperCase() + text.slice(1);
+    }
+
     function renderOpen(dist) {
         var html = '';
         if (dist.stats) {
@@ -601,7 +606,70 @@
             html += '<div class="pn-info"><i class="fas fa-pen me-1"></i>' + fmtInt(dist.non_numeric)
                 + ' risposte testuali (non numeriche) su ' + fmtInt(dist.base) + '.</div>';
         }
+        if (dist.noise > 0) {
+            html += '<div class="pn-info"><i class="fas fa-circle-minus me-1"></i>' + fmtInt(dist.noise)
+                + ' risposte senza contenuto ("non so", "nessuno", ecc., in qualsiasi lingua), escluse dalle percentuali qui sotto.</div>';
+        }
+
+        var contentCount = (dist.non_numeric || 0) - (dist.noise || 0);
+
+        if (dist.sample_too_small) {
+            if (contentCount > 0) {
+                html += '<div class="pn-info">Solo ' + fmtInt(contentCount)
+                    + ' risposte con contenuto: campione troppo piccolo per mostrare le più frequenti.</div>';
+            }
+        } else if (dist.top_texts && dist.top_texts.length) {
+            html += '<div class="pn-open-group-head">'
+                + '<span class="pn-open-group-title">Risposte testuali più frequenti</span>'
+                + '<i class="fas fa-circle-info pn-open-info" data-bs-toggle="tooltip" data-bs-html="true" '
+                + 'data-bs-custom-class="pn-split-tooltip" title="' + esc(OPEN_SPLIT_TOOLTIP) + '"></i>'
+                + '</div>';
+
+            var textLabels = dist.top_texts.map(function (t) { return capitalize(t.label); });
+            var textCounts = dist.top_texts.map(function (t) { return t.count; });
+            html += '<div class="pn-open-sub">'
+                + '<div class="pn-open-sub-head"><span class="pn-open-sub-title"><i class="fas fa-quote-right"></i>Risposte intere più date</span></div>'
+                + renderBars(textLabels, textCounts, contentCount)
+                + '</div>';
+
+            if (dist.top_words && dist.top_words.length) {
+                var wordLabels = dist.top_words.map(function (t) { return capitalize(t.label); });
+                var wordCounts = dist.top_words.map(function (t) { return t.count; });
+                html += '<div class="pn-open-sub">'
+                    + '<div class="pn-open-sub-head"><span class="pn-open-sub-title"><i class="fas fa-tags"></i>Parole più ricorrenti</span></div>'
+                    + renderBars(wordLabels, wordCounts, contentCount)
+                    + '</div>';
+            }
+        }
         return html || emptyInline('Nessuna risposta');
+    }
+
+    // Tooltip statico (sempre lo stesso contenuto, non dipende dalla domanda):
+    // spiega con un esempio la differenza tra le due liste qui sopra.
+    // Niente <table>: il sanitizer HTML dei tooltip Bootstrap lo rimuoverebbe.
+    var OPEN_SPLIT_TOOLTIP = '<div class="pn-split-tooltip-content">'
+        + '<div class="pn-split-tooltip-row"><i class="fas fa-quote-right"></i><div>'
+        + '<b>Risposte intere</b><br>Conta le frasi scritte in modo quasi identico.'
+        + '<span class="pn-split-tooltip-ex">"troppo caro" e "caro" → frasi diverse, non si somma</span>'
+        + '</div></div>'
+        + '<div class="pn-split-tooltip-row"><i class="fas fa-tags"></i><div>'
+        + '<b>Parole più ricorrenti</b><br>Conta ogni parola anche se compare in frasi diverse.'
+        + '<span class="pn-split-tooltip-ex">"prezzo alto" e "prezzo eccessivo" → "prezzo" conta 2 volte</span>'
+        + '</div></div>'
+        + '</div>';
+
+    // Mostra/nasconde il link "Esporta risposte" nell'header del box Report
+    // complete: solo per domande aperte con una Top list da esportare.
+    function updateCompleteExport(q, dist) {
+        var link = $('pnCompleteExport');
+        var canExport = q.type === 'open' && config.exportOpenUrl && dist.top_texts && dist.top_texts.length;
+        link.classList.toggle('d-none', !canExport);
+        if (canExport) {
+            link.href = config.exportOpenUrl
+                + '?prj=' + encodeURIComponent(config.prj)
+                + '&sid=' + encodeURIComponent(config.sid)
+                + '&question_id=' + encodeURIComponent(q.id);
+        }
     }
 
     function stat(key, value) {

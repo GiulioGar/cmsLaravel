@@ -474,9 +474,11 @@ class PanoramicaService
                 ];
             }
 
+            $lang = $interview['tags']['lang'] ?? null;
+
             if ($statusKey === 'complete') {
                 $baseBefore = $complete['base'];
-                $answer = $this->accumulate($complete, $question, $parts);
+                $answer = $this->accumulate($complete, $question, $parts, $lang);
                 $answered = $complete['base'] > $baseBefore;
 
                 if ($day !== null) {
@@ -506,13 +508,13 @@ class PanoramicaService
                         if (!isset($crossDist[$category])) {
                             $crossDist[$category] = $this->emptyDistribution($question);
                         }
-                        $this->accumulate($crossDist[$category], $question, $parts);
+                        $this->accumulate($crossDist[$category], $question, $parts, $lang);
                     }
                 }
             } elseif ($interview['exit_qid'] === $qid) {
                 // Uscita (screenout/quotafull) avvenuta proprio su questa domanda
                 $exitCounts[$statusKey]++;
-                $this->accumulate($exits[$statusKey], $question, $parts);
+                $this->accumulate($exits[$statusKey], $question, $parts, $lang);
                 if ($day !== null) {
                     $daily[$day][$statusKey]++;
                 }
@@ -539,6 +541,43 @@ class PanoramicaService
             'daily'       => $daily,
             'cross'       => $cross !== null ? $this->finalizeCross($cross, $crossDist, $crossMissing, $type) : null,
         ];
+    }
+
+    /**
+     * Esporta in CSV le risposte grezze (non normalizzate) di una domanda
+     * aperta, una riga per intervista che ha risposto, per la ricodifica
+     * manuale fuori sistema. Stream riga per riga sullo stesso elenco file
+     * usato per l'analisi, senza caricare le interviste in memoria.
+     */
+    public function streamOpenAnswersCsv(string $prj, string $sid, array $question): void
+    {
+        $qid = $question['id'];
+        $out = fopen('php://output', 'w');
+        fwrite($out, "\xEF\xBB\xBF"); // BOM: Excel apre l'UTF-8 correttamente
+        fputcsv($out, ['IID', 'UID', 'Stato', 'Lingua', 'Risposta'], ';');
+
+        $files = $this->sre->getSreFiles($this->sre->resolveResultsDirectory($prj, $sid));
+        foreach ($files as $file) {
+            $interview = $this->readInterview($file);
+            if ($interview === null || !isset($interview['rows'][$qid])) {
+                continue;
+            }
+
+            $value = $this->openValue($interview['rows'][$qid]);
+            if ($value === '') {
+                continue;
+            }
+
+            fputcsv($out, [
+                $interview['iid'] ?? '',
+                $interview['uid'] ?? '',
+                $this->statusKey($interview['status']) ?? 'altro',
+                $interview['tags']['lang'] ?? '',
+                $value,
+            ], ';');
+        }
+
+        fclose($out);
     }
 
     /**
@@ -617,10 +656,11 @@ class PanoramicaService
             if ($interview === null || $interview['status'] !== self::STATUS_COMPLETE) {
                 continue;
             }
+            $lang = $interview['tags']['lang'] ?? null;
             foreach ($questions as $q) {
                 $qid = $q['id'];
                 if (isset($interview['rows'][$qid])) {
-                    $this->accumulate($dists[$qid], $q, $interview['rows'][$qid]);
+                    $this->accumulate($dists[$qid], $q, $interview['rows'][$qid], $lang);
                 }
             }
         }
@@ -699,6 +739,8 @@ class PanoramicaService
             'rows'     => $rows,
             'exit_qid' => $exitQid,
             'tags'     => $tags,
+            'iid'      => $header[$columns['iid']] ?? null,
+            'uid'      => $header[$columns['uid']] ?? null,
         ];
     }
 
@@ -723,14 +765,14 @@ class PanoramicaService
             ];
         }
 
-        return ['base' => 0, 'values' => [], 'non_numeric' => 0];
+        return ['base' => 0, 'values' => [], 'non_numeric' => 0, 'noise' => 0, 'texts' => [], 'words' => []];
     }
 
     /**
      * Aggiunge una riga risposta alla distribuzione. Per le choice restituisce
      * gli indici selezionati (riusati per la serie giornaliera).
      */
-    private function accumulate(array &$dist, array $question, array $parts): array
+    private function accumulate(array &$dist, array $question, array $parts, ?string $lang = null): array
     {
         $type = $question['type'];
 
@@ -775,10 +817,234 @@ class PanoramicaService
         $number = $this->toNumber($parts);
         if ($number !== null) {
             $dist['values'][] = $number;
-        } else {
-            $dist['non_numeric']++;
+            return [];
         }
+
+        $dist['non_numeric']++;
+        $norm = $this->normalizeOpenText($this->openValue($parts));
+        if ($norm === '') {
+            return [];
+        }
+
+        if ($this->isNoiseAnswer($norm, $lang)) {
+            $dist['noise']++;
+            return [];
+        }
+
+        $dist['texts'][$norm] = ($dist['texts'][$norm] ?? 0) + 1;
+        foreach ($this->tokenizeWords($norm, $lang) as $word) {
+            $dist['words'][$word] = ($dist['words'][$word] ?? 0) + 1;
+        }
+
         return [];
+    }
+
+    /**
+     * Normalizza una risposta aperta testuale per raggruppare le risposte
+     * identiche a meno di maiuscole/spazi/punteggiatura finale (es. "Si",
+     * "si ", "SI." finiscono tutte nello stesso bucket "si").
+     */
+    private function normalizeOpenText(string $text): string
+    {
+        $text = mb_strtolower(trim($text), 'UTF-8');
+        $text = preg_replace('/\s+/u', ' ', $text);
+        $text = trim($text, " \t\n\r\0\x0B.,;:!?");
+
+        return $text;
+    }
+
+    // Risposte "senza contenuto" valide in qualsiasi lingua (sigle, segnaposto)
+    private const NOISE_UNIVERSAL = ['-', '--', '.', '...', 'x', 'xx', '0', '/', 'na', 'n/a', '?', 'nd', 'n.d.'];
+
+    // Equivalenti di "non so / nessuno / niente" nelle lingue principali del panel
+    // (vedi mapping paesi in fieldControl.blade.php). Se la lingua dell'intervista
+    // non e' in lista, controlliamo comunque su tutte per non perdere il rumore.
+    private const NOISE_ANSWERS = [
+        'it' => ['non so', 'nessuno', 'nessuna', 'niente', 'boh', 'nulla', 'non saprei', 'non ricordo', 'ns', 'n.s.'],
+        'en' => ['dont know', "don't know", 'i dont know', "i don't know", 'none', 'nothing', 'no idea', 'not sure', 'dk'],
+        'fr' => ['je ne sais pas', 'aucun', 'aucune', 'rien', 'ne sais pas', 'nsp'],
+        'de' => ['weiss nicht', 'weiß nicht', 'keine', 'keiner', 'nichts', 'keine ahnung', 'kein'],
+        'es' => ['no se', 'no sé', 'ninguno', 'ninguna', 'nada', 'no lo se', 'no lo sé'],
+        'pt' => ['nao sei', 'não sei', 'nenhum', 'nenhuma', 'nada'],
+        'nl' => ['weet niet', 'geen', 'niets'],
+    ];
+
+    private function isNoiseAnswer(string $norm, ?string $lang): bool
+    {
+        if (in_array($norm, self::NOISE_UNIVERSAL, true)) {
+            return true;
+        }
+
+        $langKey = $lang ? strtolower(substr($lang, 0, 2)) : null;
+        if ($langKey !== null && isset(self::NOISE_ANSWERS[$langKey])) {
+            return in_array($norm, self::NOISE_ANSWERS[$langKey], true);
+        }
+
+        // Lingua non mappata: controlliamo su tutte le liste, meglio un falso
+        // positivo occasionale che lasciare "non so" tradotto tra le risposte di contenuto
+        foreach (self::NOISE_ANSWERS as $list) {
+            if (in_array($norm, $list, true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Parole-vuote principali per il conteggio di frequenza delle singole parole
+    private const STOPWORDS = [
+        'it' => ['il', 'lo', 'la', 'le', 'gli', 'di', 'da', 'del', 'della', 'dei', 'delle', 'un', 'una', 'uno', 'e', 'ed', 'o', 'che', 'non', 'per', 'con', 'come', 'ma', 'si', 'mi', 'ti', 'ci', 'sono', 'era', 'anche', 'più', 'meno', 'molto', 'poco', 'questo', 'questa', 'quello', 'quella', 'in', 'su', 'tra', 'fra', 'ho', 'ha'],
+        'en' => ['the', 'a', 'an', 'of', 'and', 'or', 'to', 'is', 'are', 'was', 'were', 'it', 'that', 'this', 'in', 'on', 'for', 'with', 'as', 'not', 'but', 'be', 'very', 'so', 'too', 'you', 'we', 'they'],
+        'fr' => ['le', 'la', 'les', 'un', 'une', 'de', 'des', 'et', 'ou', 'que', 'qui', 'est', 'sont', 'pas', 'ne', 'pour', 'avec', 'ce', 'cette', 'en', 'dans', 'du', 'au', 'aux'],
+        'de' => ['der', 'die', 'das', 'und', 'oder', 'ist', 'sind', 'nicht', 'ein', 'eine', 'mit', 'für', 'auf', 'zu', 'von', 'im', 'den', 'dem', 'des'],
+        'es' => ['el', 'la', 'los', 'las', 'un', 'una', 'de', 'y', 'o', 'que', 'es', 'son', 'no', 'para', 'con', 'en', 'del', 'al'],
+    ];
+
+    private const WORD_MIN_LENGTH = 3;
+
+    /**
+     * Tokenizza una risposta aperta in parole per il conteggio di frequenza,
+     * escludendo numeri e le parole-vuote della lingua dell'intervista (se nota).
+     */
+    private function tokenizeWords(string $norm, ?string $lang): array
+    {
+        $words = preg_split('/[^\p{L}\p{N}]+/u', $norm, -1, PREG_SPLIT_NO_EMPTY);
+        if (empty($words)) {
+            return [];
+        }
+
+        $langKey = $lang ? strtolower(substr($lang, 0, 2)) : null;
+        $stop = ($langKey !== null && isset(self::STOPWORDS[$langKey])) ? self::STOPWORDS[$langKey] : [];
+
+        $out = [];
+        foreach ($words as $word) {
+            if (mb_strlen($word, 'UTF-8') < self::WORD_MIN_LENGTH || is_numeric($word) || in_array($word, $stop, true)) {
+                continue;
+            }
+            $out[] = $word;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Toglie gli accenti latini piu' comuni, solo per il confronto di
+     * similarita' tra risposte (non per la visualizzazione).
+     */
+    private function foldAccents(string $text): string
+    {
+        static $map = [
+            'à' => 'a', 'á' => 'a', 'â' => 'a', 'ã' => 'a', 'ä' => 'a', 'å' => 'a',
+            'è' => 'e', 'é' => 'e', 'ê' => 'e', 'ë' => 'e',
+            'ì' => 'i', 'í' => 'i', 'î' => 'i', 'ï' => 'i',
+            'ò' => 'o', 'ó' => 'o', 'ô' => 'o', 'õ' => 'o', 'ö' => 'o',
+            'ù' => 'u', 'ú' => 'u', 'û' => 'u', 'ü' => 'u',
+            'ý' => 'y', 'ÿ' => 'y', 'ñ' => 'n', 'ç' => 'c', 'ß' => 'ss',
+        ];
+
+        return strtr($text, $map);
+    }
+
+    /**
+     * Confronta due risposte (gia' senza accenti) e dice se sono abbastanza
+     * simili da essere la stessa risposta scritta in modo leggermente diverso
+     * (es. "costoso" / "troppo costoso"). Soglia 82%, stessa usata altrove nel
+     * progetto per il similarity check tra risposte (vedi FieldQuality).
+     */
+    private function textsAreSimilar(string $a, string $b): bool
+    {
+        if ($a === $b) {
+            return true;
+        }
+        if (mb_strlen($a, 'UTF-8') < 4 || mb_strlen($b, 'UTF-8') < 4) {
+            return false;
+        }
+
+        similar_text($a, $b, $percent);
+
+        return $percent >= 82.0;
+    }
+
+    // Oltre questo numero di testi distinti non proviamo piu' ad accorpare per
+    // similarita': il confronto a coppie diventerebbe troppo costoso e le
+    // risposte piu' rare in coda non cambierebbero comunque la Top 10
+    const OPEN_CLUSTER_POOL = 50;
+
+    /**
+     * Accorpa risposte testuali molto simili tra loro (refuso, variante con
+     * parola in piu', maiuscole diverse non gia' normalizzate) sotto l'etichetta
+     * piu' frequente delle due, per non spezzettare il conteggio.
+     */
+    private function clusterSimilarTexts(array $texts): array
+    {
+        arsort($texts);
+        $keys = array_keys($texts);
+        $pool = array_slice($keys, 0, self::OPEN_CLUSTER_POOL);
+        $rest = array_slice($keys, self::OPEN_CLUSTER_POOL);
+
+        $clusters = [];
+        $folded = [];
+
+        foreach ($pool as $text) {
+            $textFolded = $this->foldAccents($text);
+            $matched = null;
+
+            foreach ($folded as $rep => $repFolded) {
+                if ($this->textsAreSimilar($textFolded, $repFolded)) {
+                    $matched = $rep;
+                    break;
+                }
+            }
+
+            if ($matched !== null) {
+                $clusters[$matched] += $texts[$text];
+            } else {
+                $clusters[$text] = $texts[$text];
+                $folded[$text] = $textFolded;
+            }
+        }
+
+        foreach ($rest as $text) {
+            $clusters[$text] = $texts[$text];
+        }
+
+        return $clusters;
+    }
+
+    // Percentuali del Top risposte/parole calcolate sulla base delle sole
+    // risposte di contenuto (testuali - rumore), non sul totale generico
+    const OPEN_TOP_MIN_SAMPLE = 10;
+    const OPEN_TOP_LIMIT = 10;
+    const OPEN_TOP_MIN_COUNT = 2;
+
+    /**
+     * Prende i conteggi grezzi (testo/parola => n) e restituisce la Top N con
+     * percentuale sulla base data; sotto la soglia minima di occorrenze (o oltre
+     * il limite) i conteggi finiscono tutti in un'unica voce "Altro".
+     */
+    private function buildTopBuckets(array $counts, int $base): array
+    {
+        arsort($counts);
+
+        $top = [];
+        $otherCount = 0;
+        foreach ($counts as $label => $count) {
+            if (count($top) < self::OPEN_TOP_LIMIT && $count >= self::OPEN_TOP_MIN_COUNT) {
+                $top[$label] = $count;
+            } else {
+                $otherCount += $count;
+            }
+        }
+
+        $out = [];
+        foreach ($top as $label => $count) {
+            $out[] = ['label' => $label, 'count' => $count, 'pct' => $base > 0 ? round($count / $base * 100, 1) : 0];
+        }
+        if ($otherCount > 0) {
+            $out[] = ['label' => 'Altro', 'count' => $otherCount, 'pct' => $base > 0 ? round($otherCount / $base * 100, 1) : 0];
+        }
+
+        return $out;
     }
 
     private function openValue(array $parts): string
@@ -852,10 +1118,27 @@ class PanoramicaService
             ];
         }
 
+        // Percentuali calcolate sulle sole risposte "di contenuto" (testuali
+        // meno il rumore "non so / nessuno / ..."), altrimenti il rumore
+        // diluirebbe artificialmente le percentuali delle risposte vere.
+        $contentCount = $dist['non_numeric'] - $dist['noise'];
+        $sampleTooSmall = $contentCount < self::OPEN_TOP_MIN_SAMPLE;
+
+        $topTexts = [];
+        $topWords = [];
+        if (!$sampleTooSmall) {
+            $topTexts = $this->buildTopBuckets($this->clusterSimilarTexts($dist['texts']), $contentCount);
+            $topWords = $this->buildTopBuckets($dist['words'], $contentCount);
+        }
+
         return [
-            'base'        => $dist['base'],
-            'non_numeric' => $dist['non_numeric'],
-            'stats'       => $stats,
+            'base'              => $dist['base'],
+            'non_numeric'       => $dist['non_numeric'],
+            'noise'             => $dist['noise'],
+            'stats'             => $stats,
+            'top_texts'         => $topTexts,
+            'top_words'         => $topWords,
+            'sample_too_small'  => $sampleTooSmall,
         ];
     }
 

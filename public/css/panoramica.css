@@ -73,6 +73,16 @@
     color: var(--pn-ink);
 }
 .pn-card-base{ font-size: .82rem; font-weight: 600; color: var(--pn-muted); white-space: nowrap; }
+.pn-card-head-right{ display: flex; align-items: center; gap: .9rem; margin-left: auto; }
+.pn-card-export{
+    display: inline-flex; align-items: center; gap: .35rem;
+    font-size: .78rem; font-weight: 700; white-space: nowrap;
+    color: var(--pn-accent); text-decoration: none;
+    padding: .35rem .7rem; border-radius: 8px;
+    border: 1px solid var(--pn-accent); background: rgba(37, 99, 235, .06);
+    transition: background .15s ease;
+}
+.pn-card-export:hover{ background: rgba(37, 99, 235, .12); text-decoration: none; }
 .pn-card-body{ padding: 1rem 1.2rem 1.15rem; }
 .pn-card-note{ font-size: .8rem; color: var(--pn-muted); }
 .pn-card-foot{ margin-top: .9rem; font-size: .78rem; color: var(--pn-faint); }
@@ -436,6 +446,29 @@
 .pn-stat-key{ font-size: .8rem; color: var(--pn-muted); font-weight: 600; }
 .pn-stat-val{ font-size: 1.25rem; font-weight: 800; color: var(--pn-ink); font-variant-numeric: tabular-nums; }
 .pn-info{ font-size: .84rem; color: var(--pn-muted); margin-top: .7rem; }
+
+/* Risposte aperte: due blocchi distinti (frasi intere / parole singole),
+   ciascuno in un riquadro proprio per non farli leggere come un'unica lista */
+.pn-open-group-head{ display: flex; align-items: center; gap: .4rem; margin-top: 1rem; }
+.pn-open-group-title{ font-size: .8rem; font-weight: 700; color: var(--pn-muted); text-transform: uppercase; letter-spacing: .03em; }
+.pn-open-info{ color: var(--pn-muted); font-size: .85rem; cursor: help; }
+.pn-open-sub{ background: var(--pn-bg-soft); border: 1px solid var(--pn-line); border-radius: 12px; padding: .9rem 1rem .4rem; margin-top: .6rem; }
+.pn-open-sub-head{ margin-bottom: .5rem; }
+.pn-open-sub-title{ font-size: .82rem; font-weight: 700; color: var(--pn-ink); }
+.pn-open-sub-title i{ color: var(--pn-accent); margin-right: .4rem; }
+
+/* Tooltip statico che spiega la differenza tra le due liste sopra */
+.pn-split-tooltip .tooltip-inner{ background-color: #1f2937 !important; color: #fff !important; text-align: left; max-width: 300px; padding: 10px 12px; }
+.pn-split-tooltip.bs-tooltip-auto[x-placement^=top] .tooltip-arrow::before,
+.pn-split-tooltip.bs-tooltip-auto[x-placement^=bottom] .tooltip-arrow::before,
+.pn-split-tooltip.bs-tooltip-auto[x-placement^=left] .tooltip-arrow::before,
+.pn-split-tooltip.bs-tooltip-auto[x-placement^=right] .tooltip-arrow::before,
+.pn-split-tooltip .tooltip-arrow::before{ background-color: #1f2937 !important; }
+.pn-split-tooltip-content{ display: flex; flex-direction: column; gap: .6rem; }
+.pn-split-tooltip-row{ display: flex; gap: .55rem; align-items: flex-start; }
+.pn-split-tooltip-row i{ margin-top: .2rem; color: #93c5fd; font-size: .8rem; }
+.pn-split-tooltip-row b{ color: #fff; }
+.pn-split-tooltip-ex{ display: block; margin-top: .25rem; color: #fde68a; font-size: .76rem; font-style: italic; }
 
 /* Uscite: un tab-icona per stato (un solo stato alla volta), sempre e solo
    icone su una riga - l'etichetta e il numero restano nel tooltip, mai nel

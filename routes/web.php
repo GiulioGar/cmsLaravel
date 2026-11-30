@@ -227,6 +227,7 @@ Route::middleware(['auth.custom'])->group(function () {
     Route::get('/fieldControl/panoramica', [PanoramicaController::class, 'index'])->name('panoramica.index');
     Route::get('/fieldControl/panoramica/question', [PanoramicaController::class, 'question'])->name('panoramica.question');
     Route::get('/fieldControl/panoramica/family', [PanoramicaController::class, 'family'])->name('panoramica.family');
+    Route::get('/fieldControl/panoramica/export-open', [PanoramicaController::class, 'exportOpen'])->name('panoramica.exportOpen');
 
     // ============================================
     // PREMI PANEL

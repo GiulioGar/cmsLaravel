@@ -240,7 +240,12 @@ foreach ($sidebarEntries as $i => $entry) {
                     <section class="pn-card" id="pnCompleteCard">
                         <div class="pn-card-head">
                             <div class="pn-card-title"><i class="fas fa-circle-check pn-ico pn-ico--complete"></i>Report complete</div>
-                            <div class="pn-card-base" id="pnCompleteNote"></div>
+                            <div class="pn-card-head-right">
+                                <a class="pn-card-export d-none" id="pnCompleteExport" href="#" target="_blank" rel="noopener">
+                                    <i class="fas fa-file-csv me-1"></i>Esporta risposte
+                                </a>
+                                <div class="pn-card-base" id="pnCompleteNote"></div>
+                            </div>
                         </div>
                         <div class="pn-card-body" id="pnCompleteBody"></div>
                     </section>
@@ -363,7 +368,8 @@ foreach ($sidebarEntries as $i => $entry) {
         prj: @json($prj),
         sid: @json($sid),
         questionUrl: @json(route('panoramica.question')),
-        familyUrl: @json(route('panoramica.family'))
+        familyUrl: @json(route('panoramica.family')),
+        exportOpenUrl: @json(route('panoramica.exportOpen'))
     };
 </script>
 <script src="{{ asset('js/panoramica.js') }}?v={{ @filemtime(public_path('js/panoramica.js')) }}"></script>

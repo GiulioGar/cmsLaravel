@@ -69,6 +69,33 @@ class PanoramicaController extends Controller
     }
 
     /**
+     * Export CSV delle risposte grezze di una domanda aperta (IID, UID,
+     * stato, lingua, risposta), per la ricodifica manuale fuori sistema.
+     */
+    public function exportOpen(Request $request, PrimisApiService $primis, PanoramicaService $panoramica)
+    {
+        $prj = (string) $request->query('prj');
+        $sid = (string) $request->query('sid');
+        $questionId = (int) $request->query('question_id');
+
+        if ($prj === '' || $sid === '' || $questionId <= 0) {
+            abort(404);
+        }
+
+        $catalog = $panoramica->getQuestionCatalog($primis, $prj, $sid);
+        $question = $panoramica->findQuestion($catalog, $questionId);
+        if ($question === null || $question['type'] !== 'open') {
+            abort(404);
+        }
+
+        $filename = 'risposte_aperte_' . $sid . '_q' . $questionId . '.csv';
+
+        return response()->streamDownload(function () use ($panoramica, $prj, $sid, $question) {
+            $panoramica->streamOpenAnswersCsv($prj, $sid, $question);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    /**
      * Vista aggregata di una famiglia loop (es. Q12p per tutti i personaggi):
      * una riga per domanda del ciclo, invece di aprirle una per una.
      */
