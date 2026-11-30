@@ -199,25 +199,143 @@ class PanelQualityController extends Controller
             return $map;
         };
 
-        $sharedBirthUids       = $uidToFlag($groupBy($group['membri'], fn ($m) => $m['birth_date']));
-        $sharedCityUids        = $uidToFlag($groupBy($group['membri'], fn ($m) => $m['city'] ? trim(mb_strtolower($m['city'])) : null));
-        $sharedRegDayUids      = $uidToFlag($groupBy($group['membri'], fn ($m) => $m['reg_date'] ? substr($m['reg_date'], 0, 10) : null));
-        $sharedProvenienzaUids = $uidToFlag($groupBy($group['membri'], fn ($m) => $m['provenienza'] ? trim(mb_strtolower($m['provenienza'])) : null));
+        // Campi extra per lo score, non ancora presenti in $group['membri']
+        // (che viene da buildDuplicatiData(), condiviso con altre view — niente
+        // select aggiuntive lì, si recuperano qui solo per i pochi uid del gruppo).
+        $extra = DB::table('t_user_info')
+            ->whereIn('user_id', $uids)
+            ->select('user_id', 'pwd', 'paypalEmail', 'gender', 'province_id', 'points', 'actions')
+            ->get()
+            ->keyBy('user_id');
 
-        $members = array_map(function ($m) use ($ipsByUid, $sharedIpUids, $sharedBirthUids, $sharedCityUids, $sharedRegDayUids, $sharedProvenienzaUids) {
-            $m['ips']              = $ipsByUid[$m['uid']] ?? [];
-            $m['flag_ip']          = isset($sharedIpUids[$m['uid']]);
-            $m['flag_birth']       = isset($sharedBirthUids[$m['uid']]);
-            $m['flag_city']        = isset($sharedCityUids[$m['uid']]);
-            $m['flag_reg_day']     = isset($sharedRegDayUids[$m['uid']]);
-            $m['flag_provenienza'] = isset($sharedProvenienzaUids[$m['uid']]);
+        $membriFull = array_map(function ($m) use ($extra) {
+            $e = $extra->get($m['uid']);
+            $m['pwd']         = $e->pwd ?? null;
+            $m['paypalEmail'] = $e->paypalEmail ?? null;
+            $m['gender']      = $e->gender ?? null;
+            $m['province_id'] = $e->province_id ?? null;
+            $m['points']      = $e->points ?? null;
+            $m['actions']     = $e->actions ?? null;
             return $m;
         }, $group['membri']);
 
+        $sharedBirthUids       = $uidToFlag($groupBy($membriFull, fn ($m) => $m['birth_date']));
+        $sharedCityUids        = $uidToFlag($groupBy($membriFull, fn ($m) => $m['city'] ? trim(mb_strtolower($m['city'])) : null));
+        $sharedRegDayUids      = $uidToFlag($groupBy($membriFull, fn ($m) => $m['reg_date'] ? substr($m['reg_date'], 0, 10) : null));
+        $sharedProvenienzaUids = $uidToFlag($groupBy($membriFull, fn ($m) => $m['provenienza'] ? trim(mb_strtolower($m['provenienza'])) : null));
+
+        // Hash password da ignorare come segnale: password vuota o tra le più comuni
+        // (verificato sui dati reali — un singolo hash di md5('') copriva 6.156 account
+        // attivi: usarlo come segnale di frode genera un falso positivo enorme).
+        $pwdBlacklist = array_map('md5', [
+            '', '123456', 'password', '12345678', 'qwerty', '123456789', '12345',
+            '1234567', 'admin', 'abc123', 'letmein', '111111', '000000', 'password1',
+            'iloveyou', 'monkey', '123123', 'welcome', '1234', '123',
+        ]);
+        $sharedPwdUids = $uidToFlag($groupBy($membriFull, function ($m) use ($pwdBlacklist) {
+            $pwd = trim((string) ($m['pwd'] ?? ''));
+            if ($pwd === '' || in_array($pwd, $pwdBlacklist, true)) {
+                return null;
+            }
+            return $pwd;
+        }));
+
+        $sharedPaypalUids = $uidToFlag($groupBy($membriFull, fn ($m) => $m['paypalEmail'] ? trim(mb_strtolower($m['paypalEmail'])) : null));
+
+        $sharedGenderProvinceUids = $uidToFlag($groupBy($membriFull, function ($m) {
+            if (empty($m['gender']) || empty($m['province_id'])) {
+                return null;
+            }
+            return $m['gender'] . '|' . $m['province_id'];
+        }));
+
+        $sharedPointsActionsUids = $uidToFlag($groupBy($membriFull, function ($m) {
+            // Solo se entrambi > 0: un match 0/0 tra account mai attivati non è un segnale.
+            if (empty($m['points']) || empty($m['actions'])) {
+                return null;
+            }
+            return $m['points'] . '|' . $m['actions'];
+        }));
+
+        // Email: alias Gmail (punti/+ ignorati) normalizzati sullo stesso domain;
+        // per gli altri domain la chiave è l'email stessa, quindi copre anche i
+        // duplicati esatti senza una regola separata.
+        $normalizeEmailAlias = function ($email) {
+            if (!$email || strpos($email, '@') === false) {
+                return null;
+            }
+            [$local, $domain] = explode('@', strtolower(trim($email)), 2);
+            if (in_array($domain, ['gmail.com', 'googlemail.com'], true)) {
+                $local  = explode('+', $local)[0];
+                $local  = str_replace('.', '', $local);
+                $domain = 'gmail.com';
+            }
+            return $local . '@' . $domain;
+        };
+        $sharedEmailAliasUids = $uidToFlag($groupBy($membriFull, fn ($m) => $normalizeEmailAlias($m['email'] ?? null)));
+
+        // ── Score complessivo del gruppo ─────────────────────────────────────
+        // Pesi cumulativi: nessun segnale da solo decide (vedi audit — la password
+        // condivisa grezza, senza blacklist, genera moltissimi falsi positivi).
+        $signals = [
+            ['flag' => $sharedIpUids,            'weight' => 35, 'label' => 'IP di prelievo condiviso'],
+            ['flag' => $sharedPwdUids,            'weight' => 35, 'label' => 'Password identica'],
+            ['flag' => $sharedPaypalUids,         'weight' => 25, 'label' => 'Email PayPal condivisa'],
+            ['flag' => $sharedEmailAliasUids,     'weight' => 15, 'label' => 'Email identica o alias equivalente'],
+            ['flag' => $sharedPointsActionsUids,  'weight' => 10, 'label' => 'Stesso punteggio e numero di azioni'],
+            ['flag' => $sharedBirthUids,          'weight' => 10, 'label' => 'Stessa data di nascita'],
+            ['flag' => $sharedRegDayUids,         'weight' => 10, 'label' => 'Registrati lo stesso giorno'],
+            ['flag' => $sharedProvenienzaUids,    'weight' => 8,  'label' => 'Stessa provenienza'],
+            ['flag' => $sharedGenderProvinceUids, 'weight' => 7,  'label' => 'Stesso genere e provincia'],
+            ['flag' => $sharedCityUids,           'weight' => 5,  'label' => 'Stessa città'],
+        ];
+
+        $score = 0;
+        $matchedSignals = [];
+        foreach ($signals as $s) {
+            if (!empty($s['flag'])) {
+                $score += $s['weight'];
+                $matchedSignals[] = $s['label'];
+            }
+        }
+        $score = min(100, $score);
+
+        if ($score >= 70) {
+            $scoreLevel = 'critico';
+        } elseif ($score >= 45) {
+            $scoreLevel = 'alto';
+        } elseif ($score >= 20) {
+            $scoreLevel = 'medio';
+        } else {
+            $scoreLevel = 'basso';
+        }
+
+        $members = array_map(function ($m) use (
+            $ipsByUid, $sharedIpUids, $sharedBirthUids, $sharedCityUids, $sharedRegDayUids,
+            $sharedProvenienzaUids, $sharedPwdUids, $sharedPaypalUids, $sharedGenderProvinceUids,
+            $sharedPointsActionsUids, $sharedEmailAliasUids
+        ) {
+            $m['ips']               = $ipsByUid[$m['uid']] ?? [];
+            $m['flag_ip']           = isset($sharedIpUids[$m['uid']]);
+            $m['flag_birth']        = isset($sharedBirthUids[$m['uid']]);
+            $m['flag_city']         = isset($sharedCityUids[$m['uid']]);
+            $m['flag_reg_day']      = isset($sharedRegDayUids[$m['uid']]);
+            $m['flag_provenienza']  = isset($sharedProvenienzaUids[$m['uid']]);
+            $m['flag_pwd']          = isset($sharedPwdUids[$m['uid']]);
+            $m['flag_paypal']       = isset($sharedPaypalUids[$m['uid']]);
+            $m['flag_gender_prov']  = isset($sharedGenderProvinceUids[$m['uid']]);
+            $m['flag_points']       = isset($sharedPointsActionsUids[$m['uid']]);
+            $m['flag_email_alias']  = isset($sharedEmailAliasUids[$m['uid']]);
+            return $m;
+        }, $membriFull);
+
         return view('panelQuality.tabs.group-detail', [
-            'members'  => $members,
-            'risk'     => $group['risk'],
-            'gruppoIdx' => (int) $gruppoParam,
+            'members'        => $members,
+            'risk'           => $group['risk'],
+            'gruppoIdx'       => (int) $gruppoParam,
+            'score'          => $score,
+            'scoreLevel'     => $scoreLevel,
+            'matchedSignals' => $matchedSignals,
         ]);
     }
 
