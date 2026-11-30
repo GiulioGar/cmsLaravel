@@ -1,7 +1,17 @@
  <nav class="navbar navbar-expand navbar-light navbar-bg">
-                <a class="sidebar-toggle js-sidebar-toggle">
-                    <i class="hamburger align-self-center"></i>
-                </a>
+                <div class="navbar-heading-group d-flex align-items-center">
+                    <a class="sidebar-toggle js-sidebar-toggle">
+                        <i class="hamburger align-self-center"></i>
+                    </a>
+                    @hasSection('page-title')
+                        <div class="navbar-page-heading">
+                            <h1 class="navbar-page-title">@yield('page-title')</h1>
+                            @hasSection('page-subtitle')
+                                <div class="navbar-page-subtitle">@yield('page-subtitle')</div>
+                            @endif
+                        </div>
+                    @endif
+                </div>
 
                 <div class="navbar-collapse collapse">
                     <ul class="navbar-nav navbar-align">

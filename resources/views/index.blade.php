@@ -1,5 +1,8 @@
 @extends('layouts.main')
 
+@section('page-title', 'Dashboard')
+@section('page-subtitle', 'Panoramica operativa')
+
 <style>
 
 .project-link {
@@ -108,6 +111,50 @@ body {
 <main>
     <div class="container-fluid p-0">
 
+        {{-- RIGA KPI --}}
+        <div class="row">
+            <div class="col-6 col-xl-3 d-flex">
+                <div class="card flex-fill kpi-card">
+                    <div class="kpi-card-icon kpi-card-icon-blue"><i class="align-middle" data-feather="clipboard"></i></div>
+                    <div>
+                        <div class="kpi-card-label">Progetti in corso</div>
+                        <div class="kpi-card-value">{{ count($records) }}</div>
+                        <div class="kpi-card-sub">Ricerche con field attivo</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-xl-3 d-flex">
+                <div class="card flex-fill kpi-card">
+                    <div class="kpi-card-icon kpi-card-icon-green"><i class="align-middle" data-feather="users"></i></div>
+                    <div>
+                        <div class="kpi-card-label">Utenti panel</div>
+                        <div class="kpi-card-value">{{ number_format($totalUsers) }}</div>
+                        <div class="kpi-card-sub">Totale utenti registrati</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-xl-3 d-flex">
+                <div class="card flex-fill kpi-card">
+                    <div class="kpi-card-icon kpi-card-icon-teal"><i class="align-middle" data-feather="user-check"></i></div>
+                    <div>
+                        <div class="kpi-card-label">Utenti attivi</div>
+                        <div class="kpi-card-value">{{ $activePercentage }}%</div>
+                        <div class="kpi-card-sub">{{ number_format($activeUsers) }} su totale</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-xl-3 d-flex">
+                <div class="card flex-fill kpi-card">
+                    <div class="kpi-card-icon kpi-card-icon-amber"><i class="align-middle" data-feather="award"></i></div>
+                    <div>
+                        <div class="kpi-card-label">Redemption panel</div>
+                        <div class="kpi-card-value">{{ number_format($avgRedPanel, 2) }}%</div>
+                        <div class="kpi-card-sub">Tasso di redemption dei premi</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         {{-- RIGA CHE CONTIENE LA CARD E LA TABELLA --}}
         <div class="row">
             <div class="col-12 col-lg-12 col-xxl-12 d-flex">
@@ -132,9 +179,10 @@ body {
     <th style="min-width: 260px;">Ricerca</th>
     <th class="text-center" style="min-width: 90px;">IR</th>
     <th class="text-center" style="min-width: 90px;">LOI</th>
-    <th class="text-center" style="min-width: 140px;">Status</th>
-    <th class="text-center" style="min-width: 160px;">Andamento</th>
+    <th class="text-center" style="min-width: 150px;">Completamenti / Obiettivo</th>
+    <th style="min-width: 180px;">Avanzamento</th>
     <th class="text-center" style="min-width: 120px;">Scadenza</th>
+    <th class="text-end" style="min-width: 100px;">Dettaglio</th>
                     </tr>
                 </thead>
 
@@ -228,26 +276,23 @@ $defaultColor = '#9DCE6B';
 
 {{-- COMPLETE / GOAL --}}
 <td class="text-center align-middle">
-    <div class="project-status-box">
-        <span class="project-status-current">
-            {{ number_format($row->complete ?? 0) }}
-        </span>
-        <span class="project-status-separator">di</span>
-        <span class="project-status-target">
-            {{ number_format($row->goal ?? 0) }}
-        </span>
+    <div class="project-status-plain">
+        <span class="project-status-current">{{ number_format($row->complete ?? 0) }}</span>
+        <span class="project-status-sep">/</span>
+        <span class="project-status-target">{{ number_format($row->goal ?? 0) }}</span>
     </div>
 </td>
 
 {{-- ANDAMENTO --}}
 <td class="align-middle">
-    <div class="d-flex justify-content-center align-items-center" style="height:70px;">
-        <div
-            class="row-doughnut"
-            id="chart-{{ $row->sur_id }}"
-            data-andamento="{{ $andamento }}"
-            style="width: 120px; height: 70px;">
+    @php
+        $progressColor = $andamento >= 90 ? '#2f8a3c' : ($andamento >= 50 ? '#5fa352' : '#d9890a');
+    @endphp
+    <div class="project-progress-wrap">
+        <div class="progress">
+            <div class="progress-bar" role="progressbar" style="width: {{ $andamento }}%; background-color: {{ $progressColor }};"></div>
         </div>
+        <span class="project-progress-value">{{ $andamento }}%</span>
     </div>
 </td>
 
@@ -266,6 +311,11 @@ $defaultColor = '#9DCE6B';
             @endif
         </td>
 
+        {{-- DETTAGLIO --}}
+        <td class="text-end align-middle">
+            <a href="{{ $fieldUrl }}" class="btn-detail-pill">Dettaglio</a>
+        </td>
+
                         </tr>
                     @endforeach
                     </tbody>
@@ -279,124 +329,9 @@ $defaultColor = '#9DCE6B';
 
         <hr class="my-4">
 
-                {{-- ================== SEZIONE DASHBOARD UTENTI ================== --}}
+                {{-- ================== SEZIONE PANEL E UTENTI ================== --}}
                 <div class="row">
-                    {{-- Colonna sinistra (card statistiche utenti) --}}
-                    <div class="col-xl-6 col-xxl-5 d-flex">
-                        <div class="w-100">
-                            <div class="row">
-                                {{-- Card: Totale Utenti Pannello --}}
-                                <div class="col-sm-6">
-                                    <div class="card">
-                                        <div class="card-body">
-                                            <div class="row">
-                                                <div class="col mt-0">
-                                                    <h5 class="card-title">Total User Panel</h5>
-                                                </div>
-                                                <div class="col-auto">
-                                                    <div class="stat text-primary">
-                                                        <i class="align-middle" data-feather="user-check"></i>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            {{-- Numero totale di utenti --}}
-                                            <h1 class="mt-1 mb-3">
-                                                {{ number_format($totalUsers) }}
-                                            </h1>
-                                            {{-- Percentuale di attivi sul totale --}}
-                                            <div class="mb-0">
-                                                <span class="text-success">
-                                                    {{-- Icona a piacere, sostituisci se non hai mdi --}}
-                                                    <i class="mdi mdi-arrow-bottom-right"></i>
-                                                    {{ $activePercentage }}%
-                                                </span>
-                                                <span class="text-muted">Utenti attivi</span>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {{-- Card: Distribuzione Età (grafico) --}}
-                                    <div class="card">
-                                        <div class="card-body">
-                                            <div class="row">
-                                                <div class="col mt-0">
-                                                    <h5 class="card-title">Distribuzione Età</h5>
-                                                </div>
-                                                <div class="col-auto">
-                                                    <div class="stat text-primary">
-                                                        <i class="align-middle" data-feather="bar-chart-2"></i>
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            <div class="chart-container" style="position: relative; width: 100%; height: 300px;">
-                                                <div id="ageChart" style="width: 100%; height: 100%;"></div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {{-- Card: Genere e Distribuzione Aree --}}
-                                <div class="col-sm-6">
-                                    {{-- Card: Genere (doughnut chart) --}}
-                                    <div class="card">
-                                        <div class="card-body">
-                                            <div class="row">
-                                                <div class="col mt-0">
-                                                    <h5 class="card-title">Genere</h5>
-                                                </div>
-                                                <div class="col-auto">
-                                                    <div class="stat text-primary">
-                                                        <i class="align-middle" data-feather="users"></i>
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            <div class="chart-container" style="position: relative; width: 100px; height: 100px; margin: auto;">
-                                                <div id="genderChart" style="width: 100%; height: 100%;"></div>
-                                            </div>
-
-                                            <div class="mt-3 text-center">
-                                                <span class="text-primary">
-                                                    <i class="fas fa-male"></i>
-                                                    Uomini Attivi: {{ $activeMenPercentage }}%
-                                                </span>
-                                                <br>
-                                                <span class="text-danger">
-                                                    <i class="fas fa-female"></i>
-                                                    Donne Attive: {{ $activeWomenPercentage }}%
-                                                </span>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    {{-- Card: Distribuzione per Area (grafico a torta) --}}
-                                    <div class="card">
-                                        <div class="card-body">
-                                            <div class="row">
-                                                <div class="col mt-0">
-                                                    <h5 class="card-title">Distribuzione per Area</h5>
-                                                </div>
-                                                <div class="col-auto">
-                                                    <div class="stat text-primary">
-                                                        <i class="align-middle" data-feather="map-pin"></i>
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            <div class="chart-container" style="position: relative; width: 100%; height: 217px;">
-                                                <div id="areaChart" style="width: 100%; height: 100%;"></div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>{{-- Fine row interna --}}
-                        </div>
-                    </div>
-                    {{-- Fine colonna sinistra --}}
-
-                    {{-- Colonna destra: Registrazioni e Attività --}}
-                    <div class="col-xl-6 col-xxl-7">
+                    <div class="col-12 col-xl-5 d-flex">
                         <div class="card flex-fill w-100">
                             <div class="card-header">
                                 <h5 class="card-title mb-0">
@@ -404,97 +339,166 @@ $defaultColor = '#9DCE6B';
                                 </h5>
                             </div>
                             <div class="card-body py-3">
-                                {{-- Grafico Registrazioni Mensili --}}
-                                <div class="chart-container" style="position: relative; width: 100%; height: 202px;">
+                                <div class="chart-container" style="position: relative; width: 100%; height: 300px;">
                                     <div id="registrationsChart" style="width: 100%; height: 100%;"></div>
                                 </div>
-                                <hr>
-                                {{-- Grafico Attività ultimi 5 anni --}}
-                                <h5 class="card-title mb-0">Attività Utenti ultimi 5 anni</h5>
-                                <br/>
-                                <div class="chart-container" style="position: relative; width: 100%; height: 202px;">
-                                    <div id="userActivityChart" style="width: 100%; height: 100%;"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-6 col-sm-4 col-xl-2 d-flex">
+                        <div class="card flex-fill w-100">
+                            <div class="card-body">
+                                <div class="row">
+                                    <div class="col mt-0">
+                                        <h5 class="card-title">Genere</h5>
+                                    </div>
+                                    <div class="col-auto">
+                                        <div class="stat text-primary">
+                                            <i class="align-middle" data-feather="users"></i>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="chart-container" style="position: relative; width: 100px; height: 100px; margin: auto;">
+                                    <div id="genderChart" style="width: 100%; height: 100%;"></div>
+                                </div>
+
+                                <div class="mt-3 text-center">
+                                    <span class="text-primary">
+                                        <i class="fas fa-male"></i>
+                                        Uomini Attivi: {{ $activeMenPercentage }}%
+                                    </span>
+                                    <br>
+                                    <span class="text-danger">
+                                        <i class="fas fa-female"></i>
+                                        Donne Attive: {{ $activeWomenPercentage }}%
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-6 col-sm-4 col-xl-3 d-flex">
+                        <div class="card flex-fill w-100">
+                            <div class="card-body">
+                                <div class="row">
+                                    <div class="col mt-0">
+                                        <h5 class="card-title">Distribuzione Età</h5>
+                                    </div>
+                                    <div class="col-auto">
+                                        <div class="stat text-primary">
+                                            <i class="align-middle" data-feather="bar-chart-2"></i>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="chart-container" style="position: relative; width: 100%; height: 300px;">
+                                    <div id="ageChart" style="width: 100%; height: 100%;"></div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-12 col-sm-4 col-xl-2 d-flex">
+                        <div class="card flex-fill w-100">
+                            <div class="card-body">
+                                <div class="row">
+                                    <div class="col mt-0">
+                                        <h5 class="card-title">Distribuzione per Area</h5>
+                                    </div>
+                                    <div class="col-auto">
+                                        <div class="stat text-primary">
+                                            <i class="align-middle" data-feather="map-pin"></i>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="chart-container" style="position: relative; width: 100%; height: 300px;">
+                                    <div id="areaChart" style="width: 100%; height: 100%;"></div>
                                 </div>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                  {{-- ================== SEZIONE DASHBOARD RICERCHE ================== --}}
+                  {{-- ================== SEZIONE PERFORMANCE RICERCHE (grafici affiancati) ================== --}}
                 <div class="row">
-                    {{-- Colonna sinistra: Registrazioni e Attività --}}
-                    <div class="col-xl-6 col-xxl-7">
+                    <div class="col-12 col-xl-6 d-flex">
                         <div class="card flex-fill w-100">
                             <div class="card-header">
                                 <h5 class="card-title mb-0">
-                                    Interviste completate - {{ $currentYear }}
+                                    Interviste complete - {{ $currentYear }}
                                 </h5>
                             </div>
                             <div class="card-body py-3">
-                                {{-- Grafico Registrazioni Mensili --}}
-                                <div class="chart-container" style="position: relative; width: 100%; height: 202px;">
+                                <div class="chart-container" style="position: relative; width: 100%; height: 280px;">
                                     <div id="completesChart" style="width: 100%; height: 100%;"></div>
                                 </div>
-                                <hr>
-                                {{-- Grafico Attività ultimi 5 anni --}}
-                                <h5 class="card-title mb-0">Progetti Aperti - {{ $currentYear }}</h5>
-                                <br/>
-                                <div class="chart-container" style="position: relative; width: 100%; height: 202px;">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-12 col-xl-6 d-flex">
+                        <div class="card flex-fill w-100">
+                            <div class="card-header">
+                                <h5 class="card-title mb-0">
+                                    Progetti aperti - {{ $currentYear }}
+                                </h5>
+                            </div>
+                            <div class="card-body py-3">
+                                <div class="chart-container" style="position: relative; width: 100%; height: 280px;">
                                     <div id="projectsChart" style="width: 100%; height: 100%;"></div>
                                 </div>
                             </div>
                         </div>
                     </div>
-                    {{-- Fine colonna sinistra --}}
+                </div>
 
-
-
-                    {{-- Colonna destra: Log Attività Recenti su tutta la larghezza --}}
-{{-- Colonna destra: Log Attività Recenti su tutta la larghezza --}}
-<div class="col-xl-6 col-xxl-5 d-flex">
-    <div class="w-100">
-        <div class="row">
-            {{-- Log Attività Recenti (occupa tutta la larghezza) --}}
-            <div class="col-12">
-                <div class="card shadow">
-                    <div class="card-body p-2">
-                        <div class="row">
-                            <div class="col">
-                                <h6 class="card-title text-uppercase text-center mb-2">Log Attività Recenti</h6>
+                {{-- ================== SEZIONE INFERIORE: attività, log, redemption, clienti ================== --}}
+                <div class="row">
+                    <div class="col-12 col-sm-6 col-xl-3 d-flex">
+                        <div class="card flex-fill w-100">
+                            <div class="card-body">
+                                <h6 class="card-title text-uppercase text-center mb-2">Attività Utenti - ultimi 5 anni</h6>
+                                <div class="chart-container" style="position: relative; width: 100%; height: 220px;">
+                                    <div id="userActivityChart" style="width: 100%; height: 100%;"></div>
+                                </div>
                             </div>
                         </div>
-
-                        {{-- Contenitore per effetto di scorrimento --}}
-                        <div class="table-responsive" style="max-height: 200px; overflow-y: hidden; font-size: 10px;">
-                            <table class="table table-sm table-striped text-center" id="activityLogTable">
-                                <thead class="table-dark">
-                                    <tr>
-                                        <th style="width: 25%;">Data</th>
-                                        <th>Attività</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach($formattedActivities as $activity)
-                                    <tr>
-                                        <td class="text-muted">{{ $activity['date'] }}</td>
-                                        <td class="text-info">{{ $activity['info'] }}</td>
-                                    </tr>
-                                    @endforeach
-                                </tbody>
-                            </table>
-                        </div>
-
-                        <div class="text-muted text-center mt-1" style="font-size: 10px;">Aggiornamento in tempo reale</div>
                     </div>
-                </div>
-            </div>
 
-            {{-- Sezione con Redemption 2025 e Progetti per Cliente affiancati --}}
-            <div class="col-12">
-                <div class="row">
-                    {{-- Redemption 2025 --}}
-                    <div class="col-md-6">
-                        <div class="card shadow">
+                    <div class="col-12 col-sm-6 col-xl-3 d-flex">
+                        <div class="card flex-fill w-100">
+                            <div class="card-body p-2">
+                                <h6 class="card-title text-uppercase text-center mb-2">Log Attività Recenti</h6>
+
+                                <div class="table-responsive" style="max-height: 220px; overflow-y: hidden; font-size: 10px;">
+                                    <table class="table table-sm table-striped text-center" id="activityLogTable">
+                                        <thead class="table-dark">
+                                            <tr>
+                                                <th style="width: 25%;">Data</th>
+                                                <th>Attività</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            @foreach($formattedActivities as $activity)
+                                            <tr>
+                                                <td class="text-muted">{{ $activity['date'] }}</td>
+                                                <td class="text-info">{{ $activity['info'] }}</td>
+                                            </tr>
+                                            @endforeach
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                <div class="text-muted text-center mt-1" style="font-size: 10px;">Aggiornamento in tempo reale</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-12 col-sm-6 col-xl-3 d-flex">
+                        <div class="card flex-fill w-100">
                             <div class="card-body p-3">
                                 <h6 class="card-title text-uppercase text-center">Redemption - {{ $currentYear }}</h6>
                                 <div class="table-responsive mt-2">
@@ -521,12 +525,11 @@ $defaultColor = '#9DCE6B';
                         </div>
                     </div>
 
-                    {{-- Progetti per Cliente --}}
-                    <div class="col-md-6">
-                        <div class="card shadow">
+                    <div class="col-12 col-sm-6 col-xl-3 d-flex">
+                        <div class="card flex-fill w-100">
                             <div class="card-body p-3">
                                 <h6 class="card-title text-uppercase text-center">Progetti per Cliente - {{ $currentYear }}</h6>
-                                <div class="table-responsive mt-2">
+                                <div class="table-responsive mt-2" style="max-height: 260px;">
                                     <table class="table table-sm table-striped text-center">
                                         <thead class="table-info">
                                             <tr>
@@ -544,15 +547,10 @@ $defaultColor = '#9DCE6B';
                                         </tbody>
                                     </table>
                                 </div>
-
                             </div>
                         </div>
                     </div>
                 </div>
-            </div> {{-- Fine row interna --}}
-        </div>
-    </div>
-</div>
 
 
     </div>{{-- Fine container-fluid --}}
@@ -996,92 +994,5 @@ document.addEventListener("DOMContentLoaded", function () {
         setInterval(scrollTable, 3000); // Scorrimento automatico ogni 3 secondi
     });
     </script>
-
-<script>
-(function () {
-    function initRowDoughnuts() {
-        const elements = document.querySelectorAll('.row-doughnut[id^="chart-"]');
-
-        if (typeof window.echarts === 'undefined') {
-            return;
-        }
-
-        elements.forEach(function (element) {
-            const andamento = parseInt(element.dataset.andamento || "0", 10);
-            const completato = Math.max(0, Math.min(andamento, 100));
-            const restante = Math.max(0, 100 - completato);
-            const chart = echarts.getInstanceByDom(element) || echarts.init(element, null, {
-                renderer: 'canvas'
-            });
-
-            chart.setOption({
-                animationDuration: 500,
-                title: {
-                    text: (completato === 0 || completato === 100) ? '' : completato + '%',
-                    left: 'center',
-                    top: 'center',
-                    textStyle: {
-                        color: '#333333',
-                        fontFamily: 'Inter, Arial, sans-serif',
-                        fontSize: 13,
-                        fontWeight: 700
-                    }
-                },
-                tooltip: {
-                    show: false
-                },
-                series: [{
-                    type: 'pie',
-                    radius: ['65%', '88%'],
-                    center: ['50%', '50%'],
-                    silent: true,
-                    label: {
-                        show: false
-                    },
-                    labelLine: {
-                        show: false
-                    },
-                    data: [
-                        {
-                            value: completato,
-                            itemStyle: {
-                                color: '#4CAF50'
-                            }
-                        },
-                        {
-                            value: restante,
-                            itemStyle: {
-                                color: '#E0E0E0'
-                            }
-                        }
-                    ]
-                }]
-            });
-        });
-    }
-
-    if (document.readyState === 'loading') {
-        document.addEventListener("DOMContentLoaded", initRowDoughnuts);
-    } else {
-        initRowDoughnuts();
-    }
-
-    window.addEventListener("load", initRowDoughnuts);
-    window.addEventListener("resize", function () {
-        if (typeof window.echarts === 'undefined') {
-            return;
-        }
-
-        document.querySelectorAll('.row-doughnut[id^="chart-"]').forEach(function (element) {
-            const chart = echarts.getInstanceByDom(element);
-
-            if (chart) {
-                chart.resize();
-            }
-        });
-    });
-
-})();
-</script>
 
 @endsection

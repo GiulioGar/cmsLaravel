@@ -1,0 +1,310 @@
+/* ============================================================
+   Dashboard / chrome applicativo — tema "Gestionale Interactive"
+   Caricato globalmente da layouts/main.blade.php, sopra app.css.
+   Contiene: tema sidebar (navy + verde aziendale), intestazione
+   pagina nella topbar, card KPI e tabella "Progetti in corso"
+   della dashboard (index.blade.php).
+   ============================================================ */
+
+/* ---------- Card: angoli più morbidi e ombra leggera, coerenti su tutta l'app ---------- */
+.card {
+    border-radius: 14px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, .05);
+}
+
+/* ---------- Sidebar: blu notte + verde aziendale per lo stato attivo ---------- */
+/* Colore campionato dall'asset del decoro (02_decoro_esatto_sfondo_incluso.png,
+   fornito dall'utente dal mockup B), cosi' il bordo superiore del PNG si
+   confonde con lo sfondo CSS invece di avere un bordo di colore leggermente
+   diverso. */
+.sidebar,
+.sidebar-content {
+    background: #121f33;
+}
+
+/* La causa reale del logo/menu "in fondo" era SimpleBar (classe js-simplebar
+   rimossa in sidebar.blade.php): a runtime avvolge brand+nav in una catena
+   di wrapper (mask/offset/content-wrapper) con un proprio calcolo JS
+   dell'altezza, che con il nuovo blocco logo+etichetta (più alto di prima)
+   li ancorava in fondo. Niente scrollbar custom necessaria: il menu intero
+   entra in 100vh; overflow-y qui sotto è solo un fallback nativo. */
+.sidebar-content {
+    justify-content: flex-start;
+    overflow-y: auto;
+}
+
+.sidebar-link,
+a.sidebar-link {
+    background: #101f38;
+    color: rgba(226, 232, 240, .62);
+    border-radius: 8px;
+    font-size: .9rem;
+    margin: 0 .75rem;
+    padding: .5rem .875rem;
+}
+
+.sidebar-link:hover {
+    background: #16294a;
+    border-left-color: transparent;
+    color: #fff;
+}
+
+.sidebar-item {
+    padding: 1px 0;
+}
+
+.sidebar-item.active .sidebar-link:hover,
+.sidebar-item.active > .sidebar-link {
+    background: #5fa352;
+    border-left-color: transparent;
+    border-radius: 8px;
+    color: #fff;
+    font-weight: 600;
+}
+
+.sidebar-item.active .sidebar-link:hover i,
+.sidebar-item.active .sidebar-link:hover svg,
+.sidebar-item.active > .sidebar-link i,
+.sidebar-item.active > .sidebar-link svg {
+    color: #fff;
+}
+
+.sidebar-header {
+    color: #64748b;
+    font-size: .72rem;
+    font-weight: 600;
+    letter-spacing: .06em;
+    padding: 1rem 1.5rem .25rem;
+    text-transform: uppercase;
+}
+
+.sidebar-header:not(:first-child) {
+    border-top: 1px solid rgba(226, 232, 240, .08);
+    margin-top: .5rem;
+    padding-top: 1rem;
+}
+
+/* Decoro in basso a sinistra: asset reale ritagliato dal mockup B
+   (public/img/icons/sidebar-decor.png, 206x284 — vedi tests/LEGGIMI del
+   pacchetto fornito), non più un gradiente CSS stimato. `isolation: isolate`
+   crea un contesto di stacking dedicato: lo pseudo-elemento a z-index 0 resta
+   dietro al menu senza dover alzare lo z-index di ogni figlio di .sidebar.
+
+   position: absolute su .sidebar (non .sidebar-content, che e' limitato a
+   height:100vh — li' il bottom:0 finiva a un'altezza di schermo dall'alto,
+   non al fondo reale): .sidebar si allunga quanto l'intera pagina
+   (align-items:stretch su .wrapper), quindi bottom:0 qui arriva al vero
+   fondo del documento. Scartato "position: fixed" (tentativo precedente):
+   si vede comunque bene durante lo scroll normale, ma gli strumenti di
+   screenshot "pagina intera" lo tagliano/duplicano in modo innaturale a
+   ogni sezione catturata, ed e' proprio quello che si vedeva nello
+   screenshot. In più, da assoluto segue da solo lo scorrimento fuori
+   schermo della sidebar su mobile (margin-left), senza bisogno di nasconderlo
+   a parte. width fissa a 260px (= larghezza reale della sidebar, non quella
+   naturale 206px dell'asset) cosi' lo stiramento del PNG copre tutta la
+   larghezza richiesta. */
+.sidebar {
+    isolation: isolate;
+    position: relative;
+}
+
+.sidebar::before {
+    aspect-ratio: 206 / 284;
+    background: url('../img/icons/sidebar-decor.png') left bottom / 100% 100% no-repeat;
+    bottom: 0;
+    content: '';
+    left: 0;
+    pointer-events: none;
+    position: absolute;
+    width: 260px;
+    z-index: 0;
+
+    /* Sfuma il bordo superiore del PNG nello sfondo CSS della sidebar,
+       cosi' l'eventuale minima differenza di tono non crea una riga visibile. */
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 12%);
+    mask-image: linear-gradient(to bottom, transparent, #000 12%);
+}
+
+.sidebar-content {
+    position: relative;
+    z-index: 1;
+}
+
+.sidebar-cta-content {
+    background: #16294a;
+}
+
+/* ---------- Sidebar: logo Interactive + etichetta "Gestionale" ---------- */
+.sidebar-brand {
+    align-items: center;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    gap: .5rem;
+    padding: 1.5rem 1.25rem 1.25rem;
+}
+
+.sidebar-brand-logo {
+    height: auto;
+    max-width: 150px;
+    object-fit: contain;
+    width: 100%;
+}
+
+.sidebar-nav {
+    flex-shrink: 0;
+}
+
+/* ---------- Topbar: titolo + sottotitolo pagina (facoltativi, via @section('page-title')) ---------- */
+.navbar {
+    background: #fff;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+}
+
+.navbar-heading-group {
+    flex-shrink: 0;
+    gap: 1rem;
+}
+
+.navbar-page-heading {
+    border-left: 1px solid #e2e8f0;
+    line-height: 1.2;
+    margin-left: .25rem;
+    padding-left: 1rem;
+}
+
+.navbar-page-title {
+    color: #101f38;
+    font-size: 1.25rem;
+    font-weight: 700;
+    margin: 0;
+}
+
+.navbar-page-subtitle {
+    color: #94a3b8;
+    font-size: .8rem;
+}
+
+@media (max-width: 575.98px) {
+    .navbar-page-subtitle {
+        display: none;
+    }
+}
+
+@media (max-width: 420px) {
+    .navbar-page-heading {
+        border-left: 0;
+        padding-left: 0;
+    }
+}
+
+/* ============================================================
+   Dashboard (index.blade.php) — KPI, tabella progetti
+   ============================================================ */
+
+/* ---------- Riga KPI in cima alla pagina ---------- */
+.kpi-card {
+    align-items: center;
+    display: flex;
+    gap: 1rem;
+    padding: 1.25rem 1.4rem;
+}
+
+.kpi-card-icon {
+    align-items: center;
+    border-radius: 12px;
+    display: flex;
+    flex-shrink: 0;
+    font-size: 1.3rem;
+    height: 52px;
+    justify-content: center;
+    width: 52px;
+}
+
+.kpi-card-icon-blue    { background: #e0edff; color: #2563eb; }
+.kpi-card-icon-green   { background: #e4f6e6; color: #2f8a3c; }
+.kpi-card-icon-teal    { background: #ddf5f0; color: #0f9d78; }
+.kpi-card-icon-amber   { background: #fdf1d9; color: #d9890a; }
+
+.kpi-card-label {
+    color: #64748b;
+    font-size: .82rem;
+    font-weight: 600;
+}
+
+.kpi-card-value {
+    color: #101f38;
+    font-size: 1.6rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.kpi-card-sub {
+    color: #94a3b8;
+    font-size: .76rem;
+    margin-top: .1rem;
+}
+
+/* ---------- Tabella "Progetti in corso": status in chiaro, barra orizzontale, bottone dettaglio ---------- */
+.project-status-plain {
+    font-size: .95rem;
+    white-space: nowrap;
+}
+
+.project-status-plain .project-status-current {
+    color: #1f2937;
+    font-weight: 700;
+}
+
+.project-status-plain .project-status-sep {
+    color: #94a3b8;
+    margin: 0 .25rem;
+}
+
+.project-status-plain .project-status-target {
+    color: #2563eb;
+    font-weight: 600;
+}
+
+.project-progress-wrap {
+    align-items: center;
+    display: flex;
+    gap: .6rem;
+    min-width: 160px;
+}
+
+.project-progress-wrap .progress {
+    background-color: #eef2f7;
+    border-radius: 999px;
+    flex: 1;
+    height: 8px;
+}
+
+.project-progress-wrap .progress-bar {
+    border-radius: 999px;
+}
+
+.project-progress-wrap .project-progress-value {
+    color: #475569;
+    font-size: .78rem;
+    font-weight: 600;
+    min-width: 34px;
+    text-align: right;
+}
+
+.btn-detail-pill {
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    border-radius: 999px;
+    color: #475569;
+    font-size: .76rem;
+    font-weight: 600;
+    padding: .3rem .9rem;
+    white-space: nowrap;
+}
+
+.btn-detail-pill:hover {
+    background: #e2e8f0;
+    color: #1f2937;
+}

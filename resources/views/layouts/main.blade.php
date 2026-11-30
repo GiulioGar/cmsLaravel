@@ -34,6 +34,7 @@
     {{-- CSS locale: app.css prima, poi overrides pagina-specifici via @yield('head') --}}
     <link href="{{ asset('css/app.css') }}" rel="stylesheet">
     <link rel="stylesheet" href="{{ asset('css/topbar-notifications.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/dashboard.css') }}">
 
     @yield('head')
 
