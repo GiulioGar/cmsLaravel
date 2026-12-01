@@ -11,17 +11,18 @@
 
     <div class="container">
 <div class="sv-page-head">
-    <div>
-        <h1 class="sv-title">Elenco Ricerche</h1>
-        <div class="sv-subtitle">Gestione progetti, stato field e metriche principali</div>
+    <div class="sv-page-head-start">
+        <div class="sv-page-icon"><i class="fas fa-layer-group"></i></div>
+        <div>
+            <h1 class="sv-title">Elenco Ricerche</h1>
+            <div class="sv-subtitle">Gestione progetti, stato field e metriche principali</div>
+        </div>
     </div>
 
     <button class="btn btn-success sv-btn" id="btnOpenCreateModal">
         <i class="fas fa-plus me-2"></i> Nuovo Progetto
     </button>
 </div>
-
-<br/>
 
 <div class="card surveys-card">
     <div class="card-body p-2 p-md-3">
@@ -31,18 +32,18 @@
 
             <thead>
                 <tr>
-                    <th>Codice</th>
-                    <th>Ricerca</th>
-                    <th>Panel</th>
-                    <th>Complete</th>
-                    <th>IR_panel</th>
-                    <th>IR_surv</th>
-                    <th>Fine field</th>
-                    <th>Giorni</th>
-                    <th>Costo</th>
-                    <th>Bytes</th>
-                    <th>Primis</th>
-                    <th></th>
+                    <th class="text-start">Codice</th>
+                    <th class="text-start">Ricerca</th>
+                    <th class="text-center">Panel</th>
+                    <th class="text-end">Complete</th>
+                    <th class="text-center">IR Panel</th>
+                    <th class="text-center">IR Surv</th>
+                    <th class="text-center">Fine Field</th>
+                    <th class="text-center">Giorni</th>
+                    <th class="text-end">Costo</th>
+                    <th class="text-end">Bytes</th>
+                    <th class="text-center">Primis</th>
+                    <th class="text-center">Azione</th>
                 </tr>
             </thead>
         </table>
@@ -493,15 +494,6 @@
     <script src="https://cdn.datatables.net/1.13.4/js/jquery.dataTables.min.js"></script>
     <script src="https://cdn.datatables.net/1.13.4/js/dataTables.bootstrap5.min.js"></script>
 
-    <style>
-        div.dataTables_wrapper .dataTables_paginate .paginate_button {
-            font-size: 0.7rem !important;
-        }
-        .dataTables_paginate {
-            text-align: center !important;
-        }
-    </style>
-
 <script>
 $(document).ready(function() {
 
@@ -515,28 +507,29 @@ $(document).ready(function() {
         ajax: '{{ route('surveys.data') }}',
         pageLength: 30,
         lengthMenu: [30, 50, 100],
-        pagingType: "full_numbers",
+        pagingType: "simple_numbers",
         scrollX: true,
         // order: [],
         // ordering: false,
         columns: [
-            { data: 'sur_id',            name: 'sur_id' },
-            { data: 'description',       name: 'description' },
-            { data: 'panel',             name: 'panel' },
-            { data: 'complete',          name: 'complete' },
-            { data: 'red_panel',         name: 'red_panel' },
-            { data: 'red_surv',          name: 'red_surv' },
-            { data: 'end_field',         name: 'end_field' },
-            { data: 'giorni_rimanenti',  name: 'giorni_rimanenti' },
-            { data: 'costo',             name: 'costo' },
-            { data: 'bytes',             name: 'bytes' },
-           { data: 'primis_status', name: 't_surveys.status', searchable: false, orderable: false },
+            { data: 'sur_id',            name: 'sur_id',            className: 'text-start' },
+            { data: 'description',       name: 'description',       className: 'text-start sv-col-wrap' },
+            { data: 'panel',             name: 'panel',             className: 'text-center' },
+            { data: 'complete',          name: 'complete',          className: 'text-end' },
+            { data: 'red_panel',         name: 'red_panel',         className: 'text-center' },
+            { data: 'red_surv',          name: 'red_surv',          className: 'text-center' },
+            { data: 'end_field',         name: 'end_field',         className: 'text-center' },
+            { data: 'giorni_rimanenti',  name: 'giorni_rimanenti',  className: 'text-center' },
+            { data: 'costo',             name: 'costo',             className: 'text-end' },
+            { data: 'bytes',             name: 'bytes',             className: 'text-end' },
+           { data: 'primis_status', name: 't_surveys.status', searchable: false, orderable: false, className: 'text-center' },
 
             {
                 data: 'campo_edit',
                 name: 'campo_edit',
                 orderable: false,
-                searchable: false
+                searchable: false,
+                className: 'text-center'
             },
         ],
             drawCallback: function() {

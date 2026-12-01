@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 use App\Models\PanelControl;
+use App\Models\PanelControlCost;
 use Yajra\DataTables\Facades\DataTables;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB; // se usi query builder
@@ -139,17 +140,71 @@ class SurveyController extends Controller
 
                     ->editColumn('costo', function($row) {
 
-                        if ($row->costo === null || $row->costo === '') {
+                        // Costo Interactive: unico valore gia' presente su t_panel_control,
+                        // calcolato altrove come (bytes/1000) * completi panel Interactive.
+                        $interactiveCost = is_numeric($row->costo) ? (float) $row->costo : null;
+
+                        // Costi panel esterni: una riga per (prj, sur_id, panel_name) in
+                        // t_panel_control_costs (vedi Azione Rapida Costi di FieldControl).
+                        // Qui sommiamo solo i costo_totale gia' fissati: il CPI da solo
+                        // richiederebbe i completi live per-panel (lettura .sre), troppo
+                        // costoso da ricalcolare per ogni riga di una lista paginata.
+                        $externalCosts = PanelControlCost::where('prj', $row->prj)
+                            ->where('sur_id', $row->sur_id)
+                            ->get();
+
+                        // Nessun dato di costo (ne' Interactive ne' panel esterni): N.D. secco,
+                        // niente tooltip da mostrare.
+                        if ($interactiveCost === null && $externalCosts->isEmpty()) {
                             return '<span class="sv-badge sv-ir sv-ir--na">N.D.</span>';
                         }
 
-                        if (is_numeric($row->costo)) {
-                            $txt = number_format((float)$row->costo, 2, ',', '.');
+                        $tooltipRows = [];
+                        $total = $interactiveCost ?? 0;
+                        $hasPartial = false;
 
-                            return '<span class="sv-num">' . $txt . '</span><span class="sv-muted ms-1">€</span>';
+                        if ($interactiveCost !== null) {
+                            $tooltipRows[] = [
+                                'label' => 'Interactive',
+                                'cpi'   => (is_numeric($row->bytes) && $row->bytes > 0) ? round($row->bytes / 1000, 2) : null,
+                                'value' => $interactiveCost,
+                            ];
                         }
 
-                        return e((string)$row->costo);
+                        foreach ($externalCosts as $cost) {
+                            if ($cost->costo_totale !== null) {
+                                $value = (float) $cost->costo_totale;
+                                $total += $value;
+                            } else {
+                                $value = null;
+                                if ($cost->cpi !== null) {
+                                    $hasPartial = true;
+                                }
+                            }
+
+                            $tooltipRows[] = [
+                                'label' => $cost->panel_name,
+                                'cpi'   => $cost->cpi !== null ? (float) $cost->cpi : null,
+                                'value' => $value,
+                            ];
+                        }
+
+                        $tooltipHtml = view('partials.survey-cost-tooltip', [
+                            'rows'       => $tooltipRows,
+                            'hasPartial' => $hasPartial,
+                        ])->render();
+
+                        $prefix = $hasPartial ? '~ ' : '';
+                        $txt = $prefix . number_format($total, 2, ',', '.');
+
+                        return '<span class="sv-cost-trigger"
+                                    data-bs-toggle="tooltip"
+                                    data-bs-html="true"
+                                    data-bs-custom-class="sv-cost-tooltip"
+                                    data-bs-placement="top"
+                                    data-bs-title="' . e($tooltipHtml) . '">
+                                    <span class="sv-num">' . $txt . '</span><span class="sv-muted ms-1">€</span>
+                                </span>';
                     })
 
                 ->editColumn('bytes', function($row) {
@@ -266,7 +321,7 @@ class SurveyController extends Controller
                                 data-bs-toggle="tooltip"
                                 data-bs-placement="top"
                                 data-bs-title="Durata field ' . $duration . ' giorni">'
-                                . $duration .
+                                . 'Durata ' . $duration . ' gg' .
                             '</span>';
                 }
 
@@ -286,14 +341,16 @@ class SurveyController extends Controller
                     return '<span class="sv-day sv-day--today"
                                 data-bs-toggle="tooltip"
                                 data-bs-placement="top"
-                                data-bs-title="Fine field oggi">Oggi</span>';
+                                data-bs-title="Fine field oggi">Scade oggi</span>';
                 }
 
                 if ($diff > 0) {
+                    $label = ($diff === 1) ? 'Scade domani' : "Scade tra {$diff} gg";
+
                     return '<span class="sv-day sv-day--open"
                                 data-bs-toggle="tooltip"
                                 data-bs-placement="top"
-                                data-bs-title="' . $diff . ' giorni alla fine">-' . $diff . '</span>';
+                                data-bs-title="' . $diff . ' giorni alla fine">' . $label . '</span>';
                 }
 
                 $overdue = abs($diff);
@@ -301,7 +358,7 @@ class SurveyController extends Controller
                 return '<span class="sv-day sv-day--over"
                             data-bs-toggle="tooltip"
                             data-bs-placement="top"
-                            data-bs-title="' . $overdue . ' giorni oltre la fine">+' . $overdue . '</span>';
+                            data-bs-title="' . $overdue . ' giorni oltre la fine">Scaduta da ' . $overdue . ' gg</span>';
             })
 
 
