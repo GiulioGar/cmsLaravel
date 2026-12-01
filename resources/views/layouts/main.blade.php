@@ -32,9 +32,9 @@
     <title>Gestionale Interactive</title>
 
     {{-- CSS locale: app.css prima, poi overrides pagina-specifici via @yield('head') --}}
-    <link href="{{ asset('css/app.css') }}" rel="stylesheet">
-    <link rel="stylesheet" href="{{ asset('css/topbar-notifications.css') }}">
-    <link rel="stylesheet" href="{{ asset('css/dashboard.css') }}">
+    <link href="{{ asset('css/app.css') }}?v={{ @filemtime(public_path('css/app.css')) }}" rel="stylesheet">
+    <link rel="stylesheet" href="{{ asset('css/topbar-notifications.css') }}?v={{ @filemtime(public_path('css/topbar-notifications.css')) }}">
+    <link rel="stylesheet" href="{{ asset('css/dashboard.css') }}?v={{ @filemtime(public_path('css/dashboard.css')) }}">
 
     @yield('head')
 

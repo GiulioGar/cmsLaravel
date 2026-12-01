@@ -199,16 +199,89 @@ a.sidebar-link {
     }
 }
 
+.navbar-today-pill {
+    align-items: center;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 50rem;
+    color: #334155;
+    display: flex;
+    flex-shrink: 0;
+    font-size: .8rem;
+    font-weight: 600;
+    gap: .4rem;
+    padding: .35rem .9rem;
+}
+
+.navbar-today-pill i {
+    height: 15px;
+    width: 15px;
+}
+
+@media (max-width: 575.98px) {
+    .navbar-today-pill span {
+        display: none;
+    }
+}
+
+.navbar-nav.navbar-align {
+    align-items: center;
+}
+
+.navbar-nav.navbar-align > .nav-item {
+    align-items: center;
+    display: flex;
+}
+
+.navbar-vr {
+    background: #e2e8f0;
+    flex-shrink: 0;
+    height: 24px;
+    margin: 0 .5rem;
+    width: 1px;
+}
+
+.navbar-user-avatar {
+    align-items: center;
+    background: #3cb521;
+    border-radius: 50%;
+    color: #fff;
+    display: inline-flex;
+    font-size: .75rem;
+    font-weight: 700;
+    height: 32px;
+    justify-content: center;
+    margin-right: .5rem;
+    width: 32px;
+}
+
 /* ============================================================
    Dashboard (index.blade.php) — KPI, tabella progetti
    ============================================================ */
 
 /* ---------- Riga KPI in cima alla pagina ---------- */
 .kpi-card {
+    border: 1px solid #eef2f7;
+    overflow: hidden;
+    padding: 1rem 1.15rem;
+    position: relative;
+    transition: box-shadow .2s ease, transform .2s ease;
+}
+
+.kpi-card:hover {
+    box-shadow: 0 10px 24px rgba(15, 23, 42, .09);
+    transform: translateY(-2px);
+}
+
+.kpi-card-blue  { border-color: #d6e4fb; }
+.kpi-card-green { border-color: #d3ecd8; }
+.kpi-card-teal  { border-color: #cdeee6; }
+.kpi-card-amber { border-color: #fae3bb; }
+
+.kpi-card-row {
     align-items: center;
     display: flex;
-    gap: 1rem;
-    padding: 1.25rem 1.4rem;
+    gap: .9rem;
 }
 
 .kpi-card-icon {
@@ -216,39 +289,98 @@ a.sidebar-link {
     border-radius: 12px;
     display: flex;
     flex-shrink: 0;
-    font-size: 1.3rem;
-    height: 52px;
+    font-size: 1.2rem;
+    height: 48px;
     justify-content: center;
-    width: 52px;
+    width: 48px;
 }
 
-.kpi-card-icon-blue    { background: #e0edff; color: #2563eb; }
-.kpi-card-icon-green   { background: #e4f6e6; color: #2f8a3c; }
-.kpi-card-icon-teal    { background: #ddf5f0; color: #0f9d78; }
-.kpi-card-icon-amber   { background: #fdf1d9; color: #d9890a; }
+.kpi-card-icon-blue    { background: linear-gradient(145deg, #eaf2ff, #dbe8ff); color: #2563eb; }
+.kpi-card-icon-green   { background: linear-gradient(145deg, #ecf9ed, #dcf3df); color: #2f8a3c; }
+.kpi-card-icon-teal    { background: linear-gradient(145deg, #e4f9f5, #d4f1ea); color: #0f9d78; }
+.kpi-card-icon-amber   { background: linear-gradient(145deg, #fef4e0, #fce9c9); color: #d9890a; }
+
+.kpi-card-main {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
 
 .kpi-card-label {
-    color: #64748b;
-    font-size: .82rem;
-    font-weight: 600;
+    color: #1e293b;
+    font-size: .8rem;
+    font-weight: 700;
+    letter-spacing: .01em;
 }
 
 .kpi-card-value {
     color: #101f38;
-    font-size: 1.6rem;
+    font-size: 1.65rem;
+    font-variant-numeric: tabular-nums;
     font-weight: 700;
-    line-height: 1.2;
+    letter-spacing: -.01em;
+    line-height: 1.25;
 }
 
-.kpi-card-sub {
+.kpi-card-caption {
     color: #94a3b8;
-    font-size: .76rem;
-    margin-top: .1rem;
+    font-size: .72rem;
+    line-height: 1.3;
 }
 
 /* ---------- Tabella "Progetti in corso": status in chiaro, barra orizzontale, bottone dettaglio ---------- */
+.projects-hint {
+    color: #94a3b8;
+    font-size: .72rem;
+}
+
+.projects-hint i {
+    margin-right: .25rem;
+}
+
+#tblProjects {
+    font-size: .84rem;
+}
+
+#tblProjects thead th {
+    border-bottom-width: 1px;
+    color: #64748b;
+    font-size: .72rem;
+    font-weight: 700;
+    letter-spacing: .02em;
+    text-transform: uppercase;
+}
+
+.ir-badge {
+    border-radius: 999px;
+    display: inline-block;
+    font-size: .76rem;
+    font-weight: 700;
+    padding: .15rem .55rem;
+}
+
+.ir-badge-danger  { background: #fdeceb; color: #dc3545; }
+.ir-badge-warning { background: #fef6e6; color: #c17f06; }
+.ir-badge-success { background: #e9f7eb; color: #2f8a3c; }
+
+.deadline-badge {
+    border-radius: 999px;
+    display: inline-block;
+    font-size: .74rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    padding: .2rem .6rem;
+    white-space: nowrap;
+}
+
+.deadline-badge-secondary { background: #f1f5f9; color: #64748b; }
+.deadline-badge-primary   { background: #e0edff; color: #2563eb; }
+.deadline-badge-danger    { background: #fdeceb; color: #dc3545; }
+.deadline-badge-warning   { background: #fef6e6; color: #c17f06; }
+.deadline-badge-success   { background: #e9f7eb; color: #2f8a3c; }
+
 .project-status-plain {
-    font-size: .95rem;
+    font-size: .88rem;
     white-space: nowrap;
 }
 
@@ -278,7 +410,7 @@ a.sidebar-link {
     background-color: #eef2f7;
     border-radius: 999px;
     flex: 1;
-    height: 8px;
+    height: 6px;
 }
 
 .project-progress-wrap .progress-bar {
@@ -307,4 +439,296 @@ a.sidebar-link {
 .btn-detail-pill:hover {
     background: #e2e8f0;
     color: #1f2937;
+}
+
+/* ---------- Intestazioni di sezione (icona + titolo + link), dashboard ---------- */
+.section-header {
+    align-items: center;
+    display: flex;
+    justify-content: space-between;
+    margin: 0 0 .75rem;
+}
+
+.section-header-title {
+    align-items: center;
+    color: #101f38;
+    display: flex;
+    font-size: 1rem;
+    font-weight: 700;
+    gap: .5rem;
+}
+
+.section-header-title i {
+    color: #5fa352;
+    font-size: .95rem;
+}
+
+.section-header-link {
+    color: #64748b;
+    font-size: .78rem;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.section-header-link:hover {
+    color: #101f38;
+}
+
+.section-header-link i {
+    font-size: .72rem;
+    margin-left: .15rem;
+}
+
+/* ---------- Card grafici compatte: Panel e utenti / Performance ricerche / riga inferiore ---------- */
+.chart-card {
+    transition: box-shadow .2s ease, transform .2s ease;
+}
+
+.chart-card:hover {
+    box-shadow: 0 10px 24px rgba(15, 23, 42, .09);
+    transform: translateY(-2px);
+}
+
+.chart-card .card-body {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: .9rem 1rem 1rem;
+}
+
+.chart-card-header {
+    border-bottom: 1px solid #f1f5f9;
+    margin-bottom: .6rem;
+    padding-bottom: .55rem;
+}
+
+.chart-card-header-center {
+    text-align: center;
+}
+
+.chart-card-title {
+    color: #1e293b;
+    font-size: .82rem;
+    font-weight: 700;
+    margin-bottom: 0;
+}
+
+.chart-card-title i {
+    color: #5fa352;
+    margin-right: .3rem;
+}
+
+/* Colori accento riutilizzati dalla palette delle KPI, per riconoscere a
+   colpo d'occhio la "famiglia" di ciascun blocco (persone/blu, tempo/teal,
+   premi/ambra) invece del verde di default ovunque. */
+.accent-blue  { color: #2563eb !important; }
+.accent-teal  { color: #0f9d78 !important; }
+.accent-amber { color: #d9890a !important; }
+.accent-green { color: #2f8a3c !important; }
+.accent-slate { color: #64748b !important; }
+
+/* ---------- Contenitore unico "Panel e utenti" / "Performance ricerche":
+   un'unica card bianca con titolo, che racchiude i moduli grafici come
+   sotto-card dal bordo delicato invece di card Bootstrap indipendenti. ---------- */
+.section-card .card-body {
+    padding: 1.1rem 1.25rem 1.25rem;
+}
+
+.section-card-header {
+    align-items: center;
+    color: #101f38;
+    display: flex;
+    font-size: 1rem;
+    font-weight: 700;
+    gap: .5rem;
+    margin-bottom: 1rem;
+}
+
+.section-card-header i {
+    font-size: .95rem;
+}
+
+.subcard {
+    background: #fff;
+    border: 1px solid #eef2f7;
+    border-radius: 12px;
+    padding: .9rem 1rem 1rem;
+    transition: box-shadow .2s ease, transform .2s ease;
+}
+
+.subcard:hover {
+    box-shadow: 0 6px 18px rgba(15, 23, 42, .06);
+    transform: translateY(-1px);
+}
+
+.chart-card-subtitle {
+    color: #94a3b8;
+    font-size: .7rem;
+    margin-top: .1rem;
+}
+
+.chart-card-footnote {
+    color: #94a3b8;
+    font-size: .68rem;
+    margin-top: .5rem;
+    text-align: center;
+}
+
+/* ---------- Legenda "Genere" (sostituisce le etichette fas fa-male/female) ---------- */
+.gender-legend {
+    display: flex;
+    flex-direction: column;
+    gap: .35rem;
+    margin-top: .75rem;
+}
+
+.gender-legend-item {
+    align-items: center;
+    color: #475569;
+    display: flex;
+    font-size: .74rem;
+    gap: .4rem;
+}
+
+.gender-legend-item strong {
+    color: #101f38;
+    margin-left: auto;
+}
+
+.gender-dot {
+    border-radius: 50%;
+    flex-shrink: 0;
+    height: 8px;
+    width: 8px;
+}
+
+.gender-dot-men   { background: #2563eb; }
+.gender-dot-women { background: #f43f5e; }
+
+/* ---------- Legenda "Distribuzione per Area" (sostituisce le etichette esterne,
+   illeggibili/tagliate nella colonna stretta col-xl-2) ---------- */
+.area-legend {
+    display: flex;
+    flex-direction: column;
+    gap: .3rem;
+    margin-top: .75rem;
+}
+
+.area-legend-item {
+    align-items: center;
+    color: #475569;
+    display: flex;
+    font-size: .72rem;
+    gap: .4rem;
+}
+
+.area-legend-dot {
+    border-radius: 50%;
+    flex-shrink: 0;
+    height: 8px;
+    width: 8px;
+}
+
+.area-legend-label {
+    flex: 1 1 auto;
+    line-height: 1.2;
+}
+
+.area-legend-value {
+    color: #101f38;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+}
+
+/* ---------- Log attività recenti ---------- */
+.activity-log-scroll {
+    font-size: .74rem;
+    max-height: 170px;
+    overflow-y: hidden;
+}
+
+.activity-log-scroll thead th {
+    color: #94a3b8;
+    font-size: .65rem;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+.activity-log-scroll tbody tr:hover {
+    background-color: #f8fafc;
+}
+
+.activity-log-scroll td {
+    padding-bottom: .35rem;
+    padding-top: .35rem;
+}
+
+/* ---------- Redemption: righe pill al posto della tabella bordata ---------- */
+.simple-metric-list {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: .6rem;
+    justify-content: center;
+}
+
+.simple-metric-row {
+    align-items: center;
+    background: #f8fafc;
+    border-left: 3px solid transparent;
+    border-radius: 10px;
+    display: flex;
+    font-size: .86rem;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    justify-content: space-between;
+    padding: .65rem .85rem;
+    transition: background-color .2s ease;
+}
+
+.simple-metric-row:hover {
+    background: #f1f5f9;
+}
+
+.simple-metric-row-panel { border-left-color: #2f8a3c; }
+.simple-metric-row-surv  { border-left-color: #c17f06; }
+
+.simple-metric-label {
+    align-items: center;
+    color: #475569;
+    display: flex;
+    gap: .4rem;
+}
+
+.simple-metric-label i {
+    font-size: .78rem;
+}
+
+.simple-metric-row-panel .simple-metric-label i { color: #2f8a3c; }
+.simple-metric-row-surv .simple-metric-label i  { color: #c17f06; }
+
+/* ---------- Progetti per cliente ---------- */
+.client-list-scroll {
+    font-size: .78rem;
+    max-height: 170px;
+    overflow-y: auto;
+}
+
+.client-list-scroll tbody tr:hover {
+    background-color: #f8fafc;
+}
+
+.client-list-scroll td {
+    padding-bottom: .35rem;
+    padding-top: .35rem;
+}
+
+.client-count-pill {
+    background: #eef2f7;
+    border-radius: 999px;
+    color: #334155;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    padding: .15rem .55rem;
 }
