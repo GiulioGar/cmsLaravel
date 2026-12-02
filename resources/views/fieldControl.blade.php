@@ -435,8 +435,29 @@
                     </div>
                 </div>
 
-                <!-- Area C: Target e Timing -->
+                <!-- Area C: Tipologia, Target e Timing -->
                 <div class="fc-header-block fc-header-target">
+                    @php
+                        $tipologiaMap = [
+                            'CAWI' => ['icon' => 'fas fa-laptop',               'desc' => 'Interviste online',     'full' => 'Computer Assisted Web Interviewing'],
+                            'CATI' => ['icon' => 'fas fa-headset',              'desc' => 'Interviste telefoniche', 'full' => 'Computer Assisted Telephone Interviewing'],
+                            'CAPI' => ['icon' => 'fas fa-tablet-screen-button', 'desc' => 'Interviste di persona',  'full' => 'Computer Assisted Personal Interviewing'],
+                        ];
+                        $tipologiaKey = strtoupper(trim((string) ($panelData->tipologia ?? '')));
+                        $tipologiaInfo = $tipologiaMap[$tipologiaKey] ?? null;
+                    @endphp
+                    <div class="fc-header-mini">
+                        <span class="fc-header-mini-icon"><i class="{{ $tipologiaInfo['icon'] ?? 'fas fa-clipboard-question' }}"></i></span>
+                        <div>
+                            <span class="fc-header-mini-key">Tipologia</span>
+                            <span class="fc-header-mini-val fc-target-row"@if($tipologiaInfo) data-bs-toggle="tooltip" title="{{ $tipologiaInfo['full'] }}"@endif>
+                                <span>{{ $tipologiaKey !== '' ? $tipologiaKey : 'N/A' }}</span>
+                                @if($tipologiaInfo)
+                                    <span class="fc-target-age">{{ $tipologiaInfo['desc'] }}</span>
+                                @endif
+                            </span>
+                        </div>
+                    </div>
                     <div class="fc-header-mini">
                         <span class="fc-header-mini-icon"><i class="fa-solid fa-arrows-down-to-people"></i></span>
                         <div>

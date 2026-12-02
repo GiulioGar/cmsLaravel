@@ -303,6 +303,109 @@ public function index(Request $request, PrimisApiService $primis, FieldControlSr
     ));
 }
 
+/**
+ * Riepilogo allegati (domande file_upload) per la modale/tooltip Download.
+ * Sola lettura; risultato in cache per pochi secondi (la scansione legge i .sre).
+ */
+public function uploadsSummary(Request $request, FieldControlSreService $sreService)
+{
+    $prj = (string) $request->query('prj');
+    $sid = (string) $request->query('sid');
+
+    if (!$this->isSafeFieldCode($prj) || !$this->isSafeFieldCode($sid)) {
+        return response()->json(['success' => false, 'message' => 'Parametri non validi.'], 422);
+    }
+
+    $summary = Cache::remember("fieldcontrol_uploads_{$prj}_{$sid}", 30, function () use ($sreService, $prj, $sid) {
+        $groups = [];
+        $totalSize = 0;
+        $files = $sreService->getUploadedFiles($prj, $sid);
+
+        foreach ($files as $file) {
+            $code = $file['code'];
+            if (!isset($groups[$code])) {
+                $groups[$code] = ['code' => $code, 'count' => 0, 'size' => 0];
+            }
+            $groups[$code]['count']++;
+            $groups[$code]['size'] += $file['size'];
+            $totalSize += $file['size'];
+        }
+
+        uksort($groups, 'strnatcasecmp');
+
+        return [
+            'total' => count($files),
+            'size'  => $totalSize,
+            'groups' => array_values($groups),
+        ];
+    });
+
+    return response()->json(['success' => true] + $summary);
+}
+
+/**
+ * Scarica in ZIP (streaming, senza ext-zip) i file caricati via file_upload.
+ * ?code=all oppure il codice domanda (es. Qfoto.1). Non sposta ne' copia file.
+ */
+public function downloadUploads(Request $request, FieldControlSreService $sreService)
+{
+    $prj = (string) $request->query('prj');
+    $sid = (string) $request->query('sid');
+    $code = (string) $request->query('code', 'all');
+
+    if (!$this->isSafeFieldCode($prj) || !$this->isSafeFieldCode($sid)) {
+        return redirect()->back()->with('error', 'Parametri non validi.');
+    }
+
+    $resourcesDir = $sreService->resolveResourcesDirectory($prj, $sid);
+    $files = $sreService->getUploadedFiles($prj, $sid);
+
+    if ($code !== 'all') {
+        $files = array_values(array_filter($files, function ($f) use ($code) {
+            return $f['code'] === $code;
+        }));
+    }
+
+    if (!$resourcesDir || empty($files)) {
+        return redirect()->back()->with('error', 'Nessun allegato da scaricare.');
+    }
+
+    $suffix = ($code === 'all') ? '' : '_' . preg_replace('/[^A-Za-z0-9]+/', '', $code);
+    $zipName = $sid . '_allegati' . $suffix . '_' . date('dmy') . '.zip';
+    $withFolders = ($code === 'all');
+
+    @set_time_limit(0);
+
+    return response()->stream(function () use ($files, $resourcesDir, $zipName, $withFolders) {
+        $archiveOptions = new \ZipStream\Option\Archive();
+        $archiveOptions->setSendHttpHeaders(false);
+
+        $fileOptions = new \ZipStream\Option\File();
+        // Foto/PDF/DOCX sono gia' compressi: STORE = piu' veloce, poca CPU
+        $fileOptions->setMethod(\ZipStream\Option\Method::STORE());
+
+        $zip = new \ZipStream\ZipStream($zipName, $archiveOptions);
+
+        foreach ($files as $file) {
+            $entry = ($withFolders ? $file['code'] . '/' : '') . $file['name'];
+            $zip->addFileFromPath($entry, $resourcesDir . '/' . $file['name'], $fileOptions);
+        }
+
+        $zip->finish();
+    }, 200, [
+        'Content-Type'        => 'application/zip',
+        'Content-Disposition' => 'attachment; filename="' . $zipName . '"',
+        'Cache-Control'       => 'no-store',
+        'X-Accel-Buffering'   => 'no',
+    ]);
+}
+
+/** prj/sid finiscono in un percorso su disco: solo caratteri sicuri. */
+private function isSafeFieldCode(string $value): bool
+{
+    return $value !== '' && preg_match('/^[A-Za-z0-9_\-]+$/', $value) === 1;
+}
+
 public function downloadCSV(Request $request, FieldControlSreService $sreService)
 {
     $prj = $request->query('prj');

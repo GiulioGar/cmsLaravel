@@ -57,6 +57,94 @@ class FieldControlSreService
         return is_array($files) ? $files : [];
     }
 
+    /**
+     * File caricati dai rispondenti tramite domande "file_upload".
+     *
+     * Fonte autorevole: le righe `file_upload;<id domanda>;<nome1,nome2,...>` dei
+     * file .sre (piu' file nella stessa risposta sono separati da virgola). Ogni
+     * nome viene accettato solo se e' un semplice nome di file (niente percorsi)
+     * presente in resources/ con dimensione > 0: i file da 0 byte sono upload
+     * saltati o segnaposto della piattaforma. Sola lettura: non sposta ne' copia nulla.
+     *
+     * Formato nome: <uid>_<iid>_<codice domanda>_<nome originale>, es.
+     * GUEST_102_Qfoto.2_spagetti.jpeg -> codice "Qfoto.2".
+     *
+     * @return array<int, array{name:string, code:string, size:int}>
+     */
+    public function getUploadedFiles(string $prj, string $sid): array
+    {
+        $resourcesDir = $this->resolveResourcesDirectory($prj, $sid);
+        $sreFiles = $this->getSreFiles($this->resolveResultsDirectory($prj, $sid));
+
+        if (!$resourcesDir || empty($sreFiles)) {
+            return [];
+        }
+
+        $found = [];
+
+        foreach ($sreFiles as $sreFile) {
+            $handle = @fopen($sreFile, 'r');
+            if (!$handle) {
+                continue;
+            }
+
+            while (($line = fgets($handle)) !== false) {
+                if (strncmp($line, 'file_upload;', 12) !== 0) {
+                    continue;
+                }
+
+                $parts = explode(';', rtrim($line, "\r\n"), 3);
+                if (!isset($parts[2]) || $parts[2] === '') {
+                    continue;
+                }
+
+                $tokens = explode(',', $parts[2]);
+                $count = count($tokens);
+
+                for ($i = 0; $i < $count; $i++) {
+                    // Un nome originale puo' contenere virgole: si prova a riunire
+                    // fino a 5 pezzi finche' il file esiste davvero su disco.
+                    for ($j = $i; $j < $count && $j < $i + 5; $j++) {
+                        $candidate = implode(',', array_slice($tokens, $i, $j - $i + 1));
+                        $size = $this->uploadedFileSize($resourcesDir, $candidate);
+
+                        if ($size !== null) {
+                            if (!isset($found[$candidate])) {
+                                $code = 'Altro';
+                                if (preg_match('/^[^_]+_\d+_([^_]+)_/', $candidate, $m)) {
+                                    $code = $m[1];
+                                }
+                                $found[$candidate] = ['name' => $candidate, 'code' => $code, 'size' => $size];
+                            }
+                            $i = $j;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            fclose($handle);
+        }
+
+        return array_values($found);
+    }
+
+    private function uploadedFileSize(string $resourcesDir, string $name): ?int
+    {
+        if ($name === '' || $name !== basename($name) || strpbrk($name, "/\\\0") !== false) {
+            return null;
+        }
+
+        $path = $resourcesDir . '/' . $name;
+        if (!is_file($path)) {
+            return null;
+        }
+
+        $size = filesize($path);
+
+        return ($size !== false && $size > 0) ? (int) $size : null;
+    }
+
     public function resolveResourcesDirectory(string $prj, string $sid): ?string
     {
         $serverDirectory = "/var/imr/fields/{$prj}/{$sid}/resources";
