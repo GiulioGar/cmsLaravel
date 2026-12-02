@@ -4,9 +4,32 @@
             return {
                 value: option.value,
                 text: option.text,
+                flag: option.dataset.flag || '',
                 isPlaceholder: index === 0 && option.value === ''
             };
         });
+    }
+
+    // Confronto senza maiuscole/accenti ("peru" trova "Perù")
+    function normalize(str) {
+        str = String(str || '').toLowerCase();
+        return str.normalize ? str.normalize('NFD').replace(/[̀-ͯ]/g, '') : str;
+    }
+
+    // Riempie un elemento con (opzionale) bandiera + testo, senza innerHTML
+    function fillContent(el, text, flag) {
+        el.textContent = '';
+
+        if (flag) {
+            var flagEl = document.createElement('span');
+            flagEl.className = 'fi fi-' + flag + ' search-select-flag';
+            el.appendChild(flagEl);
+        }
+
+        var textEl = document.createElement('span');
+        textEl.className = 'search-select-text';
+        textEl.textContent = text;
+        el.appendChild(textEl);
     }
 
     function initWrapper(wrapper) {
@@ -37,11 +60,13 @@
         }
 
         function updateLabel() {
-            label.textContent = getSelectedText();
+            var selectedOption = select.options[select.selectedIndex];
+            var flag = selectedOption && selectedOption.dataset.flag ? selectedOption.dataset.flag : '';
+            fillContent(label, getSelectedText(), flag);
         }
 
         function renderOptions(searchTerm) {
-            var term = (searchTerm || '').trim().toLowerCase();
+            var term = normalize((searchTerm || '').trim());
             var options = getOptions(select);
 
             optionsBox.innerHTML = '';
@@ -55,7 +80,7 @@
                     return true;
                 }
 
-                return item.text.toLowerCase().indexOf(term) !== -1;
+                return normalize(item.text).indexOf(term) !== -1;
             });
 
             if (!filtered.length) {
@@ -71,7 +96,7 @@
                     optionEl.classList.add('is-selected');
                 }
 
-                optionEl.textContent = item.text;
+                fillContent(optionEl, item.text, item.flag);
                 optionEl.dataset.value = item.value;
                 optionEl.addEventListener('click', function () {
                     select.value = item.value;

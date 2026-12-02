@@ -93,3 +93,26 @@
   color: rgba(0,0,0,.55);
   font-size: .9rem;
 }
+
+/* Bandiera opzionale (data-flag sull option, libreria flag-icons) */
+.search-select-label,
+.search-select-option {
+  display: flex;
+  align-items: center;
+}
+
+.search-select-label .search-select-text,
+.search-select-option .search-select-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-select-flag {
+  flex: 0 0 auto;
+  width: 1.35em;
+  height: 1em;
+  margin-right: .6rem;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(15,23,42,.14);
+}

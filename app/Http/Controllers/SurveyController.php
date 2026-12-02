@@ -51,6 +51,7 @@ class SurveyController extends Controller
                 't_panel_control.description',
                 't_panel_control.panel',
                 't_panel_control.complete',
+                't_panel_control.complete_ext',
                 't_panel_control.red_panel',
                 't_panel_control.red_surv',
                 't_panel_control.end_field',
@@ -233,30 +234,56 @@ class SurveyController extends Controller
                             ];
                         }
 
+                        // Con UN SOLO panel esterno le complete esterne dell'intera ricerca
+                        // (t_panel_control.complete_ext) sono quelle di quel panel: si puo'
+                        // ricavare il valore mancante (totale = CPI x complete, oppure
+                        // CPI = totale / complete) senza leggere i .sre. Con 2+ panel esterni
+                        // non c'e' il dato per singolo panel: resta "Da calcolare".
+                        $completeExt = is_numeric($row->complete_ext) ? (float) $row->complete_ext : 0.0;
+                        $canDerive   = ($externalCosts->count() === 1 && $completeExt > 0);
+                        $hasEstimated = false;
+
                         foreach ($externalCosts as $cost) {
-                            if ($cost->costo_totale !== null) {
-                                $value = (float) $cost->costo_totale;
+                            $cpi = $cost->cpi !== null ? (float) $cost->cpi : null;
+                            $value = $cost->costo_totale !== null ? (float) $cost->costo_totale : null;
+                            $cpiEstimated = false;
+                            $valueEstimated = false;
+
+                            if ($value === null && $cpi !== null && $canDerive) {
+                                $value = round($cpi * $completeExt, 2);
+                                $valueEstimated = true;
+                            } elseif ($cpi === null && $value !== null && $canDerive) {
+                                $cpi = round($value / $completeExt, 2);
+                                $cpiEstimated = true;
+                            }
+
+                            if ($value !== null) {
                                 $total += $value;
-                            } else {
-                                $value = null;
-                                if ($cost->cpi !== null) {
-                                    $hasPartial = true;
+                                if ($valueEstimated) {
+                                    $hasEstimated = true;
                                 }
+                            } elseif ($cpi !== null) {
+                                $hasPartial = true;
                             }
 
                             $tooltipRows[] = [
-                                'label' => $cost->panel_name,
-                                'cpi'   => $cost->cpi !== null ? (float) $cost->cpi : null,
-                                'value' => $value,
+                                'label'           => $cost->panel_name,
+                                'cpi'             => $cpi,
+                                'value'           => $value,
+                                'cpi_estimated'   => $cpiEstimated,
+                                'value_estimated' => $valueEstimated,
                             ];
                         }
 
                         $tooltipHtml = view('partials.survey-cost-tooltip', [
-                            'rows'       => $tooltipRows,
-                            'hasPartial' => $hasPartial,
+                            'rows'         => $tooltipRows,
+                            'hasPartial'   => $hasPartial,
+                            'hasEstimated' => $hasEstimated,
+                            'hasExternal'  => $externalCosts->isNotEmpty(),
+                            'completeExt'  => (int) $completeExt,
                         ])->render();
 
-                        $prefix = $hasPartial ? '~ ' : '';
+                        $prefix = ($hasPartial || $hasEstimated) ? '~ ' : '';
                         $txt = $prefix . number_format($total, 2, ',', '.');
 
                         return '<span class="sv-cost-trigger"
@@ -478,6 +505,7 @@ class SurveyController extends Controller
                     'id'          => $survey->id,
                     'sur_id'      => $survey->sur_id,
                     'panel'       => $survey->panel,
+                    'tipologia'   => $survey->tipologia,
                     'sex_target'  => $survey->sex_target,
                     'age1_target' => $survey->age1_target,
                     'age2_target' => $survey->age2_target,
@@ -514,7 +542,13 @@ class SurveyController extends Controller
 
                 // 3. Assegna i valori
                 $survey->sur_id       = $request->input('sur_id');
-                $survey->panel        = $request->input('panel');
+                // Coerenza: tipologia diversa da CAWI => panel sempre Target (2)
+                $panelValue = $request->input('panel');
+                if (!empty($survey->tipologia) && $survey->tipologia !== 'CAWI') {
+                    $panelValue = '2';
+                }
+
+                $survey->panel        = $panelValue;
                 $survey->sex_target   = $request->input('sex_target');
                 $survey->age1_target  = $request->input('age1_target');
                 $survey->age2_target  = $request->input('age2_target');
@@ -546,6 +580,12 @@ class SurveyController extends Controller
 
             public function store(Request $request)
             {
+                // Coerenza: se la tipologia non e' CAWI il panel e' sempre Target (2),
+                // anche se la richiesta dice altro (la UI lo blocca, qui lo si garantisce).
+                if ($request->filled('tipologia') && $request->input('tipologia') !== 'CAWI') {
+                    $request->merge(['panel' => '2']);
+                }
+
                 // 1. Preleva il valore di "panel"
                 $panelVal = $request->input('panel');
 

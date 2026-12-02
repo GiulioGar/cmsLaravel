@@ -1,0 +1,228 @@
+/* ===== Modale "Crea Nuovo Progetto" (pagina Ricerche) =====
+   Tutto limitato a .sc-modal: la modale di modifica non cambia. */
+
+.sc-modal .modal-content{
+  border: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, .28);
+}
+
+/* ----- Header ----- */
+.sc-modal .modal-header{
+  align-items: center;
+  gap: 14px;
+  padding: 1.1rem 1.4rem;
+  border: 0;
+  background: linear-gradient(135deg, #0f2240 0%, #16325c 100%);
+  color: #fff;
+}
+.sc-modal .sc-header-icon{
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: rgba(60, 181, 33, .18);
+  color: #7ddc63;
+  font-size: 1.15rem;
+}
+.sc-modal .modal-title{
+  margin: 0;
+  color: #fff;
+  font-weight: 800;
+  font-size: 1.1rem;
+  letter-spacing: -.01em;
+}
+.sc-modal .sc-header-sub{
+  margin-top: 2px;
+  font-size: .78rem;
+  color: rgba(255, 255, 255, .62);
+}
+.sc-modal .btn-close{
+  margin-left: auto;
+  filter: invert(1) grayscale(1) brightness(2);
+  opacity: .7;
+}
+.sc-modal .btn-close:hover{ opacity: 1; }
+
+/* ----- Corpo a sezioni ----- */
+.sc-modal .modal-body{
+  padding: 1.1rem 1.4rem;
+  background: #f4f6fa;
+}
+.sc-modal .sc-section{
+  margin-bottom: 1rem;
+  padding: 1rem 1.1rem 1.1rem;
+  background: #fff;
+  border: 1px solid #e6ebf2;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .03);
+}
+.sc-modal .sc-section:last-child{ margin-bottom: 0; }
+
+.sc-modal .sc-section-title{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: .9rem;
+  font-size: .72rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+.sc-modal .sc-section-title i{
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: rgba(60, 181, 33, .12);
+  color: #2f9a1a;
+  font-size: .72rem;
+}
+
+/* ----- Campi ----- */
+.sc-modal .input-group-text{
+  min-height: 40px;
+  background: #f1f5f9;
+  border: 1px solid #dfe5ee;
+  color: #475569;
+  font-size: .8rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.sc-modal .input-group > .input-group-prepend .input-group-text{
+  height: 100%;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.sc-modal .form-control,
+.sc-modal .custom-select,
+.sc-modal .search-select-toggle{
+  min-height: 40px;
+  border: 1px solid #dfe5ee;
+  background-color: #fff;
+  font-size: .88rem;
+  color: #0f172a;
+  box-shadow: none;
+}
+.sc-modal .custom-select{
+  display: block;
+  /* nel flex dell'input-group: accanto alla label, non sotto (width:100% la mandava a capo) */
+  flex: 1 1 auto;
+  width: 1%;
+  min-width: 0;
+  padding: .4rem 2rem .4rem .75rem;
+  border-radius: 0 .5rem .5rem 0;
+}
+.sc-modal .form-control:last-child,
+.sc-modal .input-group > .flex-grow-1 > .form-control,
+.sc-modal .input-group > .flex-grow-1 > .custom-select{
+  border-radius: 0 .5rem .5rem 0;
+}
+.sc-modal .form-control[readonly]{
+  background: #f8fafc;
+  color: #64748b;
+}
+.sc-modal .search-select-toggle{
+  border-radius: 0 .5rem .5rem 0;
+  border-left-width: 1px;
+}
+.sc-modal .form-control:focus,
+.sc-modal .custom-select:focus,
+.sc-modal .search-select-toggle:hover,
+.sc-modal .search-select-toggle:focus{
+  border-color: #3cb521;
+  box-shadow: 0 0 0 .2rem rgba(60, 181, 33, .14);
+  outline: none;
+}
+.sc-modal .search-select-input:focus{
+  border-color: #3cb521;
+  box-shadow: 0 0 0 .2rem rgba(60, 181, 33, .14);
+}
+.sc-modal .search-select-option:hover,
+.sc-modal .search-select-option.is-active{
+  background: rgba(60, 181, 33, .10);
+}
+.sc-modal .search-select-option.is-selected{
+  background: rgba(60, 181, 33, .16);
+  color: #1f7a10;
+}
+
+/* Panel bloccato (CATI/CAPI) */
+.sc-modal .custom-select.is-locked{
+  background-color: #eef2f7;
+  color: #475569;
+  font-weight: 700;
+  cursor: not-allowed;
+}
+.sc-modal .sc-hint{
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: .75rem;
+  padding: .55rem .8rem;
+  border-radius: 10px;
+  background: #fff7e6;
+  border: 1px solid #fde3a7;
+  color: #92400e;
+  font-size: .8rem;
+}
+
+/* ----- Footer ----- */
+.sc-modal .modal-footer{
+  padding: .9rem 1.4rem;
+  border-top: 1px solid #e6ebf2;
+  background: #fff;
+  gap: .5rem;
+}
+.sc-modal .sc-btn-cancel{
+  border: 1px solid #dfe5ee;
+  background: #fff;
+  color: #475569;
+  font-weight: 600;
+  border-radius: 10px;
+  padding: .5rem 1.1rem;
+}
+.sc-modal .sc-btn-cancel:hover{ background: #f1f5f9; }
+.sc-modal .sc-btn-save{
+  background: #3cb521;
+  border-color: #3cb521;
+  font-weight: 700;
+  border-radius: 10px;
+  padding: .5rem 1.3rem;
+  box-shadow: 0 4px 12px rgba(60, 181, 33, .28);
+}
+.sc-modal .sc-btn-save:hover,
+.sc-modal .sc-btn-save:focus{
+  background: #2f9a1a;
+  border-color: #2f9a1a;
+}
+
+/* ----- Scroll del corpo -----
+   Il <form> sta tra .modal-content e .modal-body: senza renderlo un
+   contenitore flex con altezza massima, il corpo non scorre e il fondo
+   (Dettagli, Nazione, footer) resta tagliato. */
+.sc-modal .modal-content{
+  max-height: calc(100vh - 3.5rem);
+}
+.sc-modal form{
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: calc(100vh - 3.5rem);
+}
+.sc-modal .modal-header,
+.sc-modal .modal-footer{
+  flex: 0 0 auto;
+}
+.sc-modal .modal-body{
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}

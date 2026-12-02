@@ -804,3 +804,8 @@ table.surveys-table .sv-day{
   white-space: nowrap;
   line-height: 1.7;
 }
+
+/* Nota informativa nel tooltip costi (rimando al dettaglio dentro la ricerca) */
+.sv-cost-tooltip-note--info{
+  color: #93c5fd;
+}
