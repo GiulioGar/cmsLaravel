@@ -109,7 +109,7 @@ table.surveys-table tbody td{
    evita wrap "a ogni parola"). */
 td.sv-col-wrap{
   white-space: normal;
-  min-width: 220px;
+  min-width: 140px;
   line-height: 1.3;
 }
 
@@ -675,4 +675,132 @@ table.dataTable tbody tr:hover{
   background: rgba(124,58,237,.10);
   border-color: rgba(124,58,237,.18);
   color:#6d28d9;
+}
+
+/* ===== Layout tabella Ricerche: nessuno scroll, nessun a-capo =====
+   Layout fisso con larghezze in %: la tabella sta sempre nella card.
+   Tutto su una riga; solo il nome della ricerca viene troncato (con
+   tooltip del nome completo). */
+table.surveys-table{
+  table-layout: fixed;
+  width: 100% !important;
+}
+table.surveys-table thead th,
+table.surveys-table tbody td{
+  padding-left: .4rem;
+  padding-right: .4rem;
+  white-space: nowrap;
+  overflow: hidden;
+}
+table.surveys-table tbody td{ font-size: .78rem; }
+table.surveys-table thead th{
+  font-size: .68rem;
+  letter-spacing: 0;
+  padding-right: 1.3rem; /* spazio per l'icona di ordinamento */
+}
+table.surveys-table thead th:nth-child(1){ width: 9%; }
+table.surveys-table thead th:nth-child(2){ width: 24%; text-align: left; }
+table.surveys-table thead th:nth-child(3){ width: 5%; }
+table.surveys-table thead th:nth-child(4){ width: 7%; }
+table.surveys-table thead th:nth-child(5){ width: 7%; }
+table.surveys-table thead th:nth-child(6){ width: 7%; }
+table.surveys-table thead th:nth-child(7){ width: 10%; }
+table.surveys-table thead th:nth-child(8){ width: 6%; }
+table.surveys-table thead th:nth-child(9){ width: 9%; }
+table.surveys-table thead th:nth-child(10){ width: 6%; }
+table.surveys-table thead th:nth-child(11){ width: 5%; }
+table.surveys-table thead th:nth-child(12){ width: 5%; padding-right: .4rem; }
+table.surveys-table .link-sur-id{ min-width: 0; }
+
+/* Nome ricerca: una riga, troncato, tooltip col nome intero */
+table.surveys-table tbody td.sv-col-wrap{
+  min-width: 0;
+  text-align: left;
+  white-space: nowrap;
+}
+.sv-desc{
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+}
+
+/* Colonna Giorni: badge compatto (solo numero) + tooltip di dettaglio */
+table.surveys-table .sv-day{
+  min-width: 2.6rem;
+  cursor: help;
+}
+.sv-days-tooltip{ min-width: 210px; }
+.sv-days-tooltip-title{ font-size: 13px; font-weight: 800; }
+.sv-days-tooltip-title--open{ color: #86efac; }
+.sv-days-tooltip-title--today{ color: #93c5fd; }
+.sv-days-tooltip-title--over{ color: #fdba74; }
+.sv-days-tooltip-title--closed{ color: #fca5a5; }
+.sv-days-tooltip-title--na{ color: #cbd5e1; }
+.sv-days-tooltip-grid{
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 1rem;
+  row-gap: .25rem;
+  align-items: baseline;
+}
+
+.sv-status--na{
+  background: transparent;
+  color: #94a3b8;
+  border-color: transparent;
+}
+
+/* Icona multi-panel (2+ panel usati) */
+.sv-panel-icon--multi{
+  background: rgba(37,99,235,.10);
+  border-color: rgba(37,99,235,.22);
+  color:#1d4ed8;
+}
+
+/* Icona panel solo Interactive: logo a due vele */
+.sv-panel-sails{
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  display: block;
+}
+
+/* Panel Interactive: cerchio bianco con bordo leggero, logo a due vele */
+.sv-panel-icon--white{
+  background: #ffffff;
+  border-color: #e2e8f0;
+  box-shadow: 0 1px 2px rgba(15,23,42,.06);
+}
+.sv-panel-icon--white .sv-panel-sails{
+  width: 20px;
+  height: 20px;
+}
+
+/* Icona multi-panel: persone + contatore dei panel */
+.sv-panel-icon--multi{ position: relative; }
+.sv-panel-count{
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: #1d4ed8;
+  color: #fff;
+  font-size: .62rem;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+/* Voci del tooltip panel (singolo e multi) */
+.sv-panels-tooltip{ min-width: 150px; }
+.sv-panels-tooltip-item{
+  color: #fde68a;
+  font-weight: 700;
+  font-size: 12px;
+  white-space: nowrap;
+  line-height: 1.7;
 }

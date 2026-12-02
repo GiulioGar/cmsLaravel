@@ -13,6 +13,24 @@ use Illuminate\Support\Facades\DB; // se usi query builder
 
 class SurveyController extends Controller
 {
+    /** @var array Cache per richiesta: costi panel esterni per (prj|sur_id). */
+    private $externalCostsCache = [];
+
+    /**
+     * Righe di t_panel_control_costs per una ricerca (una query per riga, condivisa
+     * tra colonna Panel e colonna Costo).
+     */
+    private function externalPanelCosts($prj, $surId)
+    {
+        $key = $prj . '|' . $surId;
+        if (!isset($this->externalCostsCache[$key])) {
+            $this->externalCostsCache[$key] = PanelControlCost::where('prj', $prj)
+                ->where('sur_id', $surId)
+                ->get();
+        }
+        return $this->externalCostsCache[$key];
+    }
+
     /**
      * Mostra la view con la tabella DataTables.
      */
@@ -63,6 +81,12 @@ class SurveyController extends Controller
                       ->orderBy('id', 'desc');
                 })
 
+            // Nome ricerca: una riga, troncato; il nome intero e' nel tooltip
+            ->editColumn('description', function($row) {
+                $d = (string) $row->description;
+                return '<span class="sv-desc" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="' . e($d) . '">' . e($d) . '</span>';
+            })
+
             // Se vuoi convertire i valori di "panel" in stringhe
             ->editColumn('panel', function($row) {
                 $label = 'N.D.';
@@ -72,8 +96,8 @@ class SurveyController extends Controller
                 switch ((int)$row->panel) {
                     case 1:
                         $label = 'Panel Interactive';
-                        $class = 'sv-panel-icon--green';
-                        $icon  = 'fas fa-user-friends';
+                        $class = 'sv-panel-icon--white';
+                        $icon  = 'sails'; // logo Interactive (2 vele)
                         break;
 
                     case 0:
@@ -95,11 +119,51 @@ class SurveyController extends Controller
                         break;
                 }
 
+                // Panel realmente registrati: tipo preimpostato (Interactive/Lista) +
+                // panel esterni presenti in t_panel_control_costs. Con 2+ panel si mostra
+                // l'icona "multi-panel", con l'elenco nel tooltip.
+                $names = [];
+                if ((int) $row->panel === 1) {
+                    $names[] = 'Interactive';
+                } elseif ((int) $row->panel === 2) {
+                    $names[] = 'Da Lista';
+                }
+                foreach ($this->externalPanelCosts($row->prj, $row->sur_id) as $cost) {
+                    $names[] = $cost->panel_name;
+                }
+                $names = array_values(array_unique($names));
+
+                if (count($names) >= 2) {
+                    $html = view('partials.survey-panels-tooltip', [
+                        'title' => 'Panel utilizzati (' . count($names) . ')',
+                        'names' => $names,
+                    ])->render();
+
+                    return '<span class="sv-panel-icon sv-panel-icon--multi"
+                                    data-bs-toggle="tooltip"
+                                    data-bs-html="true"
+                                    data-bs-custom-class="sv-cost-tooltip"
+                                    data-bs-placement="top"
+                                    data-bs-title="' . e($html) . '">
+                                <i class="fas fa-users"></i><span class="sv-panel-count">' . count($names) . '</span>
+                            </span>';
+                }
+
+                // Un solo panel: stesso stile del tooltip multi-panel. Titolo = tipo,
+                // sotto i nomi dei panel esterni noti (se ce ne sono).
+                $single = view('partials.survey-panels-tooltip', [
+                    'title' => $label,
+                    'names' => ((int) $row->panel === 0) ? $names : [],
+                ])->render();
                 return '<span class="sv-panel-icon ' . $class . '"
                                 data-bs-toggle="tooltip"
+                                data-bs-html="true"
+                                data-bs-custom-class="sv-cost-tooltip"
                                 data-bs-placement="top"
-                                data-bs-title="' . e($label) . '">
-                            <i class="' . $icon . '"></i>
+                                data-bs-title="' . e($single) . '">
+                            ' . ($icon === 'sails'
+                                ? '<img src="' . asset('img/icons/logo-interactive-sails.png') . '" alt="Interactive" class="sv-panel-sails">'
+                                : '<i class="' . $icon . '"></i>') . '
                         </span>';
             })
 
@@ -149,9 +213,7 @@ class SurveyController extends Controller
                         // Qui sommiamo solo i costo_totale gia' fissati: il CPI da solo
                         // richiederebbe i completi live per-panel (lettura .sre), troppo
                         // costoso da ricalcolare per ogni riga di una lista paginata.
-                        $externalCosts = PanelControlCost::where('prj', $row->prj)
-                            ->where('sur_id', $row->sur_id)
-                            ->get();
+                        $externalCosts = $this->externalPanelCosts($row->prj, $row->sur_id);
 
                         // Nessun dato di costo (ne' Interactive ne' panel esterni): N.D. secco,
                         // niente tooltip da mostrare.
@@ -225,7 +287,7 @@ class SurveyController extends Controller
                     $status = $row->primis_status;
 
                     if ($status === null) {
-                        return '<span class="sv-badge sv-ir--na">N.D.</span>';
+                        return '<span class="sv-status sv-status--na" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="Non su Primis"><i class="fas fa-minus-circle"></i></span>';
                     }
 
                     if ((int)$status === 2) {
@@ -255,7 +317,7 @@ class SurveyController extends Controller
                                 </span>';
                     }
 
-                    return '<span class="sv-badge sv-ir--na">N.D.</span>';
+                    return '<span class="sv-status sv-status--na" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="Non su Primis"><i class="fas fa-minus-circle"></i></span>';
                 })   
 
             // Pallino rosso lampeggiante accanto a sur_id se stato=0
@@ -297,68 +359,87 @@ class SurveyController extends Controller
                 return "$dayOfWeek $dayNum $month $year";
             })
 
-            // Calcolo dei giorni rimanenti
+            // Colonna Giorni: nel badge solo il numero, dettaglio nel tooltip
             ->editColumn('giorni_rimanenti', function($row) {
                 $stato = (int) ($row->stato ?? 0);
 
-                // =========================
+                $make = function ($cls, $number, $title, $tone, array $rows) {
+                    $html = view('partials.survey-days-tooltip', [
+                        'title' => $title,
+                        'tone'  => $tone,
+                        'rows'  => $rows,
+                    ])->render();
+
+                    return '<span class="sv-day ' . $cls . '"
+                                data-bs-toggle="tooltip"
+                                data-bs-html="true"
+                                data-bs-custom-class="sv-cost-tooltip"
+                                data-bs-placement="top"
+                                data-bs-title="' . e($html) . '">' . e($number) . '</span>';
+                };
+
+                $startTxt = !empty($row->sur_date) ? Carbon::parse($row->sur_date)->format('d/m/Y') : 'N.D.';
+                $endTxt   = !empty($row->end_field) ? Carbon::parse($row->end_field)->format('d/m/Y') : 'N.D.';
+
+                // Durata totale (inizio -> fine), se entrambe le date sono note
+                $duration = null;
+                if (!empty($row->sur_date) && !empty($row->end_field)) {
+                    $duration = max(1, Carbon::parse($row->sur_date)->startOfDay()
+                        ->diffInDays(Carbon::parse($row->end_field)->startOfDay()) + 1);
+                }
+                $durTxt = $duration !== null ? $duration . ' giorni' : 'N.D.';
+
                 // RICERCA CHIUSA
-                // =========================
                 if ($stato === 1) {
-                    if (empty($row->sur_date) || empty($row->end_field)) {
-                        return '<span class="sv-day sv-day--na"
-                                    data-bs-toggle="tooltip"
-                                    data-bs-placement="top"
-                                    data-bs-title="Durata field non disponibile">N.D.</span>';
+                    if ($duration === null) {
+                        return $make('sv-day--na', 'N.D.', 'Durata non disponibile', 'na', [
+                            ['Inizio', $startTxt],
+                            ['Fine', $endTxt],
+                        ]);
                     }
 
-                    $start = Carbon::parse($row->sur_date)->startOfDay();
-                    $end   = Carbon::parse($row->end_field)->startOfDay();
-
-                    $duration = max(1, $start->diffInDays($end) + 1);
-
-                    return '<span class="sv-day sv-day--closed"
-                                data-bs-toggle="tooltip"
-                                data-bs-placement="top"
-                                data-bs-title="Durata field ' . $duration . ' giorni">'
-                                . 'Durata ' . $duration . ' gg' .
-                            '</span>';
+                    return $make('sv-day--closed', $duration, 'Ricerca chiusa', 'closed', [
+                        ['Inizio', $startTxt],
+                        ['Fine', $endTxt],
+                        ['Durata field', $durTxt],
+                    ]);
                 }
 
-                // =========================
                 // RICERCA APERTA
-                // =========================
                 if (empty($row->end_field)) {
-                    return '<span class="sv-day sv-day--na">N.D.</span>';
+                    return $make('sv-day--na', 'N.D.', 'Fine field non impostata', 'na', [
+                        ['Inizio', $startTxt],
+                        ['Fine', $endTxt],
+                    ]);
                 }
 
-                $today = Carbon::today();
-                $end   = Carbon::parse($row->end_field)->startOfDay();
-
-                $diff = $today->diffInDays($end, false);
+                $diff = Carbon::today()->diffInDays(Carbon::parse($row->end_field)->startOfDay(), false);
 
                 if ($diff === 0) {
-                    return '<span class="sv-day sv-day--today"
-                                data-bs-toggle="tooltip"
-                                data-bs-placement="top"
-                                data-bs-title="Fine field oggi">Scade oggi</span>';
+                    return $make('sv-day--today', '0', 'Scade oggi', 'today', [
+                        ['Inizio', $startTxt],
+                        ['Fine', $endTxt],
+                        ['Durata field', $durTxt],
+                    ]);
                 }
 
                 if ($diff > 0) {
-                    $label = ($diff === 1) ? 'Scade domani' : "Scade tra {$diff} gg";
-
-                    return '<span class="sv-day sv-day--open"
-                                data-bs-toggle="tooltip"
-                                data-bs-placement="top"
-                                data-bs-title="' . $diff . ' giorni alla fine">' . $label . '</span>';
+                    return $make('sv-day--open', $diff, ($diff === 1 ? 'Scade domani' : 'Scade tra ' . $diff . ' giorni'), 'open', [
+                        ['Inizio', $startTxt],
+                        ['Fine', $endTxt],
+                        ['Durata field', $durTxt],
+                        ['Giorni rimanenti', (string) $diff],
+                    ]);
                 }
 
                 $overdue = abs($diff);
 
-                return '<span class="sv-day sv-day--over"
-                            data-bs-toggle="tooltip"
-                            data-bs-placement="top"
-                            data-bs-title="' . $overdue . ' giorni oltre la fine">Scaduta da ' . $overdue . ' gg</span>';
+                return $make('sv-day--over', '-' . $overdue, 'Scaduta da ' . $overdue . ($overdue === 1 ? ' giorno' : ' giorni'), 'over', [
+                    ['Inizio', $startTxt],
+                    ['Fine', $endTxt],
+                    ['Durata field', $durTxt],
+                    ['Giorni oltre la fine', (string) $overdue],
+                ]);
             })
 
 
@@ -376,7 +457,7 @@ class SurveyController extends Controller
                             </button>';
                 })
             // Ricordiamoci di abilitare i campi HTML
-            ->rawColumns(['sur_id', 'panel', 'complete', 'red_panel', 'red_surv', 'costo', 'bytes', 'giorni_rimanenti', 'campo_edit','primis_status'])
+            ->rawColumns(['sur_id', 'description', 'panel', 'complete', 'red_panel', 'red_surv', 'costo', 'bytes', 'giorni_rimanenti', 'campo_edit','primis_status'])
             ->setRowClass(function ($row) {
              return ((int)$row->stato === 0) ? 'sv-row-active' : '';
                     })

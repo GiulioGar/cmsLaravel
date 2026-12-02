@@ -43,7 +43,7 @@
                     <th class="text-end">Costo</th>
                     <th class="text-end">Bytes</th>
                     <th class="text-center">Primis</th>
-                    <th class="text-center">Azione</th>
+                    <th class="text-center" title="Modifica" aria-label="Modifica"><i class="fas fa-pen"></i></th>
                 </tr>
             </thead>
         </table>
@@ -508,7 +508,7 @@ $(document).ready(function() {
         pageLength: 30,
         lengthMenu: [30, 50, 100],
         pagingType: "simple_numbers",
-        scrollX: true,
+        autoWidth: false,
         // order: [],
         // ordering: false,
         columns: [
