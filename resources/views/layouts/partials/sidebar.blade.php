@@ -5,19 +5,19 @@
                 </a>
 
                 <ul class="sidebar-nav">
-                    <li class="sidebar-item {{ request()->routeIs('panelbook.*') ? '' : 'active' }}">
+                    <li class="sidebar-item {{ request()->routeIs('index') ? 'active' : '' }}">
                         <a class="sidebar-link" href="{{ route('index') }}">
                             <i class="bi bi-house align-middle"></i> <span class="align-middle">Dashboard</span>
                         </a>
                     </li>
-                    <li class="sidebar-item">
+                    <li class="sidebar-item {{ request()->routeIs('surveys.*') || request()->is('fieldControl*', 'fieldQuality*') ? 'active' : '' }}">
                         <a class="sidebar-link" href="{{ route('surveys.index') }}">
                             <i class="bi bi-folder align-middle"></i>
                             <span class="align-middle">Ricerche</span>
                         </a>
                     </li>
 
-                    <li class="sidebar-item">
+                    <li class="sidebar-item {{ request()->routeIs('campionamento', 'campionamento.*') ? 'active' : '' }}">
                         <a class="sidebar-link" href="{{ route('campionamento') }}">
                             <i class="bi bi-stack align-middle"></i>
                             <span class="align-middle">Campionamento</span>
@@ -26,17 +26,17 @@
 
 
                     <li class="sidebar-header">Tools</li>
-                    <li class="sidebar-item">
+                    <li class="sidebar-item {{ request()->routeIs('abilita.uid', 'abilita.uid.*') ? 'active' : '' }}">
                         <a class="sidebar-link" href="{{ route('abilita.uid') }}">
                             <i class="bi bi-check2-square align-middle"></i> <span class="align-middle">Abilita UID</span>
                         </a>
                     </li>
-                    <li class="sidebar-item">
+                    <li class="sidebar-item {{ request()->routeIs('autotest.*') ? 'active' : '' }}">
                         <a class="sidebar-link" href="{{ route('autotest.index') }}">
                             <i class="bi bi-hourglass-split align-middle"></i> <span class="align-middle">Autotest</span>
                         </a>
                     </li>
-                    <li class="sidebar-item">
+                    <li class="sidebar-item {{ request()->routeIs('concept.*') ? 'active' : '' }}">
                         <a class="sidebar-link" href="{{ route('concept.index') }}">
                             <i class="bi bi-boxes align-middle"></i> <span class="align-middle">Concept Tool</span>
                         </a>
@@ -48,24 +48,24 @@
                     </li>
 
                     <li class="sidebar-header">Panel</li>
-                    <li class="sidebar-item">
+                    <li class="sidebar-item {{ request()->routeIs('panelUsers.*', 'user.*') ? 'active' : '' }}">
                         <a class="sidebar-link" href="{{ route('panelUsers.index') }}">
                             <i class="bi bi-people align-middle"></i> <span class="align-middle">Gestione Utenti</span>
                         </a>
                     </li>
-                    <li class="sidebar-item">
+                    <li class="sidebar-item {{ request()->routeIs('panelQuality.*') ? 'active' : '' }}">
                         <a class="sidebar-link" href="{{ route('panelQuality.index') }}">
                             <i class="bi bi-shield-check align-middle"></i>
                             <span class="align-middle">Controllo qualità</span>
                         </a>
                     </li>
-                    <li class="sidebar-item">
+                    <li class="sidebar-item {{ request()->routeIs('premi.panel', 'premi.panel.*') ? 'active' : '' }}">
                         <a class="sidebar-link" href="{{ route('premi.panel') }}">
                             <i class="bi bi-gift align-middle"></i>
                             <span class="align-middle">Premi</span>
                         </a>
                     </li>
-                    <li class="sidebar-item">
+                    <li class="sidebar-item {{ request()->routeIs('recruitment.*') ? 'active' : '' }}">
                         <a class="sidebar-link" href="{{ route('recruitment.index') }}">
                             <i class="bi bi-headset align-middle"></i>
                             <span class="align-middle">Reclutamento</span>
@@ -79,7 +79,7 @@
                     </a>
                 </li>
 
-<li class="sidebar-item">
+<li class="sidebar-item {{ request()->routeIs('referral.*') ? 'active' : '' }}">
     <a class="sidebar-link" href="{{ route('referral.index') }}">
         <i class="bi bi-person-plus align-middle"></i>
         <span class="align-middle">Invita un amico</span>
