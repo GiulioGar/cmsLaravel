@@ -5,7 +5,7 @@
                 </a>
 
                 <ul class="sidebar-nav">
-                    <li class="sidebar-item active">
+                    <li class="sidebar-item {{ request()->routeIs('panelbook.*') ? '' : 'active' }}">
                         <a class="sidebar-link" href="{{ route('index') }}">
                             <i class="bi bi-house align-middle"></i> <span class="align-middle">Dashboard</span>
                         </a>
@@ -85,6 +85,12 @@
         <span class="align-middle">Invita un amico</span>
     </a>
 </li>
+
+                    <li class="sidebar-item {{ request()->routeIs('panelbook.*') ? 'active' : '' }}">
+                        <a class="sidebar-link" href="{{ route('panelbook.index') }}">
+                            <i class="bi bi-journal-text align-middle"></i> <span class="align-middle">Panelbook</span>
+                        </a>
+                    </li>
 
                 </ul>
             </div>

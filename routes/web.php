@@ -162,6 +162,14 @@ Route::middleware(['auth.custom'])->group(function () {
         Route::post('/panelQuality/group-warn', [PanelQualityController::class, 'groupWarn'])->name('panelQuality.groupWarn');
 
     // ============================================
+    // PANEL - Panelbook (composizione del panel e target)
+    // ============================================
+        Route::get('/panelbook', [\App\Http\Controllers\PanelbookController::class, 'index'])->name('panelbook.index');
+        Route::get('/panelbook/target/{id}', [\App\Http\Controllers\PanelbookController::class, 'target'])->whereNumber('id')->name('panelbook.target');
+        Route::post('/panelbook/target/{id}/icon', [\App\Http\Controllers\PanelbookController::class, 'saveIcon'])->whereNumber('id')->name('panelbook.icon');
+        Route::get('/panelbook/report', [\App\Http\Controllers\PanelbookController::class, 'report'])->name('panelbook.report');
+
+    // ============================================
     // PANEL - Gestione Utenti
     // ============================================
 
