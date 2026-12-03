@@ -283,8 +283,8 @@ class SurveyController extends Controller
                             'completeExt'  => (int) $completeExt,
                         ])->render();
 
-                        $prefix = ($hasPartial || $hasEstimated) ? '~ ' : '';
-                        $txt = $prefix . number_format($total, 2, ',', '.');
+                        // In colonna solo l'importo: stime e valori mancanti si vedono nel tooltip
+                        $txt = number_format($total, 2, ',', '.');
 
                         return '<span class="sv-cost-trigger"
                                     data-bs-toggle="tooltip"
@@ -347,16 +347,15 @@ class SurveyController extends Controller
                     return '<span class="sv-status sv-status--na" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="Non su Primis"><i class="fas fa-minus-circle"></i></span>';
                 })   
 
-            // Pallino rosso lampeggiante accanto a sur_id se stato=0
+            // Indicatore di stato accanto a sur_id
             ->editColumn('sur_id', function($row) {
                 // 1) Ricaviamo il codice (sur_id) e lo “escapiamo” per sicurezza
                 $codice = e($row->sur_id);
 
-                // 2) Eventuale pallino rosso lampeggiante se stato=0
-                $dot = '';
-                if ($row->stato == 0) {
-                    $dot = '<span class="blinking-dot"></span> ';
-                }
+                // 2) Indicatore di stato: verde se live (stato=0), grigio se offline
+                $live = (int) $row->stato === 0;
+                $dot = '<span class="sv-state-dot sv-state-dot--' . ($live ? 'live' : 'off') . '"'
+                    . ' role="img" aria-label="' . ($live ? 'Ricerca live' : 'Ricerca offline') . '"></span>';
 
                 // 3) Creiamo l’URL dove passiamo prj e sid
                 //    Ad esempio: /fieldControl?prj=XXX&sid=YYY

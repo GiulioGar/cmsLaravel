@@ -10,47 +10,44 @@ table.dataTable thead th {
     vertical-align: middle;
 }
 
-/* Pallino stato "attivo" - pulse soft */
-.blinking-dot{
-  display:block;
-  width: 9px;
-  height: 9px;
-  margin: 0;
-  border-radius: 50%;
-  background: #ef4444; /* rosso più moderno */
+/* Indicatore stato ricerca: verde tema con onda se live, grigio se offline */
+.sv-state-dot{
   position: absolute;
-  left: 0;
+  left: 2px;
   top: 50%;
-  margin-top: -4.5px;
-  box-shadow: 0 0 0 1px rgba(239,68,68,.25);
-  animation: dotPulse 1.4s ease-in-out infinite;
+  width: 10px;
+  height: 10px;
+  margin-top: -5px;
+  border-radius: 50%;
 }
 
-/* alone/pulse esterno */
-.blinking-dot::after{
-  content:"";
-  position:absolute;
-  inset:-6px;
-  border-radius: 999px;
-  background: rgba(239,68,68,.18);
-  transform: scale(.65);
+.sv-state-dot--live{
+  background: radial-gradient(circle at 32% 30%, #b4f0a3 0%, #3cb521 55%, #2f8a3c 100%);
+  box-shadow: 0 0 0 2px rgba(60,181,33,.18), 0 0 7px rgba(60,181,33,.55);
+}
+
+.sv-state-dot--live::after{
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1.5px solid #3cb521;
   opacity: 0;
-  animation: dotRing 1.4s ease-in-out infinite;
+  animation: svLiveWave 2s ease-out infinite;
 }
 
-@keyframes dotPulse{
-  0%, 100% { transform: scale(1); opacity: .95; }
-  50%      { transform: scale(.85); opacity: .7; }
+.sv-state-dot--off{
+  background: radial-gradient(circle at 32% 30%, #f1f5f9 0%, #cbd5e1 55%, #a8b4c4 100%);
+  box-shadow: 0 0 0 2px rgba(148,163,184,.16);
 }
 
-@keyframes dotRing{
-  0%   { transform: scale(.6); opacity: 0; }
-  45%  { opacity: .55; }
-  100% { transform: scale(1.25); opacity: 0; }
+@keyframes svLiveWave{
+  0%        { transform: scale(1);   opacity: .8; }
+  70%, 100% { transform: scale(2.2); opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce){
-  .blinking-dot, .blinking-dot::after{ animation: none; }
+  .sv-state-dot--live::after{ animation: none; }
 }
 
 /* Definizione dell'animazione */
@@ -698,8 +695,8 @@ table.surveys-table thead th{
   letter-spacing: 0;
   padding-right: 1.3rem; /* spazio per l'icona di ordinamento */
 }
-table.surveys-table thead th:nth-child(1){ width: 9%; }
-table.surveys-table thead th:nth-child(2){ width: 24%; text-align: left; }
+table.surveys-table thead th:nth-child(1){ width: 142px; }
+table.surveys-table thead th:nth-child(2){ width: 20%; text-align: left; }
 table.surveys-table thead th:nth-child(3){ width: 5%; }
 table.surveys-table thead th:nth-child(4){ width: 7%; }
 table.surveys-table thead th:nth-child(5){ width: 7%; }
@@ -710,7 +707,16 @@ table.surveys-table thead th:nth-child(9){ width: 9%; }
 table.surveys-table thead th:nth-child(10){ width: 6%; }
 table.surveys-table thead th:nth-child(11){ width: 5%; }
 table.surveys-table thead th:nth-child(12){ width: 5%; padding-right: .4rem; }
-table.surveys-table .link-sur-id{ min-width: 0; }
+/* Il codice ricerca si legge sempre per intero: se lo spazio non basta
+   (schermi stretti o codici piu' lunghi) va a capo, non viene mai tagliato. */
+table.surveys-table .link-sur-id{
+  min-width: 0;
+  max-width: 100%;
+  padding-left: 20px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
 
 /* Nome ricerca: una riga, troncato, tooltip col nome intero */
 table.surveys-table tbody td.sv-col-wrap{

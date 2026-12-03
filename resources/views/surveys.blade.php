@@ -1,7 +1,7 @@
 @extends('layouts.main')
 
 @section('head')
-<link rel="stylesheet" href="{{ asset('css/surveys.css') }}">
+<link rel="stylesheet" href="{{ asset('css/surveys.css') }}?v={{ @filemtime(public_path('css/surveys.css')) }}">
 <link rel="stylesheet" href="{{ asset('css/search-select.css') }}?v={{ @filemtime(public_path('css/search-select.css')) }}">
 <link rel="stylesheet" href="{{ asset('css/survey-modals.css') }}?v={{ @filemtime(public_path('css/survey-modals.css')) }}">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.2.3/css/flag-icons.min.css">
