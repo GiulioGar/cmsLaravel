@@ -171,6 +171,203 @@ class MulticountryService
     }
 
     /**
+     * Riepilogo per paese delle interviste gia' elaborate da FieldControl
+     * (ognuna con 'split_value'). Le interviste senza paese vanno in
+     * "Non assegnato" e restano contate nel totale.
+     *
+     * IR segue la formula di FieldControl:
+     * (complete + bad quality) / (contatti - sospese - bloccate - quotafull).
+     */
+    public function summarize(array $config, array $interviews): array
+    {
+        $byValue = [];
+        $buckets = [];
+
+        foreach ($config['countries'] as $index => $country) {
+            $buckets[$country['code']] = $this->emptyBucket($country['code'], $country['name'], $country['flag'], $country['goal'], $index);
+
+            foreach ($country['values'] as $value) {
+                $byValue[$value] = $country['code'];
+            }
+        }
+
+        $unassigned = $this->emptyBucket(null, 'Non assegnato', '', 0, null);
+        $total = $this->emptyBucket(null, 'Totale', '', array_sum(array_column($config['countries'], 'goal')), null);
+        $statusKeys = [3 => 'complete', 4 => 'non_target', 5 => 'over_quota', 0 => 'sospese', 7 => 'bloccate', 10 => 'bad_quality'];
+        $unmapped = [];
+        $missing = 0;
+        $interactiveAbroad = 0;
+        $daily = []; // data => codice => complete
+        $grouped = [];
+
+        foreach ($interviews as $interview) {
+            $value = $interview['split_value'] ?? null;
+            $code = ($value !== null && isset($byValue[$value])) ? $byValue[$value] : null;
+
+            if ($value === null || $value === '') {
+                $missing++;
+            } elseif ($code === null) {
+                $unmapped[$value] = ($unmapped[$value] ?? 0) + 1;
+            }
+
+            // il panel Interactive e' sempre e solo Italia
+            if ($code !== null && $code !== 'ITA' && ($interview['panel'] ?? '') === 'Interactive') {
+                $interactiveAbroad++;
+            }
+
+            $status = $statusKeys[(int) $interview['status_code']] ?? null;
+
+            if ($code !== null) {
+                $this->addInterview($buckets[$code], $status, $interview);
+                $grouped[$code][] = $interview;
+            } else {
+                $this->addInterview($unassigned, $status, $interview);
+            }
+
+            $this->addInterview($total, $status, $interview);
+
+            if ($status === 'complete') {
+                $date = $this->sreService->parseDateToCarbon($interview['end_date'] ?? null);
+
+                if ($date) {
+                    $day = $date->format('Y-m-d');
+                    $key = $code ?? '-';
+                    $daily[$day][$key] = ($daily[$day][$key] ?? 0) + 1;
+                }
+            }
+        }
+
+        $countries = array_map(function ($bucket) {
+            return $this->finalizeBucket($bucket);
+        }, array_values($buckets));
+
+        // stessi conteggi del Totale di FieldControl (esiti, device, ultime attivita')
+        foreach ($countries as &$country) {
+            $rows = $grouped[$country['code']] ?? [];
+            $country['counts'] = $this->sreService->summarizeInterviews($rows, count($rows))['counts'];
+        }
+        unset($country);
+
+        $unassigned = $this->finalizeBucket($unassigned);
+        $total = $this->finalizeBucket($total);
+
+        foreach ($countries as &$country) {
+            $country['share'] = $total['complete'] > 0 ? round($country['complete'] / $total['complete'] * 100, 1) : 0.0;
+        }
+        unset($country);
+
+        $unassigned['share'] = $total['complete'] > 0 ? round($unassigned['complete'] / $total['complete'] * 100, 1) : 0.0;
+        ksort($unmapped);
+
+        return [
+            'variable'           => $config['variable'],
+            'countries'          => $countries,
+            'unassigned'         => $unassigned,
+            'total'              => $total,
+            'reached'            => count(array_filter($countries, function ($c) { return $c['reached']; })),
+            'unmapped'           => $unmapped,
+            'missing'            => $missing,
+            'interactive_abroad' => $interactiveAbroad,
+            'trend'              => $this->buildTrend($daily, $countries, $unassigned),
+        ];
+    }
+
+    private function emptyBucket(?string $code, string $name, string $flag, int $goal, ?int $index): array
+    {
+        return [
+            'code' => $code, 'name' => $name, 'flag' => $flag, 'goal' => $goal, 'color' => $this->seriesColor($index),
+            'contatti' => 0, 'complete' => 0, 'non_target' => 0, 'over_quota' => 0,
+            'sospese' => 0, 'bloccate' => 0, 'bad_quality' => 0, 'durations' => [],
+        ];
+    }
+
+    private function addInterview(array &$bucket, ?string $status, array $interview): void
+    {
+        $bucket['contatti']++;
+
+        if ($status === null) {
+            return;
+        }
+
+        $bucket[$status]++;
+
+        if ($status === 'complete' && (int) $interview['duration'] > 0) {
+            $bucket['durations'][] = (int) $interview['duration'];
+        }
+    }
+
+    private function finalizeBucket(array $b): array
+    {
+        $base = $b['contatti'] - $b['sospese'] - $b['bloccate'] - $b['over_quota'];
+        $b['ir'] = $base > 0 ? round(($b['complete'] + $b['bad_quality']) / $base * 100, 2) : 0.0;
+        $b['redemption'] = $b['contatti'] > 0 ? round($b['complete'] / $b['contatti'] * 100, 1) : 0.0;
+
+        $durations = $b['durations'];
+        unset($b['durations']);
+        sort($durations);
+        $b['median_minutes'] = $durations ? round($durations[intdiv(count($durations), 2)] / 60, 1) : null;
+
+        $b['pct'] = $b['goal'] > 0 ? (int) round($b['complete'] / $b['goal'] * 100) : null;
+        $b['reached'] = $b['goal'] > 0 && $b['complete'] >= $b['goal'];
+        $b['missing_goal'] = max(0, $b['goal'] - $b['complete']);
+        $b['over_goal'] = $b['goal'] > 0 ? max(0, $b['complete'] - $b['goal']) : 0;
+
+        return $b;
+    }
+
+    /** Complete cumulate per giorno, una serie per paese */
+    private function buildTrend(array $daily, array $countries, array $unassigned): array
+    {
+        if (empty($daily)) {
+            return ['dates' => [], 'series' => []];
+        }
+
+        ksort($daily);
+        $day = new \DateTime(array_key_first($daily));
+        $last = new \DateTime(array_key_last($daily));
+        $days = [];
+
+        while ($day <= $last) {
+            $days[] = $day->format('Y-m-d');
+            $day->modify('+1 day');
+        }
+
+        $rows = $countries;
+
+        if ($unassigned['complete'] > 0) {
+            $rows[] = $unassigned;
+        }
+
+        $series = [];
+
+        foreach ($rows as $row) {
+            $key = $row['code'] ?? '-';
+            $sum = 0;
+            $data = [];
+
+            foreach ($days as $d) {
+                $sum += $daily[$d][$key] ?? 0;
+                $data[] = $sum;
+            }
+
+            $series[] = ['name' => $row['name'], 'color' => $row['color'], 'data' => $data];
+        }
+
+        return [
+            'dates'  => array_map(function ($d) { return date('d/m', strtotime($d)); }, $days),
+            'series' => $series,
+        ];
+    }
+
+    /** Colore fisso per posizione in configurazione; oltre l'ottavo paese, grigio */
+    private function seriesColor(?int $index): string
+    {
+        $palette = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+
+        return ($index !== null && isset($palette[$index])) ? $palette[$index] : '#9c9c9c';
+    }
+
+    /**
      * Rilevamento in sola lettura da .sdl e interviste: variabili candidate,
      * valori trovati nella prima riga dei .sre e paese proposto per valore.
      */

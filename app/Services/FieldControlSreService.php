@@ -1226,7 +1226,7 @@ class FieldControlSreService
     |--------------------------------------------------------------------------
     */
 
-    public function buildInterviewDataset(array $files, string $prj, string $sid, bool $keepRaw = false): array
+    public function buildInterviewDataset(array $files, string $prj, string $sid, bool $keepRaw = false, ?string $splitVariable = null): array
     {
         $parsedList = [];
         $uidsToCheck = [];
@@ -1251,6 +1251,11 @@ class FieldControlSreService
                 if ($uidInteractive !== null) {
                     $uidsToCheck[$uidInteractive] = true;
                 }
+            }
+
+            // Ricerche multicountry: valore della variabile di split (confronto sul nome esatto)
+            if ($splitVariable !== null) {
+                $parsed['split_value'] = $this->extractExactVariable($parsed['raw'], $splitVariable);
             }
 
             if (!$keepRaw) {
@@ -1668,6 +1673,23 @@ public function buildDataSummaryByDateFromInterviews(array $interviews): array
             }
         }
         return 'N/A';
+    }
+
+    /**
+     * Valore di "nome=valore" con corrispondenza esatta sul nome: cercando "lan"
+     * non si intercettano campi come "plan=" (vedi extractTaggedFieldValue).
+     */
+    private function extractExactVariable(array $data, string $name): ?string
+    {
+        $prefix = $name . '=';
+
+        for ($i = count($data) - 1; $i >= 0; $i--) {
+            if (strncmp($data[$i], $prefix, strlen($prefix)) === 0) {
+                return trim(substr($data[$i], strlen($prefix)));
+            }
+        }
+
+        return null;
     }
 
     public function resolveDownloadFieldValue(array $interview, string $fieldKey, string $prj, string $sid): string

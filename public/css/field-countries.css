@@ -1,0 +1,99 @@
+/* FieldControl multicountry: bandierine in "Andamento Field" e modale "Dettagli per paese" */
+/* ---- selettore paese ---- */
+.fco-bar{ display: flex; flex-wrap: wrap; gap: .7rem 1rem; align-items: center; justify-content: space-between; padding: .8rem 1.2rem 0; }
+.fco-flags{ position: relative; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: #f1f5f9; border-radius: 14px; }
+.fco-flags-thumb{ position: absolute; top: 0; left: 0; width: 0; height: 0; border-radius: 10px; background: #fff; box-shadow: 0 3px 10px rgba(16,24,40,.12); }
+.fco-flags.is-ready .fco-flags-thumb{ transition: transform .35s cubic-bezier(.4,0,.2,1), width .35s cubic-bezier(.4,0,.2,1); }
+.fco-flag-btn{ position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 8px; padding: .45rem .9rem; border: 0; background: transparent; border-radius: 10px; font-size: .84rem; font-weight: 600; color: #64748b; transition: color .2s; }
+.fco-flag-btn:hover{ color: #0f172a; }
+.fco-flag-btn.is-active{ color: #0f172a; font-weight: 800; }
+.fco-flag-btn .fco-flag{ transition: transform .25s; }
+.fco-flag-btn:hover .fco-flag, .fco-flag-btn.is-active .fco-flag{ transform: scale(1.12); }
+.fco-flag-ok{ color: #0a8a1f; font-size: .75rem; }
+.fco-details-btn{ border: 1px solid #e2e8f0; background: #fff; border-radius: 999px; font-size: .82rem; font-weight: 700; color: #0f172a; padding: .45rem 1rem; }
+.fco-details-btn:hover{ background: #0f172a; border-color: #0f172a; color: #fff; }
+#menu-tabs{ transition: opacity .25s, visibility .25s; }
+#menu-tabs.fco-tabs-off{ opacity: 0; visibility: hidden; }
+
+.fco-stage{ overflow: hidden; }
+.fco-from-right{ animation: fco-from-right .4s cubic-bezier(.22,.8,.3,1) both; }
+.fco-from-left{ animation: fco-from-left .4s cubic-bezier(.22,.8,.3,1) both; }
+.fco-from-right .fc-dist-bar, .fco-from-left .fc-dist-bar{ animation: fco-grow .7s .1s cubic-bezier(.22,.8,.3,1) both; transform-origin: left; }
+@keyframes fco-from-right{ from{ opacity: 0; transform: translateX(48px); } to{ opacity: 1; transform: none; } }
+@keyframes fco-from-left{ from{ opacity: 0; transform: translateX(-48px); } to{ opacity: 1; transform: none; } }
+@keyframes fco-grow{ from{ transform: scaleX(0); } to{ transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce){
+    .fco-from-right, .fco-from-left, .fco-from-right .fc-dist-bar, .fco-from-left .fc-dist-bar{ animation: none; }
+    .fco-flags.is-ready .fco-flags-thumb{ transition: none; }
+}
+
+/* ---- modale dettagli ---- */
+.fco-modal .modal-content{ border: 0; border-radius: 16px; overflow: hidden; }
+.fco-header{ display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; justify-content: space-between; padding: .9rem 1.25rem; border-bottom: 1px solid rgba(0,0,0,.06); }
+.fco-header-end{ display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.fco-eyebrow{ font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #94a3b8; }
+.fco-title{ font-size: 1.05rem; font-weight: 800; color: #0f172a; }
+.fco-switch .btn{ border: 1px solid #e2e8f0; background: #fff; color: #475569; font-weight: 600; transition: none; }
+.fco-switch .btn:hover, .fco-switch .btn:focus{ background: #f1f5f9; border-color: #e2e8f0; color: #0f172a; }
+.fco-switch .btn.active, .fco-switch .btn.active:hover, .fco-switch .btn.active:focus{ background: #0f172a; border-color: #0f172a; color: #fff; }
+.fco-body{ padding: 1.1rem 1.25rem 1.25rem; }
+
+.fco-chip{ display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: .72rem; font-weight: 700; color: #0f172a; white-space: nowrap; }
+.fco-chip--ok{ background: #e7f6e9; } .fco-chip--ok i{ color: #0a8a1f; }
+.fco-chip--run{ background: #e8f1fd; } .fco-chip--run i{ color: #257de0; }
+.fco-chip--none{ background: #f1f5f9; } .fco-chip--none i{ color: #64748b; }
+
+.fco-kpis{ display: grid; grid-template-columns: minmax(260px, 1.7fr) repeat(3, minmax(150px, 1fr)); gap: .75rem; }
+.fco-kpi{ border: 1px solid #eef0f3; border-radius: 12px; padding: .8rem 1rem; background: #fbfcfd; }
+.fco-kpi-label{ font-size: .75rem; font-weight: 600; color: #64748b; }
+.fco-kpi-value{ font-size: 1.6rem; font-weight: 700; color: #0f172a; line-height: 1.25; margin-top: .2rem; }
+.fco-kpi-sub{ font-size: .75rem; color: #64748b; margin-top: .25rem; }
+.fco-hero{ font-size: 3rem; font-weight: 800; color: #0f172a; line-height: 1.1; }
+.fco-hero-goal{ font-size: 1.15rem; font-weight: 600; color: #64748b; }
+
+/* barra di avanzamento: traccia piu' chiara della stessa tinta */
+.fco-meter{ height: 8px; border-radius: 999px; background: #dbe9fb; overflow: hidden; margin-top: .45rem; }
+.fco-meter > span{ display: block; height: 100%; background: #257de0; border-radius: 999px; }
+.fco-meter.is-reached{ background: #d8f0dc; }
+.fco-meter.is-reached > span{ background: #0aac23; }
+
+.fco-alert{ display: flex; gap: .6rem; margin-top: .9rem; padding: .65rem .9rem; border-radius: 10px; background: #fffbeb; border: 1px solid #fde68a; color: #78350f; font-size: .82rem; }
+.fco-section-title{ font-size: .8rem; font-weight: 700; color: #0f172a; margin: 1.3rem 0 .55rem; }
+
+.fco-share{ display: flex; gap: 2px; height: 28px; }
+.fco-share-seg{ display: flex; align-items: center; min-width: 3px; flex-basis: 0; border-radius: 4px; }
+.fco-share-label{ padding-left: 8px; font-size: .75rem; font-weight: 700; color: #0b0b0b; background: rgba(255,255,255,.85); border-radius: 3px; margin-left: 6px; padding: 0 5px; }
+.fco-legend{ display: flex; flex-wrap: wrap; gap: .35rem 1.1rem; margin-top: .55rem; font-size: .76rem; color: #475569; }
+.fco-legend-item{ display: inline-flex; align-items: center; gap: 6px; }
+.fco-legend-item i{ width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.fco-legend-title{ font-weight: 600; }
+
+.fco-grid{ display: grid; grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: .75rem; margin-top: 1.1rem; }
+.fco-country{ border: 1px solid #e8ebef; border-top: 3px solid var(--fco-series); border-radius: 12px; padding: .85rem 1rem 1rem; background: #fff; transition: box-shadow .15s, transform .15s; }
+.fco-country:hover{ box-shadow: 0 8px 22px rgba(16,24,40,.09); transform: translateY(-1px); }
+.fco-country-head{ display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.fco-flag{ width: 24px; height: 18px; border-radius: 3px; box-shadow: 0 0 0 1px rgba(0,0,0,.08); flex: 0 0 auto; }
+.fco-country-name{ font-weight: 800; color: #0f172a; margin-right: auto; }
+.fco-country-main{ display: flex; align-items: flex-end; justify-content: space-between; gap: .5rem; margin-top: .75rem; }
+.fco-country-pct{ font-size: 2rem; font-weight: 800; color: #0f172a; line-height: 1; }
+.fco-country-count{ text-align: right; font-size: .82rem; color: #475569; }
+.fco-country-count strong{ color: #0f172a; font-size: 1rem; }
+.fco-country-count span{ display: block; font-size: .72rem; color: #64748b; }
+.fco-stats{ display: grid; grid-template-columns: 1fr 1fr; gap: .55rem .75rem; margin: .85rem 0 0; }
+.fco-stats dt{ font-size: .69rem; font-weight: 600; color: #94a3b8; }
+.fco-stats dd{ margin: 0; font-size: .92rem; font-weight: 700; color: #0f172a; }
+.fco-outcomes{ display: flex; gap: 2px; height: 8px; margin-top: .85rem; border-radius: 999px; overflow: hidden; }
+.fco-outcome{ flex-basis: 0; min-width: 2px; }
+
+.fco-trend{ width: 100%; height: 300px; }
+.fco-table th{ font-size: .72rem; color: #64748b; white-space: nowrap; }
+.fco-table td{ font-size: .82rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fco-table th:not(:first-child), .fco-table td:not(:first-child){ text-align: right; }
+.fco-table-total td{ font-weight: 800; border-top: 2px solid #0f172a; }
+
+@media (max-width: 1100px){ .fco-kpis{ grid-template-columns: repeat(3, 1fr); } .fco-kpi--hero{ grid-column: 1 / -1; } }
+@media (max-width: 560px){ .fco-kpis{ grid-template-columns: 1fr; } }
+[data-fco-panel="table"]{ margin-top: 1.1rem; }
+/* stato sempre su riga propria: schede allineate a qualsiasi larghezza */
+.fco-country-head::after{ content: ""; flex-basis: 100%; order: 2; }
+.fco-country-head .fco-chip{ order: 3; }

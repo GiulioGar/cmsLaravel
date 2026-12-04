@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 use App\Models\PanelControl;
 use App\Services\PrimisApiService;
 use App\Services\FieldControlSreService;
+use App\Services\MulticountryService;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Illuminate\Support\Facades\Cache;
 
@@ -33,7 +34,8 @@ private function buildStimaEFattibilita(string $prj, string $sid, PrimisApiServi
     $panelValueFromDB = $panelData->panel ?? null;
 
     $files = $sreService->getSreFiles($directory);
-    $interviews = $sreService->buildInterviewDataset($files, $prj, $sid);
+    $multiCountry = MulticountryService::parse($panelData->paese ?? null);
+    $interviews = $sreService->buildInterviewDataset($files, $prj, $sid, false, $multiCountry['variable'] ?? null);
 
     $summary = $sreService->summarizeInterviews($interviews, count($files));
     $counts = $summary['counts'];
@@ -175,6 +177,11 @@ public function index(Request $request, PrimisApiService $primis, FieldControlSr
     $stimaVincolataDaQuote = $stima['stimaVincolataDaQuote'];
     $quotaVincolante = $stima['quotaVincolante'];
 
+    $multiCountry = MulticountryService::parse($panelData->paese ?? null);
+    $countrySummary = $multiCountry
+        ? app(MulticountryService::class)->summarize($multiCountry, $interviews)
+        : null;
+
     $redirections = $sreService->getRedirectionsList($prj, $sid);
     $quotaTargetsData = $sreService->getQuotaTargetsList($prj, $sid);
     $panelNamesMap = $this->getPanelNamesMap();
@@ -299,6 +306,7 @@ public function index(Request $request, PrimisApiService $primis, FieldControlSr
         'panelNamesMap',
         'questionMap',
         'panelCosts',
+        'countrySummary',
         'sreService'
     ));
 }

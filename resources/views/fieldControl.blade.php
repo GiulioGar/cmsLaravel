@@ -4,6 +4,7 @@
 <link rel="stylesheet" href="{{ asset('css/fieldControl.css') }}">
 @if(\App\Services\MulticountryService::isMulticountry($panelData->paese ?? null))
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.2.3/css/flag-icons.min.css">
+<link rel="stylesheet" href="{{ asset('css/field-countries.css') }}?v={{ @filemtime(public_path('css/field-countries.css')) }}">
 @endif
 @endsection
 
@@ -316,6 +317,37 @@
         ];
     }
 
+    // Ricerche multicountry: una sezione per paese, con la stessa struttura del Totale
+    $countrySections = [];
+    foreach (($countrySummary['countries'] ?? []) as $country) {
+        $cCounts = $country['counts'];
+        $cPerc = [];
+        foreach ($outcomeKeys as $k) {
+            $cPerc[$k] = round(((int) ($cCounts[$k] ?? 0) / max(1, $country['contatti'])) * 100, 1);
+        }
+
+        $countrySections[$country['code']] = [
+            'is_total' => false,
+            'scope' => 'paese',
+            'name' => $country['name'],
+            'flag' => $country['flag'],
+            'has_goal' => $country['goal'] > 0,
+            'ir' => $country['ir'],
+            'contatti' => $country['contatti'],
+            'counts' => $cCounts,
+            'perc' => $cPerc,
+            'device' => $buildDeviceSplit($cCounts),
+            'goal' => $country['goal'],
+            'complete' => $country['complete'],
+            'pct' => min(100, (int) $country['pct']),
+            'reached' => $country['reached'],
+            'missing' => $country['missing_goal'],
+            'over' => $country['over_goal'],
+            'last_complete_at' => $cCounts['last_complete_at'] ?? null,
+            'last_activity_at' => $cCounts['last_activity_at'] ?? null,
+        ];
+    }
+
     // Serie giornaliere (Totale + panel) per il grafico "Andamento giornaliero":
     // riusa i dati già aggregati per il Report giornaliero (nessuna nuova query),
     // applicando la stessa formula IR già in uso nella tabella sottostante.
@@ -586,138 +618,49 @@
                 </ul>
             </div>
 
-            <div class="card-body">
-                <div class="tab-content">
+            @if(!empty($countrySections))
+                <div class="fco-bar">
+                    <div class="fco-flags" role="group" aria-label="Paese visualizzato">
+                        <span class="fco-flags-thumb" aria-hidden="true"></span>
+                        <button type="button" class="fco-flag-btn is-active" data-fco-scope="total" aria-pressed="true">
+                            <i class="fas fa-globe"></i><span>Totale</span>
+                        </button>
+                        @foreach ($countrySections as $code => $section)
+                            <button type="button" class="fco-flag-btn" data-fco-scope="{{ $code }}" aria-pressed="false">
+                                <span class="fi fi-{{ $section['flag'] }} fco-flag"></span><span>{{ $section['name'] }}</span>
+                                @if($section['reached'])<i class="fas fa-circle-check fco-flag-ok" title="Obiettivo raggiunto"></i>@endif
+                            </button>
+                        @endforeach
+                    </div>
+                    <button type="button" class="btn fco-details-btn" data-bs-toggle="modal" data-bs-target="#fcoModal">
+                        <i class="fas fa-chart-column me-2"></i>Visualizza dettagli per paese
+                    </button>
+                </div>
+            @endif
+
+            <div class="card-body fco-stage">
+                <div class="tab-content" data-fco-pane="total">
                     @foreach ($afieldSections as $sectionName => $section)
                         <div class="tab-pane fade {{ $loop->first ? 'show active' : '' }}" id="afield-tab-{{ $loop->index }}">
-                            <div class="fc-afield-grid-v2">
-
-                                <div class="fc-afield-left-block">
-                                    @if($section['is_total'])
-                                        @php
-                                            $lastComplete = $fmtRelative($section['last_complete_at']);
-                                            $lastActivity = $fmtRelative($section['last_activity_at']);
-                                        @endphp
-                                        <div class="fc-metric-card fc-metric-card-highlight fc-metric-card-tall">
-                                            <div class="fc-metric-card-title">Avanzamento</div>
-                                            <div class="fc-metric-card-main">
-                                                <div class="fc-metric-ring-visual" style="--ring-pct: {{ $section['pct'] }}">
-                                                    <span>{{ $section['pct'] }}%</span>
-                                                </div>
-                                                <div>
-                                                    <div class="fc-metric-card-value">{{ $fmtIt($section['complete']) }} / {{ $section['goal'] ? $fmtIt($section['goal']) : 'N/A' }}</div>
-                                                    @if($section['missing'] !== null)
-                                                        <div class="fc-metric-card-sub">Mancano {{ $fmtIt($section['missing']) }}</div>
-                                                    @endif
-                                                </div>
-                                            </div>
-
-                                            @if($lastComplete || $lastActivity)
-                                                <div class="fc-afield-activity">
-                                                    @if($lastComplete)
-                                                        <div class="fc-afield-activity-row">
-                                                            <div class="fc-afield-activity-label"><i class="fas fa-circle-check"></i>Ultima completa</div>
-                                                            <div class="fc-afield-activity-value">{{ $lastComplete['date'] }} <span class="fc-afield-activity-rel">· {{ $lastComplete['relative'] }}</span></div>
-                                                        </div>
-                                                    @endif
-                                                    @if($lastActivity)
-                                                        <div class="fc-afield-activity-row">
-                                                            <div class="fc-afield-activity-label"><i class="fas fa-bolt"></i>Ultima attività</div>
-                                                            <div class="fc-afield-activity-value">{{ $lastActivity['date'] }} <span class="fc-afield-activity-rel">· {{ $lastActivity['relative'] }}</span></div>
-                                                        </div>
-                                                    @endif
-                                                </div>
-                                            @endif
-                                        </div>
-                                    @else
-                                        <div class="fc-metric-card fc-metric-card-highlight fc-metric-card-tall">
-                                            <div class="fc-metric-card-title">
-                                                <span class="fc-metric-card-icon fc-dist-complete"><i class="fas fa-circle-check"></i></span>Complete
-                                            </div>
-                                            <div class="fc-metric-card-value fc-metric-card-value-xl">{{ $fmtIt($section['complete']) }}</div>
-                                            <div class="fc-metric-card-sub">Nessun obiettivo specifico per questo panel</div>
-                                        </div>
-                                    @endif
-
-                                    <div class="fc-metric-card fc-metrics-stack">
-                                        <div class="fc-metrics-stack-item">
-                                            <div class="fc-metric-card-title">
-                                                <span class="fc-metric-card-icon fc-icon-contatti"><i class="fas fa-users"></i></span>
-                                                {{ $section['is_total'] ? 'Contatti totali' : 'Contatti' }}
-                                            </div>
-                                            <div class="fc-metric-card-value">{{ $fmtIt($section['contatti']) }}</div>
-                                            <div class="fc-metric-card-sub">{{ $section['is_total'] ? 'Interviste avviate' : 'Contatti del panel' }}</div>
-
-                                            <div class="fc-device-split">
-                                                <div class="fc-device-split-bar">
-                                                    <div class="fc-device-seg fc-device-seg-mobile" style="width: {{ $section['device']['mobile_pct'] }}%"
-                                                         data-bs-toggle="tooltip" title="Mobile: {{ $fmtIt($section['device']['mobile_pct'], 1) }}%"></div>
-                                                    <div class="fc-device-seg fc-device-seg-desktop" style="width: {{ $section['device']['desktop_pct'] }}%"
-                                                         data-bs-toggle="tooltip" title="Desktop: {{ $fmtIt($section['device']['desktop_pct'], 1) }}%"></div>
-                                                    @if($section['device']['altro'] > 0)
-                                                        <div class="fc-device-seg fc-device-seg-altro" style="width: {{ $section['device']['altro_pct'] }}%"
-                                                             data-bs-toggle="tooltip" title="Altro/non rilevato: {{ $fmtIt($section['device']['altro_pct'], 1) }}%"></div>
-                                                    @endif
-                                                </div>
-                                                <div class="fc-device-split-legend">
-                                                    <span class="fc-device-legend-item fc-device-legend-mobile"><i class="fas fa-mobile-screen-button"></i>{{ $fmtIt($section['device']['mobile_pct'], 1) }}%</span>
-                                                    <span class="fc-device-legend-item fc-device-legend-desktop"><i class="fas fa-desktop"></i>{{ $fmtIt($section['device']['desktop_pct'], 1) }}%</span>
-                                                    <i class="fas fa-circle-info fc-device-info" data-bs-toggle="tooltip" data-bs-html="true"
-                                                       data-bs-custom-class="fc-question-tooltip"
-                                                       title="Da quale dispositivo i contatti hanno avviato l'intervista.<br>Mobile = smartphone/tablet, Desktop = computer."></i>
-                                                </div>
-                                            </div>
-                                        </div>
-
-                                        <div class="fc-metrics-stack-item fc-metrics-stack-item-bottom">
-                                            <div class="fc-metric-card-title">
-                                                <span class="fc-metric-card-icon fc-icon-ir"><i class="fas fa-percent"></i></span>
-                                                Incidence Rate
-                                            </div>
-                                            <div class="fc-metric-card-value">{{ $fmtIt($section['ir'], 2) }}%</div>
-                                            <div class="fc-metric-card-sub">{{ $section['is_total'] ? 'IR della ricerca' : 'IR del panel' }}</div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="fc-afield-dist-card">
-                                    <div class="fc-dist-head">
-                                        <span>Distribuzione esiti</span>
-                                        <span class="fc-dist-total">{{ $fmtIt($section['contatti']) }} contatti</span>
-                                    </div>
-
-                                    <div class="fc-dist-bar">
-                                        @foreach ($outcomeKeys as $k)
-                                            @if(($section['perc'][$k] ?? 0) > 0)
-                                                <div class="fc-dist-seg fc-dist-{{ $k }}" style="width: {{ $section['perc'][$k] }}%"
-                                                     data-bs-toggle="tooltip" title="{{ $outcomeLabels[$k] }}: {{ $fmtIt($section['perc'][$k], 1) }}%"></div>
-                                            @endif
-                                        @endforeach
-                                    </div>
-
-                                    <div class="fc-dist-legend-v2">
-                                        @foreach ($outcomeKeys as $k)
-                                            <div class="fc-dist-legend-card fc-dist-card-{{ $k }} {{ $k === 'complete' ? 'is-highlight' : '' }}">
-                                                <div class="fc-dist-legend-card-title">
-                                                    <span class="fc-dist-legend-icon fc-dist-{{ $k }}"><i class="{{ $outcomeIcons[$k] }}"></i></span>
-                                                    {{ $outcomeLabels[$k] }}
-                                                </div>
-                                                <div class="fc-dist-legend-card-value">{{ $fmtIt($section['counts'][$k] ?? 0) }}</div>
-                                                <div class="fc-dist-legend-card-pct fc-dist-{{ $k }}">{{ $fmtIt($section['perc'][$k] ?? 0, 1) }}%</div>
-                                            </div>
-                                        @endforeach
-                                    </div>
-                                </div>
-
-                            </div>
+                            @include('partials.field-afield-grid')
                         </div>
                     @endforeach
                 </div>
+
+                @foreach ($countrySections as $code => $section)
+                    <div data-fco-pane="{{ $code }}" hidden>
+                        @include('partials.field-afield-grid', ['section' => $section])
+                    </div>
+                @endforeach
             </div>
         </div>
     </div>
 </div>
 <!-- ================= FINE ANDAMENTO FIELD ================= -->
+
+@if(!empty($countrySummary))
+    @include('partials.field-countries', ['summary' => $countrySummary])
+@endif
 
 
 <!-- ================= TREND / SCREENOUT / CONFRONTO PANEL ================= -->
@@ -1778,6 +1721,10 @@
 </script>
 
 <script src="https://cdn.jsdelivr.net/npm/echarts@6/dist/echarts.min.js"></script>
+@if(!empty($countrySummary))
+<script>window.FieldCountriesTrend = @json($countrySummary['trend']);</script>
+<script src="{{ asset('js/field-countries.js') }}?v={{ @filemtime(public_path('js/field-countries.js')) }}"></script>
+@endif
 @include('partials.field-toolbar-scripts')
 
 <script>
