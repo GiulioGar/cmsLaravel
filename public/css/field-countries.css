@@ -125,3 +125,15 @@
 
 /* il tema mette overflow:hidden su .main, che impedirebbe l'aggancio della barra: clip taglia allo stesso modo senza bloccarlo (file caricato solo nelle ricerche multicountry) */
 .main{ overflow: clip; }
+
+/* Panoramica: l'elenco domande segue la pagina come nelle altre ricerche, sotto la barra paese */
+.pn-multi .pn-sidebar{ position: relative; top: 0; }
+
+/* Panoramica: paese in valutazione */
+.pn-country-note{ display: inline-flex; align-items: center; gap: .75rem; margin-top: .7rem; padding: .55rem .9rem .55rem .65rem; background: #eef5fe; border-left: 3px solid #257de0; border-radius: 0 10px 10px 0; }
+.pn-country-note .fi{ width: 34px; height: 25px; border-radius: 4px; box-shadow: 0 0 0 1px rgba(0,0,0,.08); flex: 0 0 auto; }
+.pn-country-note b{ display: block; font-size: 1rem; line-height: 1.2; color: #0f172a; }
+.pn-country-note small{ display: block; font-size: .72rem; line-height: 1.3; color: #475569; }
+.pn-chip--country{ display: inline-flex; align-items: center; gap: 6px; background: #eef5fe; color: #0f172a; }
+.pn-chip--country .fi{ width: 17px; height: 12px; border-radius: 2px; }
+.pn-country-note[hidden], .pn-chip--country[hidden]{ display: none; }

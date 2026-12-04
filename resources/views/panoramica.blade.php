@@ -51,11 +51,15 @@ foreach ($sidebarEntries as $i => $entry) {
 @section('head')
 <link rel="stylesheet" href="{{ asset('css/fieldControl.css') }}">
 <link rel="stylesheet" href="{{ asset('css/panoramica.css') }}?v={{ @filemtime(public_path('css/panoramica.css')) }}">
+@if(!empty($multiCountry))
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.2.3/css/flag-icons.min.css">
+<link rel="stylesheet" href="{{ asset('css/field-countries.css') }}?v={{ @filemtime(public_path('css/field-countries.css')) }}">
+@endif
 @endsection
 
 @section('content')
 
-<div class="container field-control-container">
+<div class="container field-control-container {{ !empty($multiCountry) ? 'pn-multi' : '' }}">
 
     <nav class="navbar custom-navbar mb-4">
         <div class="container-fluid d-flex align-items-center justify-content-start px-0">
@@ -113,6 +117,15 @@ foreach ($sidebarEntries as $i => $entry) {
             <div class="pn-eyebrow"><i class="fas fa-magnifying-glass-chart me-1"></i>Panoramica domanda per domanda</div>
             <div class="pn-hero-title">#{{ $panelData->sur_id ?? $sid }}</div>
             <div class="pn-hero-sub">{{ $panelData->description ?? '' }}</div>
+            @if(!empty($multiCountry))
+                <div class="pn-country-note" data-pn-country hidden aria-live="polite">
+                    <span class="fi" data-pn-flag></span>
+                    <span>
+                        <b data-pn-name></b>
+                        <small>Stai valutando solo le interviste di questo paese</small>
+                    </span>
+                </div>
+            @endif
         </div>
         <div class="pn-kpis">
             @foreach($heroKpis as $kpi)
@@ -131,6 +144,10 @@ foreach ($sidebarEntries as $i => $entry) {
             @endforeach
         </div>
     </div>
+
+    @if(!empty($multiCountry))
+        @include('partials.country-bar', ['countries' => $multiCountry['countries'], 'selected' => $country])
+    @endif
 
     <div class="pn-layout">
         {{-- Menu laterale domande --}}
@@ -218,6 +235,9 @@ foreach ($sidebarEntries as $i => $entry) {
                                 <span class="pn-qcard-code" id="pnQCode"></span>
                                 <span class="pn-chip" id="pnQType"></span>
                                 <span class="pn-chip pn-chip--cross d-none" id="pnQCtx"></span>
+                                @if(!empty($multiCountry))
+                                    <span class="pn-chip pn-chip--country" data-pn-country hidden><span class="fi" data-pn-flag></span><span data-pn-name></span></span>
+                                @endif
                                 <span class="pn-qcard-reach-inline" title="Interviste arrivate a questa domanda">
                                     <i class="fas fa-user-check"></i>
                                     <b id="pnQReached"></b> arrivati alla domanda
@@ -335,6 +355,9 @@ foreach ($sidebarEntries as $i => $entry) {
                     <div class="pn-qcard-top">
                         <span class="pn-qcard-code" id="pnFamCode"></span>
                         <span class="pn-chip pn-chip--cross"><i class="fas fa-repeat me-1"></i>Vista aggregata · loop</span>
+                        @if(!empty($multiCountry))
+                            <span class="pn-chip pn-chip--country" data-pn-country hidden><span class="fi" data-pn-flag></span><span data-pn-name></span></span>
+                        @endif
                     </div>
                     <div class="pn-qcard-text" id="pnFamText"></div>
                 </section>
@@ -369,8 +392,13 @@ foreach ($sidebarEntries as $i => $entry) {
         sid: @json($sid),
         questionUrl: @json(route('panoramica.question')),
         familyUrl: @json(route('panoramica.family')),
-        exportOpenUrl: @json(route('panoramica.exportOpen'))
+        exportOpenUrl: @json(route('panoramica.exportOpen')),
+        pageUrl: @json(route('panoramica.index')),
+        country: @json($country ?? '')
     };
 </script>
+@if(!empty($multiCountry))
+<script src="{{ asset('js/field-countries.js') }}?v={{ @filemtime(public_path('js/field-countries.js')) }}"></script>
+@endif
 <script src="{{ asset('js/panoramica.js') }}?v={{ @filemtime(public_path('js/panoramica.js')) }}"></script>
 @endsection

@@ -32,10 +32,40 @@ class PanoramicaService
     /** @var PanoramicaSdlService */
     private $sdl;
 
-    public function __construct(FieldControlSreService $sre, PanoramicaSdlService $sdl)
+    private $multicountry;
+
+    /** @var string Codice ISO3 del paese analizzato nelle ricerche multicountry ('' = tutti) */
+    private $country = '';
+
+    private $fileLists = [];
+
+    public function __construct(FieldControlSreService $sre, PanoramicaSdlService $sdl, MulticountryService $multicountry)
     {
         $this->sre = $sre;
         $this->sdl = $sdl;
+        $this->multicountry = $multicountry;
+    }
+
+    public function setCountry(string $code): void
+    {
+        $this->country = preg_match('/^[A-Z]{3}$/', $code) ? $code : '';
+    }
+
+    /** File .sre da analizzare, limitati al paese scelto */
+    private function sreFiles(string $prj, string $sid): array
+    {
+        // il filtro paese legge ogni file: una volta sola per richiesta
+        $key = "{$prj}|{$sid}|{$this->country}";
+
+        if (!isset($this->fileLists[$key])) {
+            $this->fileLists[$key] = $this->multicountry->filterFiles(
+                $this->sre->getSreFiles($this->sre->resolveResultsDirectory($prj, $sid)),
+                $sid,
+                $this->country
+            );
+        }
+
+        return $this->fileLists[$key];
     }
 
     /*
@@ -140,10 +170,10 @@ class PanoramicaService
      */
     public function getSummary(string $prj, string $sid): array
     {
-        $cacheKey = "panoramica_summary_v3_{$prj}_{$sid}";
+        $cacheKey = "panoramica_summary_v3_{$prj}_{$sid}_{$this->country}";
 
         return Cache::remember($cacheKey, now()->addMinutes(5), function () use ($prj, $sid) {
-            $files = $this->sre->getSreFiles($this->sre->resolveResultsDirectory($prj, $sid));
+            $files = $this->sreFiles($prj, $sid);
 
             $totals = [
                 self::STATUS_COMPLETE  => 0,
@@ -341,10 +371,10 @@ class PanoramicaService
      */
     public function getPanelMap(string $prj, string $sid): array
     {
-        $cacheKey = "panoramica_panel_map_v2_{$prj}_{$sid}";
+        $cacheKey = "panoramica_panel_map_v2_{$prj}_{$sid}_{$this->country}";
 
         return Cache::remember($cacheKey, now()->addMinutes(5), function () use ($prj, $sid) {
-            $files = $this->sre->getSreFiles($this->sre->resolveResultsDirectory($prj, $sid));
+            $files = $this->sreFiles($prj, $sid);
             $map = [];
             $completePanels = [];
             foreach ($this->sre->buildInterviewDataset($files, $prj, $sid) as $interview) {
@@ -421,7 +451,7 @@ class PanoramicaService
 
     public function analyzeQuestion(string $prj, string $sid, array $question, ?array $cross = null): array
     {
-        $files = $this->sre->getSreFiles($this->sre->resolveResultsDirectory($prj, $sid));
+        $files = $this->sreFiles($prj, $sid);
         $qid = $question['id'];
         $type = $question['type'];
 
@@ -556,7 +586,7 @@ class PanoramicaService
         fwrite($out, "\xEF\xBB\xBF"); // BOM: Excel apre l'UTF-8 correttamente
         fputcsv($out, ['IID', 'UID', 'Stato', 'Lingua', 'Risposta'], ';');
 
-        $files = $this->sre->getSreFiles($this->sre->resolveResultsDirectory($prj, $sid));
+        $files = $this->sreFiles($prj, $sid);
         foreach ($files as $file) {
             $interview = $this->readInterview($file);
             if ($interview === null || !isset($interview['rows'][$qid])) {
@@ -643,7 +673,7 @@ class PanoramicaService
      */
     public function analyzeFamily(string $prj, string $sid, array $questions): array
     {
-        $files = $this->sre->getSreFiles($this->sre->resolveResultsDirectory($prj, $sid));
+        $files = $this->sreFiles($prj, $sid);
         $type = $questions[0]['type'];
 
         $dists = [];

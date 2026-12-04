@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use App\Services\PrimisApiService;
 use App\Services\PanoramicaService;
+use App\Services\MulticountryService;
 
 class PanoramicaController extends Controller
 {
@@ -21,6 +22,13 @@ class PanoramicaController extends Controller
             ->orderBy('description', 'asc')
             ->get(['sur_id', 'description', 'prj']);
 
+        $multiCountry = MulticountryService::parse($panelData->paese ?? null);
+        $country = (string) $request->query('country', '');
+        if (!in_array($country, array_column($multiCountry['countries'] ?? [], 'code'), true)) {
+            $country = '';
+        }
+        $panoramica->setCountry($country);
+
         $questions = $panoramica->getQuestionCatalog($primis, $prj, $sid);
         $summary = $panoramica->getSummary($prj, $sid);
         $panels = $panoramica->getPanelMap($prj, $sid);
@@ -30,6 +38,8 @@ class PanoramicaController extends Controller
             'sid' => $sid,
             'panelData' => $panelData,
             'ricercheInCorso' => $ricercheInCorso,
+            'multiCountry' => $multiCountry,
+            'country' => $country,
             'questions' => $questions,
             'summary' => $summary,
             'variableLabels' => $panoramica->getVariableLabels($prj, $sid, $summary, $questions),
@@ -46,6 +56,8 @@ class PanoramicaController extends Controller
         if ($prj === '' || $sid === '' || $questionId <= 0) {
             return response()->json(['success' => false, 'message' => 'Parametri mancanti (prj, sid o question_id).']);
         }
+
+        $panoramica->setCountry((string) $request->query('country', ''));
 
         $catalog = $panoramica->getQuestionCatalog($primis, $prj, $sid);
         $question = $panoramica->findQuestion($catalog, $questionId);
@@ -88,7 +100,11 @@ class PanoramicaController extends Controller
             abort(404);
         }
 
-        $filename = 'risposte_aperte_' . $sid . '_q' . $questionId . '.csv';
+        $country = (string) $request->query('country', '');
+        $panoramica->setCountry($country);
+        $suffix = preg_match('/^[A-Z]{3}$/', $country) ? '_' . $country : '';
+
+        $filename = 'risposte_aperte_' . $sid . '_q' . $questionId . $suffix . '.csv';
 
         return response()->streamDownload(function () use ($panoramica, $prj, $sid, $question) {
             $panoramica->streamOpenAnswersCsv($prj, $sid, $question);
@@ -108,6 +124,8 @@ class PanoramicaController extends Controller
         if ($prj === '' || $sid === '' || $prefix === '') {
             return response()->json(['success' => false, 'message' => 'Parametri mancanti (prj, sid o prefix).']);
         }
+
+        $panoramica->setCountry((string) $request->query('country', ''));
 
         $catalog = $panoramica->getQuestionCatalog($primis, $prj, $sid);
         $members = array_values(array_filter($catalog, function ($q) use ($prefix) {

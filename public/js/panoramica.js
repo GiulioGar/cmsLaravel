@@ -9,6 +9,8 @@
     var currentQuestionId = null;
     var currentFamilyPrefix = null;
     var currentCross = '';
+    var currentCountry = config.country || '';
+    var countryRequest = 0;
     var trendMode = 'daily';
     var lastData = null;
     var trendChart = null;
@@ -112,6 +114,11 @@
             });
         });
 
+        bindQuestionList();
+    }
+
+    // eventi delle voci domanda: l'elenco viene riscritto quando cambia il paese
+    function bindQuestionList() {
         document.querySelectorAll('.pn-qitem').forEach(function (item) {
             item.addEventListener('click', function () {
                 selectQuestion(parseInt(item.getAttribute('data-question-id'), 10));
@@ -164,7 +171,8 @@
             + '?prj=' + encodeURIComponent(config.prj)
             + '&sid=' + encodeURIComponent(config.sid)
             + '&question_id=' + encodeURIComponent(questionId)
-            + (currentCross ? '&cross=' + encodeURIComponent(currentCross) : '');
+            + (currentCross ? '&cross=' + encodeURIComponent(currentCross) : '')
+            + countryParam();
 
         fetch(url, { headers: { 'Accept': 'application/json' } })
             .then(function (r) { return r.json(); })
@@ -251,7 +259,8 @@
         var url = config.familyUrl
             + '?prj=' + encodeURIComponent(config.prj)
             + '&sid=' + encodeURIComponent(config.sid)
-            + '&prefix=' + encodeURIComponent(prefix);
+            + '&prefix=' + encodeURIComponent(prefix)
+            + countryParam();
 
         fetch(url, { headers: { 'Accept': 'application/json' } })
             .then(function (r) { return r.json(); })
@@ -668,7 +677,8 @@
             link.href = config.exportOpenUrl
                 + '?prj=' + encodeURIComponent(config.prj)
                 + '&sid=' + encodeURIComponent(config.sid)
-                + '&question_id=' + encodeURIComponent(q.id);
+                + '&question_id=' + encodeURIComponent(q.id)
+                + countryParam();
         }
     }
 
@@ -2065,6 +2075,92 @@
     }
 
     /* ---------------------------------------------------------------
+       Paese (ricerche multicountry)
+    --------------------------------------------------------------- */
+    function countryParam() {
+        return currentCountry ? '&country=' + encodeURIComponent(currentCountry) : '';
+    }
+
+    // indicazione del paese in valutazione (intestazione e domanda aperta);
+    // bandiera e nome arrivano dal pulsante della barra paese
+    function showCountry() {
+        var button = currentCountry ? document.querySelector('.fco-flag-btn[data-fco-scope="' + currentCountry + '"]') : null;
+
+        [].forEach.call(document.querySelectorAll('[data-pn-country]'), function (box) {
+            box.hidden = !button;
+            if (!button) { return; }
+            box.querySelector('[data-pn-flag]').className = 'fi fi-' + button.getAttribute('data-fco-flag');
+            box.querySelector('[data-pn-name]').textContent = button.textContent.trim();
+        });
+    }
+
+    // KPI, elenco domande e incroci sono calcolati dal server: si richiede la
+    // pagina del paese e si sostituiscono solo quelle parti, senza ricaricare
+    function switchCountry(code) {
+        currentCountry = code === 'total' ? '' : code;
+        showCountry();
+        var requestId = ++countryRequest;
+        currentRequest++; // scarta le analisi del paese precedente ancora in corso
+        var query = '?prj=' + encodeURIComponent(config.prj) + '&sid=' + encodeURIComponent(config.sid) + countryParam();
+
+        try { history.replaceState(null, '', query + window.location.hash); } catch (e) { /* ignore */ }
+        $('pnLoading').classList.remove('d-none');
+
+        fetch(config.pageUrl + query, { headers: { 'Accept': 'text/html' } })
+            .then(function (r) {
+                if (!r.ok) { throw new Error(r.status); }
+                return r.text();
+            })
+            .then(function (html) {
+                if (requestId !== countryRequest) { return; }
+                replaceCountryParts(new DOMParser().parseFromString(html, 'text/html'));
+                $('pnLoading').classList.add('d-none');
+
+                if (currentQuestionId !== null) {
+                    selectQuestion(currentQuestionId);
+                } else if (currentFamilyPrefix !== null) {
+                    selectFamily(currentFamilyPrefix);
+                }
+            })
+            .catch(function () {
+                if (requestId !== countryRequest) { return; }
+                $('pnLoading').classList.add('d-none');
+                showError('Impossibile caricare i dati del paese. Ricarica la pagina.');
+            });
+    }
+
+    function replaceCountryParts(doc) {
+        var list = $('pnQuestionList');
+        var openFamilies = [].slice.call(list.querySelectorAll('.pn-qfamily.is-open')).map(function (f) {
+            return f.getAttribute('data-family');
+        });
+
+        ['.pn-kpis', '#pnQuestionList', '#pnCrossSelect'].forEach(function (selector) {
+            var source = doc.querySelector(selector);
+            var target = document.querySelector(selector);
+            if (!source || !target) { throw new Error(selector); }
+            disposeTextTooltips(target);
+            target.innerHTML = source.innerHTML;
+        });
+
+        initTextTooltips(list);
+        bindQuestionList();
+        list.querySelectorAll('.pn-qfamily').forEach(function (family) {
+            if (openFamilies.indexOf(family.getAttribute('data-family')) !== -1) { setFamilyOpen(family, true); }
+        });
+        applySidebarFilter();
+
+        // un incrocio puo' non esistere nel paese scelto
+        var known = [].some.call($('pnCrossSelect').options, function (opt) { return opt.value === currentCross; });
+        if (!known) { currentCross = ''; }
+        syncCrossSelect();
+    }
+
+    document.addEventListener('fco:country', function (event) {
+        switchCountry(event.detail.code);
+    });
+
+    /* ---------------------------------------------------------------
        Init
     --------------------------------------------------------------- */
     document.addEventListener('DOMContentLoaded', function () {
@@ -2072,6 +2168,7 @@
         initSidebar();
         initCross();
         initTrendMode();
+        showCountry();
 
         // Ricalcola il tetto della sidebar a ogni cambio di dimensione del
         // contenuto a destra (collapse aperti/chiusi, cambio vista incrocio,

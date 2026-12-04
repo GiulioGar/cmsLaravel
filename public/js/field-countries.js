@@ -15,7 +15,8 @@
         var thumb = group.querySelector('.fco-flags-thumb');
         var tabs = document.getElementById('menu-tabs');
         var buttons = Array.prototype.slice.call(group.querySelectorAll('.fco-flag-btn'));
-        var current = 0;
+        // la pagina puo' aprirsi con un paese gia' scelto
+        var current = Math.max(0, buttons.findIndex(function (b) { return b.classList.contains('is-active'); }));
 
         function moveThumb() {
             var button = buttons[current];
