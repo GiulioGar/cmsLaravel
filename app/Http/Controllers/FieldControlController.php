@@ -210,40 +210,7 @@ public function index(Request $request, PrimisApiService $primis, FieldControlSr
     // "ultima domanda" del .sre) - toggle lato UI nella card Uscite.
     $exitSources = ['file', 'system'];
 
-    $exitCountsByStatusBySource = [];
-    $hasExitDataByStatusBySource = [];
-    $exitCountsByKeyBySource = [];
-
-    foreach ($exitSources as $source) {
-        $exitCountsByStatus = $sreService->buildQuestionCountsByStatusFromInterviews($interviews, $questionMap, array_keys($exitStatusTabs), $source);
-
-        $hasExitDataByStatus = [];
-
-        foreach ($exitStatusTabs as $statusCode => $meta) {
-            $exitCountsByStatus[$statusCode] = $this->sortPanelsForDisplay($exitCountsByStatus[$statusCode] ?? []);
-
-            $hasData = false;
-            foreach ($exitCountsByStatus[$statusCode] as $rows) {
-                if (!empty($rows) && array_sum($rows) > 0) {
-                    $hasData = true;
-                    break;
-                }
-            }
-            $hasExitDataByStatus[$statusCode] = $hasData;
-        }
-
-        // Stessi dati di $exitCountsByStatus, ma chiave = $meta['key'] (es. "screenout")
-        // invece dello status_code numerico: usata lato JS per costruire gli id dei
-        // canvas (chart-{key}-{panel}-{source}), piu' leggibile che usare direttamente il codice.
-        $exitCountsByKey = [];
-        foreach ($exitStatusTabs as $statusCode => $meta) {
-            $exitCountsByKey[$meta['key']] = $exitCountsByStatus[$statusCode];
-        }
-
-        $exitCountsByStatusBySource[$source] = $exitCountsByStatus;
-        $hasExitDataByStatusBySource[$source] = $hasExitDataByStatus;
-        $exitCountsByKeyBySource[$source] = $exitCountsByKey;
-    }
+    extract($this->buildExitData($interviews, $questionMap, $exitStatusTabs, $exitSources, $sreService));
 
     /*
     |--------------------------------------------------------------------------
@@ -253,6 +220,21 @@ public function index(Request $request, PrimisApiService $primis, FieldControlSr
     $logData = $sreService->buildLogDataFromInterviews($interviews, $questionMap);
     $dataSummaryByPanel = $sreService->buildDataSummaryByDateFromInterviews($interviews);
     $dataSummaryByPanel = $this->sortPanelsForDisplay($dataSummaryByPanel);
+
+    // Multicountry: uscite e andamento giornaliero ricalcolati per ogni paese
+    $countryViews = [];
+    if ($countrySummary) {
+        $groups = MulticountryService::groupByCountry($multiCountry, $interviews);
+
+        foreach ($multiCountry['countries'] as $country) {
+            $rows = $groups[$country['code']];
+            $countryViews[$country['code']] = [
+                'name' => $country['name'],
+                'flag' => $country['flag'],
+                'dataSummaryByPanel' => $this->sortPanelsForDisplay($sreService->buildDataSummaryByDateFromInterviews($rows)),
+            ] + $this->buildExitData($rows, $questionMap, $exitStatusTabs, $exitSources, $sreService);
+        }
+    }
 
     /*
     |--------------------------------------------------------------------------
@@ -310,6 +292,7 @@ public function index(Request $request, PrimisApiService $primis, FieldControlSr
         'questionMap',
         'panelCosts',
         'countrySummary',
+        'countryViews',
         'sreService'
     ));
 }
@@ -444,6 +427,9 @@ public function downloadCSV(Request $request, FieldControlSreService $sreService
     | DATASET UNICO (NUOVA LOGICA)
     |--------------------------------------------------------------------------
     */
+    $country = (string) $request->query('country', '');
+    $files = app(MulticountryService::class)->filterFiles($files, $sid, $country);
+
     $interviews = $sreService->buildInterviewDataset($files, $prj, $sid, true);
 
     $panelExportConfig = $this->getPanelExportConfig($panelName);
@@ -454,7 +440,8 @@ public function downloadCSV(Request $request, FieldControlSreService $sreService
     );
 
     $safePanelName = preg_replace('/[^A-Za-z0-9_\-]/', '_', $panelName);
-    $fileName = "download_{$safePanelName}_{$prj}_{$sid}.csv";
+    $countrySuffix = preg_match('/^[A-Z]{3}$/', $country) ? "_{$country}" : '';
+    $fileName = "download_{$safePanelName}_{$prj}_{$sid}{$countrySuffix}.csv";
 
     $response = new StreamedResponse(function () use ($interviews, $panelName, $panelExportConfig, $configVariables, $prj, $sid, $sreService) {
 
@@ -574,7 +561,11 @@ public function searchLog(Request $request, PrimisApiService $primis, FieldContr
         return response()->json(['success' => false, 'message' => 'Directory dei file .sre non trovata.'], 404);
     }
 
-    $files = $sreService->getSreFiles($directory);
+    $files = app(MulticountryService::class)->filterFiles(
+        $sreService->getSreFiles($directory),
+        $sid,
+        (string) $request->query('country', '')
+    );
     $questionMap = $this->buildQuestionMap($primis, $prj, $sid);
 
     // Dataset completo (nessun cap): a differenza della vista di default
@@ -854,6 +845,47 @@ public function searchLog(Request $request, PrimisApiService $primis, FieldContr
             'header_has_unconfigured' => $headerCostSummary['has_unconfigured'],
             'header_tooltip_html' => view('partials.field-panel-costs-tooltip', ['rows' => $headerCostSummary['rows']])->render(),
         ];
+    }
+
+    /** Domande di uscita per stato, fonte (File Dati / sistema) e panel */
+    private function buildExitData(array $interviews, array $questionMap, array $exitStatusTabs, array $exitSources, FieldControlSreService $sreService): array
+    {
+        $exitCountsByStatusBySource = [];
+        $hasExitDataByStatusBySource = [];
+        $exitCountsByKeyBySource = [];
+
+        foreach ($exitSources as $source) {
+            $exitCountsByStatus = $sreService->buildQuestionCountsByStatusFromInterviews($interviews, $questionMap, array_keys($exitStatusTabs), $source);
+
+            $hasExitDataByStatus = [];
+
+            foreach ($exitStatusTabs as $statusCode => $meta) {
+                $exitCountsByStatus[$statusCode] = $this->sortPanelsForDisplay($exitCountsByStatus[$statusCode] ?? []);
+
+                $hasData = false;
+                foreach ($exitCountsByStatus[$statusCode] as $rows) {
+                    if (!empty($rows) && array_sum($rows) > 0) {
+                        $hasData = true;
+                        break;
+                    }
+                }
+                $hasExitDataByStatus[$statusCode] = $hasData;
+            }
+
+            // Stessi dati di $exitCountsByStatus, ma chiave = $meta['key'] (es. "screenout")
+            // invece dello status_code numerico: usata lato JS per costruire gli id dei
+            // canvas (chart-{key}-{panel}-{source}), piu' leggibile che usare direttamente il codice.
+            $exitCountsByKey = [];
+            foreach ($exitStatusTabs as $statusCode => $meta) {
+                $exitCountsByKey[$meta['key']] = $exitCountsByStatus[$statusCode];
+            }
+
+            $exitCountsByStatusBySource[$source] = $exitCountsByStatus;
+            $hasExitDataByStatusBySource[$source] = $hasExitDataByStatus;
+            $exitCountsByKeyBySource[$source] = $exitCountsByKey;
+        }
+
+        return compact('exitCountsByStatusBySource', 'hasExitDataByStatusBySource', 'exitCountsByKeyBySource');
     }
 
     private function interactiveCost($panelData, array $panelCounts): ?float

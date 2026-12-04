@@ -1744,6 +1744,12 @@ public function buildDataSummaryByDateFromInterviews(array $interviews): array
         return 'N/A';
     }
 
+    /** Valore di una variabile nella prima riga di un .sre (null se assente) */
+    public function readSreVariable(string $file, string $name): ?string
+    {
+        return $this->extractExactVariable($this->parseSreLine($this->readFirstLineFromSre($file)), $name);
+    }
+
     /**
      * Valore di "nome=valore" con corrispondenza esatta sul nome: cercando "lan"
      * non si intercettano campi come "plan=" (vedi extractTaggedFieldValue).

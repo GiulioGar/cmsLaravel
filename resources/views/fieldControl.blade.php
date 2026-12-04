@@ -403,6 +403,31 @@
         if (!empty($s)) { $hasDailySeries = true; break; }
     }
 
+    // Multicountry: stesse card (trend, uscite, report) calcolate sulle interviste di ogni paese
+    $countryCards = [];
+    $countryCharts = [];
+    foreach (($countryViews ?? []) as $code => $cv) {
+        $merged = [];
+        foreach ($cv['dataSummaryByPanel'] as $summaryData) {
+            foreach ($summaryData as $dayKey => $stats) {
+                foreach (['contatti', 'complete', 'non_target', 'quotafull', 'bloccate', 'bad_quality'] as $k) {
+                    $merged[$dayKey][$k] = ($merged[$dayKey][$k] ?? 0) + ($stats[$k] ?? 0);
+                }
+            }
+        }
+
+        $series = ['Totale' => $buildDailySeries($merged)];
+        foreach ($cv['dataSummaryByPanel'] as $panelName => $summaryData) {
+            $series[$panelName] = $buildDailySeries($summaryData);
+        }
+
+        $countryCards[$code] = $cv + [
+            'sfx' => '-' . $code,
+            'dailySeriesByPanel' => $series,
+            'hasDailySeries' => (bool) array_filter($series),
+        ];
+        $countryCharts['-' . $code] = ['exit' => $cv['exitCountsByKeyBySource'], 'daily' => $series];
+    }
     // Confronto tra panel: solo se c'è più di un panel (altrimenti non è un confronto)
     $panelComparison = [];
     if (count($panelCounts) > 1) {
@@ -587,6 +612,28 @@
 <!-- ================= FINE HEADER RICERCA ================= -->
 
 
+@if(!empty($countrySections))
+    {{-- Selettore paese: filtra l'intera pagina, resta visibile scorrendo --}}
+    <div class="fco-bar">
+        <div class="fco-flags" role="group" aria-label="Paese visualizzato">
+            <span class="fco-flags-thumb" aria-hidden="true"></span>
+            <button type="button" class="fco-flag-btn is-active" data-fco-scope="total" aria-pressed="true">
+                <i class="fas fa-globe"></i><span>Totale</span>
+            </button>
+            @foreach ($countrySections as $code => $section)
+                <button type="button" class="fco-flag-btn" data-fco-scope="{{ $code }}" data-fco-flag="{{ $section['flag'] }}" aria-pressed="false">
+                    <span class="fi fi-{{ $section['flag'] }} fco-flag"></span><span>{{ $section['name'] }}</span>
+                    @if($section['reached'])<i class="fas fa-circle-check fco-flag-ok" title="Obiettivo raggiunto"></i>@endif
+                </button>
+            @endforeach
+        </div>
+        <button type="button" class="btn fco-details-btn" data-bs-toggle="modal" data-bs-target="#fcoModal">
+            <i class="fas fa-chart-column me-2"></i>Visualizza dettagli per paese
+        </button>
+        <div class="fco-bar-hint" data-fco-hint hidden><i class="fas fa-circle-info me-1"></i>Controllo quote, stima interviste e confronto panel restano sul totale</div>
+    </div>
+@endif
+
 <!-- ================= ANDAMENTO FIELD ================= -->
 <div class="row g-3 mt-1">
     <div class="col-12">
@@ -618,26 +665,6 @@
                 </ul>
             </div>
 
-            @if(!empty($countrySections))
-                <div class="fco-bar">
-                    <div class="fco-flags" role="group" aria-label="Paese visualizzato">
-                        <span class="fco-flags-thumb" aria-hidden="true"></span>
-                        <button type="button" class="fco-flag-btn is-active" data-fco-scope="total" aria-pressed="true">
-                            <i class="fas fa-globe"></i><span>Totale</span>
-                        </button>
-                        @foreach ($countrySections as $code => $section)
-                            <button type="button" class="fco-flag-btn" data-fco-scope="{{ $code }}" aria-pressed="false">
-                                <span class="fi fi-{{ $section['flag'] }} fco-flag"></span><span>{{ $section['name'] }}</span>
-                                @if($section['reached'])<i class="fas fa-circle-check fco-flag-ok" title="Obiettivo raggiunto"></i>@endif
-                            </button>
-                        @endforeach
-                    </div>
-                    <button type="button" class="btn fco-details-btn" data-bs-toggle="modal" data-bs-target="#fcoModal">
-                        <i class="fas fa-chart-column me-2"></i>Visualizza dettagli per paese
-                    </button>
-                </div>
-            @endif
-
             <div class="card-body fco-stage">
                 <div class="tab-content" data-fco-pane="total">
                     @foreach ($afieldSections as $sectionName => $section)
@@ -667,125 +694,11 @@
 <div class="row g-3 mt-1">
 
     <div class="col-12 col-xl-6">
-        <div class="card fc-chart-card-v2 h-100">
-            <div class="fc-chart-head-v2">
-                <div>
-                    <div class="fc-afield-eyebrow">Trend</div>
-                    <div class="fc-afield-title" style="font-size:1rem">Andamento giornaliero</div>
-                </div>
-
-                @if($hasDailySeries)
-                    <ul class="nav nav-pills fc-mini-tabs" id="daily-nav">
-                        @foreach ($dailySeriesByPanel as $seriesName => $series)
-                            @if(!empty($series))
-                                <li class="nav-item">
-                                    <a class="nav-link fc-mini-tab-link {{ $loop->first ? 'active' : '' }}"
-                                       data-bs-toggle="pill" href="#daily-tab-{{ $loop->index }}">{{ $seriesName }}</a>
-                                </li>
-                            @endif
-                        @endforeach
-                    </ul>
-                @endif
-            </div>
-
-            <div class="card-body">
-                @if($hasDailySeries)
-                    <div class="tab-content">
-                        @foreach ($dailySeriesByPanel as $seriesName => $series)
-                            @if(!empty($series))
-                                <div class="tab-pane fade {{ $loop->first ? 'show active' : '' }}" id="daily-tab-{{ $loop->index }}">
-                                    <div class="fc-daily-chart" id="chart-daily-{{ \Illuminate\Support\Str::slug($seriesName, '-') }}"></div>
-                                </div>
-                            @endif
-                        @endforeach
-                    </div>
-                @else
-                    <div class="fc-empty-card">
-                        <div class="fc-empty-icon"><i class="fas fa-chart-line"></i></div>
-                        <div class="fc-empty-title">Nessun dato giornaliero disponibile</div>
-                        <div class="fc-empty-subtitle">Quando arriveranno i primi contatti vedrai qui l'andamento nel tempo.</div>
-                    </div>
-                @endif
-            </div>
-        </div>
+        @include('partials.field-country-scopes', ['card' => 'partials.field-trend-card'])
     </div>
 
     <div class="col-12 col-xl-4">
-        <div class="card fc-chart-card-v2 h-100">
-            <div class="fc-chart-head-v2">
-                <div>
-                    <div class="fc-afield-eyebrow">Uscite</div>
-                    <div class="fc-afield-title" style="font-size:1rem" id="exitStatusTitle">{{ $exitStatusTabs[4]['title'] }}</div>
-                </div>
-            </div>
-
-            <div class="card-body" id="exitCard" data-exit-source="file">
-                <div class="fc-exit-toolbar">
-                    <ul class="nav fc-exit-status-tabs" id="exit-status-nav">
-                        @foreach ($exitStatusTabs as $statusCode => $meta)
-                            <li class="nav-item">
-                                <a class="nav-link fc-exit-status-tab-link fc-exit-tab-{{ $meta['key'] }} {{ $loop->first ? 'active' : '' }}"
-                                   data-bs-toggle="pill"
-                                   data-exit-title="{{ $meta['title'] }}"
-                                   title="{{ $meta['title'] }}"
-                                   href="#tab-exit-{{ $meta['key'] }}">
-                                    <i class="fas {{ $meta['icon'] }}"></i>
-                                </a>
-                            </li>
-                        @endforeach
-                    </ul>
-
-                    <div class="fc-exit-source-toggle" role="group" aria-label="Fonte ultima domanda">
-                        <button type="button" class="fc-exit-source-btn is-active" data-exit-source-btn="file"
-                                data-bs-toggle="tooltip" data-bs-placement="top" title="Conta per ultima domanda nel File Dati">
-                            <i class="fas fa-file-lines"></i>
-                        </button>
-                        <button type="button" class="fc-exit-source-btn" data-exit-source-btn="system"
-                                data-bs-toggle="tooltip" data-bs-placement="top" title="Conta per ultima domanda da sistema (.sre)">
-                            <i class="fas fa-microchip"></i>
-                        </button>
-                    </div>
-                </div>
-
-                <div class="tab-content mt-2">
-                    @foreach ($exitStatusTabs as $statusCode => $meta)
-                        <div class="tab-pane fade {{ $loop->first ? 'show active' : '' }}" id="tab-exit-{{ $meta['key'] }}">
-                            @foreach ($exitSources as $source)
-                                <div class="fc-exit-source-pane" data-exit-source-pane="{{ $source }}">
-                                    @if($hasExitDataByStatusBySource[$source][$statusCode])
-                                        <ul class="nav nav-pills fc-mini-tabs" id="panel-nav-{{ $meta['key'] }}-{{ $source }}">
-                                            @foreach ($exitCountsByStatusBySource[$source][$statusCode] as $panelName => $rows)
-                                                <li class="nav-item">
-                                                    <a class="nav-link fc-mini-tab-link {{ $loop->first ? 'active' : '' }}"
-                                                       data-bs-toggle="pill" href="#tab-{{ $meta['key'] }}-{{ $source }}-panel-{{ $loop->index }}">{{ $panelName }}</a>
-                                                </li>
-                                            @endforeach
-                                        </ul>
-
-                                        <div class="tab-content mt-2">
-                                            @foreach ($exitCountsByStatusBySource[$source][$statusCode] as $panelName => $rows)
-                                                <div class="tab-pane fade {{ $loop->first ? 'show active' : '' }}" id="tab-{{ $meta['key'] }}-{{ $source }}-panel-{{ $loop->index }}">
-                                                    <div class="fc-screenout-subtitle">Panel: <b>{{ $panelName }}</b> — {{ $meta['subtitle'] }}</div>
-                                                    <div class="fc-chart-canvas">
-                                                        <div id="chart-{{ $meta['key'] }}-{{ \Illuminate\Support\Str::slug($panelName, '-') }}-{{ $source }}" style="width: 100%; height: 100%;"></div>
-                                                    </div>
-                                                </div>
-                                            @endforeach
-                                        </div>
-                                    @else
-                                        <div class="fc-empty-card">
-                                            <div class="fc-empty-icon"><i class="fas {{ $meta['icon'] }}"></i></div>
-                                            <div class="fc-empty-title">{{ $meta['emptyTitle'] }}</div>
-                                            <div class="fc-empty-subtitle">{{ $meta['emptySubtitle'] }}</div>
-                                        </div>
-                                    @endif
-                                </div>
-                            @endforeach
-                        </div>
-                    @endforeach
-                </div>
-            </div>
-        </div>
+        @include('partials.field-country-scopes', ['card' => 'partials.field-exit-card'])
     </div>
 
     <div class="col-12 col-xl-2">
@@ -1099,175 +1012,7 @@
 
     <!-- Report giornaliero -->
     <div class="col-12 col-xl-8">
-        <div class="custom-tab-container-modern fc-report-card h-100">
-            <!-- Nav Tabs -->
-            @if(!empty($dataSummaryByPanel))
-                <ul class="nav custom-nav-tabs-modern" id="date-nav">
-                    @if(count($panelCounts) == 1)
-                        <li class="nav-item">
-                            <a class="nav-link active modern-tab-link" id="tot-date-tab" data-bs-toggle="pill" href="#tot-date">
-                                <i class="fas fa-calendar-alt me-2"></i> TOT
-                            </a>
-                        </li>
-                    @else
-                        @foreach ($dataSummaryByPanel as $panelName => $summaryData)
-                            <li class="nav-item">
-                                <a class="nav-link modern-tab-link {{ $loop->first ? 'active' : '' }}"
-                                   id="tab-date-{{ $loop->index }}-nav"
-                                   data-bs-toggle="pill"
-                                   href="#tab-date-{{ $loop->index }}">
-                                    <i class="fas fa-calendar-day me-2"></i> {{ $panelName }}
-                                </a>
-                            </li>
-                        @endforeach
-                    @endif
-                </ul>
-            @endif
-
-            <!-- Tab Content -->
-            <div class="tab-content custom-tab-content-modern">
-                <br/>
-                @if(empty($dataSummaryByPanel))
-                    <div class="fc-empty-state fc-empty-state--report">
-                        <div class="fc-empty-robot">
-                            <i class="fa-solid fa-robot"></i>
-                        </div>
-                        <div class="fc-empty-title">Report giornaliero in attesa</div>
-                        <div class="fc-empty-subtitle">Al momento non ci sono interviste da conteggiare.</div>
-                    </div>
-                @endif
-
-                @foreach ($dataSummaryByPanel as $panelName => $summaryData)
-                    <div class="tab-pane fade {{ $loop->first ? 'show active' : '' }}"
-                         id="tab-date-{{ $loop->index }}">
-                        <h4 class="tab-title text-center">Report giornaliero - {{ $panelName }}</h4>
-
-                        <div class="table-responsive" style="max-height: 400px; overflow-y: auto;">
-                            <table class="table table-hover table-striped custom-table-modern fc-report-table-compact text-center">
-                                <thead class="table-dark sticky-top">
-                                    <tr>
-                                        <th>Giorno</th>
-                                        <th>Contatti</th>
-                                        <th>Complete</th>
-                                        <th>Non in target</th>
-                                        <th>Quotafull</th>
-                                        <th>Bloccate</th>
-                                        <th>Bad Quality</th>
-                                        <th>IR (%)</th>
-                                        <th>LOI (Media)</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                @php
-                                    // Convertiamo in array con ordine già decrescente (tu fai krsort nel controller)
-                                    $rows = $summaryData;
-                                    $rowKeys = array_keys($rows);
-                                @endphp
-
-                                @forelse ($rowKeys as $i => $date)
-                                    @php
-                                        $stats = $rows[$date];
-
-                                        // ==== IR (come già fai) ====
-                                        $badQualityDay = $stats['bad_quality'] ?? 0;
-                                        $sospese = $stats['contatti'] - ($stats['non_target'] + $stats['quotafull'] + $stats['complete'] + $stats['bloccate'] + $badQualityDay);
-                                        $denominator = $stats['contatti'] - $sospese - $stats['quotafull'] - $stats['bloccate'];
-                                        $ir = ($denominator > 0) ? round(($stats['complete'] / $denominator) * 100, 2) : 0;
-
-                                        // ==== LOI (minuti) ====
-                                        $loiValue = (isset($stats['total_duration']) && $stats['complete'] > 0)
-                                            ? round(($stats['total_duration'] / $stats['complete']) / 60, 1)
-                                            : null;
-
-                                        $loi = ($loiValue !== null) ? ($loiValue . " min.") : 'N/A';
-
-                                        // ==== Delta vs giorno precedente (solo se esiste riga successiva) ====
-                                        $showTrend = false;
-                                        $irTrendIcon = null;  $irTrendClass = null;
-                                        $loiTrendIcon = null; $loiTrendClass = null;
-
-                                        // Prendiamo "ieri" come la riga successiva (dato che siamo in ordine decrescente)
-                                        if (isset($rowKeys[$i + 1])) {
-                                            $prevDate = $rowKeys[$i + 1];
-                                            $prev = $rows[$prevDate];
-
-                                            // IR prev
-                                            $prevBadQuality = $prev['bad_quality'] ?? 0;
-                                            $prevSospese = $prev['contatti'] - ($prev['non_target'] + $prev['quotafull'] + $prev['complete'] + $prev['bloccate'] + $prevBadQuality);
-                                            $prevDen = $prev['contatti'] - $prevSospese - $prev['quotafull'] - $prev['bloccate'];
-                                            $prevIr = ($prevDen > 0) ? round(($prev['complete'] / $prevDen) * 100, 2) : 0;
-
-                                            // LOI prev
-                                            $prevLoiValue = (isset($prev['total_duration']) && $prev['complete'] > 0)
-                                                ? round(($prev['total_duration'] / $prev['complete']) / 60, 1)
-                                                : null;
-
-                                            // Mostriamo trend solo se entrambi i giorni hanno valori "validi"
-                                            // (IR ha sempre valore numerico, LOI è valido solo se complete>0)
-                                            $showTrend = true;
-
-                                            // IR trend: su = rosso, giu = verde, uguale = giallo
-                                            if ($ir > $prevIr) { $irTrendIcon = '▲'; $irTrendClass = 'trend-up'; }
-                                            elseif ($ir < $prevIr) { $irTrendIcon = '▼'; $irTrendClass = 'trend-down'; }
-                                            else { $irTrendIcon = '='; $irTrendClass = 'trend-eq'; }
-
-                                            // LOI trend solo se LOI valido oggi e ieri
-                                            if ($loiValue !== null && $prevLoiValue !== null) {
-                                                if ($loiValue > $prevLoiValue) { $loiTrendIcon = '▲'; $loiTrendClass = 'trend-up'; }
-                                                elseif ($loiValue < $prevLoiValue) { $loiTrendIcon = '▼'; $loiTrendClass = 'trend-down'; }
-                                                else { $loiTrendIcon = '='; $loiTrendClass = 'trend-eq'; }
-                                            } else {
-                                                // se non abbiamo LOI valido, non mostriamo trend LOI
-                                                $loiTrendIcon = null;
-                                                $loiTrendClass = null;
-                                            }
-                                        }
-                                    @endphp
-
-                                    <tr>
-                                        <td><strong>{{ \Carbon\Carbon::parse($date)->format('d/m/Y') }}</strong></td>
-                                        <td>{{ $stats['contatti'] }}</td>
-                                        <td class="text-success fw-bold">{{ $stats['complete'] }}</td>
-                                        <td class="text-warning fw-bold">{{ $stats['non_target'] }}</td>
-                                        <td class="text-danger fw-bold">{{ $stats['quotafull'] }}</td>
-                                        <td class="text-danger fw-bold">{{ $stats['bloccate'] }}</td>
-                                        <td class="fw-bold" style="color:#991b1b;">{{ $stats['bad_quality'] ?? 0 }}</td>
-
-                                        <td class="text-primary fw-bold">
-                                            {{ $ir }}%
-                                            @if($showTrend && $irTrendIcon)
-                                                <span class="trend-badge {{ $irTrendClass }}">{{ $irTrendIcon }}</span>
-                                            @endif
-                                        </td>
-
-                                        <td>
-                                            {{ $loi }}
-                                            @if($showTrend && $loiTrendIcon)
-                                                <span class="trend-badge {{ $loiTrendClass }}">{{ $loiTrendIcon }}</span>
-                                            @endif
-                                        </td>
-                                    </tr>
-                                @empty
-                                    <tr>
-                                        <td colspan="9" class="p-0 border-0">
-                                            <div class="fc-empty-state fc-empty-state--compact">
-                                                <div class="fc-empty-robot">
-                                                    <i class="fa-solid fa-robot"></i>
-                                                </div>
-                                                <div class="fc-empty-title">Nessun dato giornaliero disponibile</div>
-                                                <div class="fc-empty-subtitle">Al momento non ci sono interviste da conteggiare.</div>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                @endforelse
-                                </tbody>
-                            </table>
-                        </div>
-
-                    </div>
-                @endforeach
-            </div>
-        </div>
+        @include('partials.field-country-scopes', ['card' => 'partials.field-report-card'])
     </div>
 
     <!-- Log Attività -->
@@ -1277,6 +1022,7 @@
                 <div class="d-flex align-items-center">
                     <i class="fas fa-list-alt me-2"></i>
                     <h6 class="mb-0"><b>Log Attività</b></h6>
+                    <span class="fco-log-tag ms-2" id="fcoLogTag" hidden></span>
                 </div>
                 <div class="d-flex align-items-center gap-2">
                     <span class="log-header-badge" id="logHeaderBadge">{{ !empty($logData) ? count($logData) . ' interviste' : '0 interviste' }}</span>
@@ -1717,7 +1463,8 @@
 <script>
     window.FieldControlConfig = {
         exitCountsByKeyBySource: @json($exitCountsByKeyBySource),
-        dailySeriesByPanel: @json($dailySeriesByPanel)
+        dailySeriesByPanel: @json($dailySeriesByPanel),
+        countryCharts: @json((object) $countryCharts)
     };
 </script>
 

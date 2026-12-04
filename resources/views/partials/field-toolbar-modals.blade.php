@@ -28,6 +28,18 @@
                         <input type="hidden" name="prj" value="{{ $prj }}">
                         <input type="hidden" name="sid" value="{{ $sid }}">
 
+                        @if(!empty($countrySummary))
+                            <label class="fco-dl-country">
+                                <span><i class="fas fa-earth-europe me-1"></i>Paese</span>
+                                <select name="country" class="form-select form-select-sm">
+                                    <option value="">Tutti i paesi</option>
+                                    @foreach($countrySummary['countries'] as $country)
+                                        <option value="{{ $country['code'] }}">{{ $country['name'] }} ({{ $country['complete'] }} complete)</option>
+                                    @endforeach
+                                </select>
+                            </label>
+                        @endif
+
                         @forelse($panelCounts as $panelName => $panelRow)
                             @php $panelComplete = data_get($panelRow, 'complete'); @endphp
                             <label class="fc-dl-choice" for="panel_{{ $loop->index }}">

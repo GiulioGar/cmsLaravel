@@ -52,6 +52,13 @@
                 }
             });
 
+            // log e grafici del resto della pagina seguono il paese scelto
+            document.dispatchEvent(new CustomEvent('fco:country', {
+                detail: { code: scope, name: buttons[index].textContent.trim(), flag: buttons[index].getAttribute('data-fco-flag') }
+            }));
+
+            each('[data-fco-hint]', function (hint) { hint.hidden = scope === 'total'; });
+
             // le tab dei panel filtrano il solo totale
             if (tabs) {
                 tabs.classList.toggle('fco-tabs-off', scope !== 'total');
@@ -61,6 +68,17 @@
         buttons.forEach(function (button, index) {
             button.addEventListener('click', function () { select(index); });
         });
+
+        // il livello sopra il contenuto serve solo quando la barra e' agganciata in alto,
+        // altrimenti coprirebbe i menu a tendina che stanno sopra di lei
+        var bar = group.closest('.fco-bar');
+
+        function markStuck() {
+            bar.classList.toggle('is-stuck', bar.getBoundingClientRect().top <= 9);
+        }
+
+        window.addEventListener('scroll', markStuck, { passive: true });
+        markStuck();
 
         moveThumb();
         group.classList.add('is-ready');

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
@@ -359,6 +360,63 @@ class MulticountryService
             'dates'  => array_map(function ($d) { return date('d/m', strtotime($d)); }, $days),
             'series' => $series,
         ];
+    }
+
+    /** Interviste (con 'split_value') raggruppate per codice paese; le non assegnate restano fuori */
+    public static function groupByCountry(array $config, array $interviews): array
+    {
+        $byValue = [];
+        $groups = [];
+
+        foreach ($config['countries'] as $country) {
+            $groups[$country['code']] = [];
+
+            foreach ($country['values'] as $value) {
+                $byValue[$value] = $country['code'];
+            }
+        }
+
+        foreach ($interviews as $interview) {
+            $value = $interview['split_value'] ?? null;
+
+            if ($value !== null && isset($byValue[$value])) {
+                $groups[$byValue[$value]][] = $interview;
+            }
+        }
+
+        return $groups;
+    }
+
+    /**
+     * Limita i file .sre a un paese della ricerca. Senza codice, o se la ricerca
+     * non e' multicountry, restano tutti; un codice non configurato non
+     * restituisce nulla (meglio vuoto che dati di altri paesi).
+     */
+    public function filterFiles(array $files, ?string $sid, ?string $code): array
+    {
+        if ((string) $code === '') {
+            return $files;
+        }
+
+        $config = self::parse(DB::table('t_panel_control')->where('sur_id', $sid)->value('paese'));
+
+        if ($config === null) {
+            return $files;
+        }
+
+        foreach ($config['countries'] as $country) {
+            if ($country['code'] !== $code) {
+                continue;
+            }
+
+            return array_values(array_filter($files, function ($file) use ($config, $country) {
+                $value = $this->sreService->readSreVariable($file, $config['variable']);
+
+                return $value !== null && in_array($value, $country['values'], true);
+            }));
+        }
+
+        return [];
     }
 
     /*

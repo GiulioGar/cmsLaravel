@@ -1,6 +1,10 @@
 /* FieldControl multicountry: bandierine in "Andamento Field" e modale "Dettagli per paese" */
 /* ---- selettore paese ---- */
-.fco-bar{ display: flex; flex-wrap: wrap; gap: .7rem 1rem; align-items: center; justify-content: space-between; padding: .8rem 1.2rem 0; }
+.fco-bar{ position: sticky; top: 8px; display: flex; flex-wrap: wrap; gap: .7rem 1.2rem; align-items: center; margin-top: 1rem; padding: .65rem 1.2rem; background: #fff; border: 1px solid rgba(0,0,0,.07); border-radius: 16px; box-shadow: 0 4px 18px rgba(16,24,40,.06); transition: box-shadow .25s; }
+.fco-bar.is-stuck{ z-index: 1025; box-shadow: 0 12px 30px rgba(16,24,40,.18); }
+.fco-bar-hint{ order: 3; flex-basis: 100%; margin-top: -.25rem; padding-left: .3rem; font-size: .72rem; color: #64748b; }
+.fco-bar-hint[hidden]{ display: none; }
+.fco-bar .fco-details-btn{ margin-left: auto; }
 .fco-flags{ position: relative; display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: #f1f5f9; border-radius: 14px; }
 .fco-flags-thumb{ position: absolute; top: 0; left: 0; width: 0; height: 0; border-radius: 10px; background: #fff; box-shadow: 0 3px 10px rgba(16,24,40,.12); }
 .fco-flags.is-ready .fco-flags-thumb{ transition: transform .35s cubic-bezier(.4,0,.2,1), width .35s cubic-bezier(.4,0,.2,1); }
@@ -103,3 +107,21 @@
 .fco-cost-country{ display: inline-flex; align-items: center; gap: 6px; margin-left: .6rem; padding: 2px 10px; border-radius: 999px; background: #f1f5f9; font-size: .76rem; font-weight: 700; color: #0f172a; }
 .fco-cost-note{ padding: .45rem .9rem; background: #fffbeb; color: #78350f; font-size: .78rem; }
 .fco-cost-ignored .fc-cost-card-body{ opacity: .6; }
+
+/* ---- card filtrate per paese ---- */
+.fco-scope{ height: 100%; }
+.fco-scope[hidden]{ display: none; }
+.fco-scope:not([data-fco-pane="total"]) .fc-dist-bar{ transform-origin: left; }
+/* paese della card filtrata: stessa voce dell'occhiello, senza riquadro */
+.fco-tag{ display: inline-flex; align-items: center; gap: 6px; margin-left: .3rem; color: #0f172a; font-weight: 700; vertical-align: middle; }
+.fco-tag::before{ content: "·"; color: #cbd5e1; }
+.fco-tag .fi{ width: 17px; height: 12px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,.08); }
+.tab-title .fco-tag{ margin-left: .45rem; gap: 8px; font-size: inherit; font-weight: 600; }
+.fco-log-tag{ display: inline-flex; align-items: center; gap: 7px; padding-left: .7rem; border-left: 1px solid rgba(255,255,255,.35); color: #fff; font-size: .82rem; font-weight: 600; }
+.fco-log-tag .fi{ width: 18px; height: 13px; border-radius: 2px; }
+.fco-log-tag[hidden]{ display: none; }
+.fco-dl-country{ display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; width: 100%; margin-bottom: .6rem; font-size: .82rem; font-weight: 700; color: #0f172a; }
+.fco-dl-country select{ flex: 1 1 180px; width: auto; }
+
+/* il tema mette overflow:hidden su .main, che impedirebbe l'aggancio della barra: clip taglia allo stesso modo senza bloccarlo (file caricato solo nelle ricerche multicountry) */
+.main{ overflow: clip; }

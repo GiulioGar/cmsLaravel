@@ -8,6 +8,8 @@
     const routes = config.routes || {};
     const exitCountsByKeyBySource = config.exitCountsByKeyBySource || {};
     const dailySeriesData = config.dailySeriesByPanel || {};
+    // ricerche multicountry: dati dei grafici per ogni copia ("-ITA", "-ESP", ...)
+    const countryCharts = config.countryCharts || {};
 
     function initTooltips() {
         const tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
@@ -91,8 +93,13 @@
         const rowHeight = 34;
         const chartVerticalPadding = 20;
 
-        Object.keys(exitCountsByKeyBySource).forEach(function (source) {
-        const exitCountsByKey = exitCountsByKeyBySource[source] || {};
+        const exitSets = [{ suffix: '', data: exitCountsByKeyBySource }].concat(Object.keys(countryCharts).map(function (suffix) {
+            return { suffix: suffix, data: countryCharts[suffix].exit };
+        }));
+
+        exitSets.forEach(function (exitSet) {
+        Object.keys(exitSet.data).forEach(function (source) {
+        const exitCountsByKey = exitSet.data[source] || {};
 
         Object.keys(exitCountsByKey).forEach(function (statusKey) {
         const chartsData = exitCountsByKey[statusKey] || {};
@@ -173,7 +180,7 @@
             });
             const hasDenseBars = visibleLabels.length > denseLabelsThreshold;
 
-            const canvasId = 'chart-' + statusKey + '-' + buildPanelSlug(panelName) + '-' + source;
+            const canvasId = 'chart-' + statusKey + '-' + buildPanelSlug(panelName) + '-' + source + exitSet.suffix;
             const chartElement = document.getElementById(canvasId);
 
             if (!chartElement) {
@@ -387,6 +394,7 @@
         });
         });
         });
+        });
     }
 
     function formatShortDate(isoDate) {
@@ -404,14 +412,19 @@
             return;
         }
 
-        Object.keys(dailySeriesData).forEach(function (seriesName) {
-            const rows = dailySeriesData[seriesName] || [];
+        const dailySets = [{ suffix: '', data: dailySeriesData }].concat(Object.keys(countryCharts).map(function (suffix) {
+            return { suffix: suffix, data: countryCharts[suffix].daily };
+        }));
+
+        dailySets.forEach(function (dailySet) {
+        Object.keys(dailySet.data).forEach(function (seriesName) {
+            const rows = dailySet.data[seriesName] || [];
 
             if (!rows.length) {
                 return;
             }
 
-            const canvasId = 'chart-daily-' + buildPanelSlug(seriesName);
+            const canvasId = 'chart-daily-' + buildPanelSlug(seriesName) + dailySet.suffix;
             const chartElement = document.getElementById(canvasId);
 
             if (!chartElement) {
@@ -494,6 +507,7 @@
             });
 
             chart.resize();
+        });
         });
     }
 
@@ -2150,14 +2164,32 @@ function initDropdowns() {
                 : '<i class="fas fa-magnifying-glass"></i>';
         }
 
+        let countryValue = '';
+        let requestNumber = 0;
+
+        function restoreDefault() {
+            requestNumber++;
+            setLoading(false);
+            tbody.innerHTML = defaultHtml;
+            initRowTooltips();
+            clearBtn.classList.add('d-none');
+            hint.classList.add('d-none');
+
+            if (badge) {
+                badge.textContent = defaultBadgeText;
+            }
+        }
+
         function runSearch() {
             const iidValue = iidInput.value.trim();
             const uidValue = uidInput.value.trim();
             const panelValue = panelSelect.value;
 
-            if (!iidValue && !uidValue && !panelValue) {
+            if (!iidValue && !uidValue && !panelValue && !countryValue) {
                 return;
             }
+
+            const currentRequest = ++requestNumber;
 
             setLoading(true);
             hint.classList.add('d-none');
@@ -2167,7 +2199,8 @@ function initDropdowns() {
                 sid: sid,
                 iid: iidValue,
                 uid: uidValue,
-                panel: panelValue
+                panel: panelValue,
+                country: countryValue
             });
 
             fetch(routes.searchLog + '?' + params.toString())
@@ -2175,6 +2208,11 @@ function initDropdowns() {
                     return response.json();
                 })
                 .then(function (data) {
+                    // risposta superata da un cambio di filtro successivo
+                    if (currentRequest !== requestNumber) {
+                        return;
+                    }
+
                     setLoading(false);
 
                     if (!data.success) {
@@ -2185,7 +2223,7 @@ function initDropdowns() {
 
                     tbody.innerHTML = data.html;
                     initRowTooltips();
-                    clearBtn.classList.remove('d-none');
+                    clearBtn.classList.toggle('d-none', !iidValue && !uidValue && !panelValue);
 
                     if (badge) {
                         badge.textContent = data.total + (data.total === 1 ? ' risultato' : ' risultati');
@@ -2223,14 +2261,38 @@ function initDropdowns() {
             iidInput.value = '';
             uidInput.value = '';
             panelSelect.value = '';
-            tbody.innerHTML = defaultHtml;
-            initRowTooltips();
-            clearBtn.classList.add('d-none');
-            hint.classList.add('d-none');
+            restoreDefault();
 
-            if (badge) {
-                badge.textContent = defaultBadgeText;
+            if (countryValue) {
+                runSearch(); // il paese resta quello scelto con le bandierine
             }
+        });
+
+        document.addEventListener('fco:country', function (event) {
+            const countryTag = document.getElementById('fcoLogTag');
+            countryValue = event.detail.code === 'total' ? '' : event.detail.code;
+
+            if (countryTag) {
+                countryTag.hidden = !countryValue;
+                countryTag.textContent = event.detail.name;
+
+                if (countryValue) {
+                    const flag = document.createElement('span');
+                    flag.className = 'fi fi-' + event.detail.flag;
+                    countryTag.prepend(flag);
+                }
+            }
+
+            if (!countryValue && !iidInput.value.trim() && !uidInput.value.trim() && !panelSelect.value) {
+                restoreDefault();
+                return;
+            }
+
+            tbody.innerHTML = '<tr><td colspan="20" class="text-center py-4"><span class="spinner-border spinner-border-sm me-2"></span>Caricamento interviste…</td></tr>';
+            if (badge) {
+                badge.textContent = '…';
+            }
+            runSearch();
         });
     }
 
@@ -2255,10 +2317,10 @@ function initDropdowns() {
             });
         });
 
-        const exitCard = document.getElementById('exitCard');
         document.querySelectorAll('.fc-exit-source-btn').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 const source = btn.getAttribute('data-exit-source-btn');
+                const exitCard = btn.closest('.fc-exit-body');
 
                 if (!exitCard || exitCard.getAttribute('data-exit-source') === source) {
                     return;
@@ -2266,7 +2328,7 @@ function initDropdowns() {
 
                 exitCard.setAttribute('data-exit-source', source);
 
-                document.querySelectorAll('.fc-exit-source-btn').forEach(function (otherBtn) {
+                exitCard.querySelectorAll('.fc-exit-source-btn').forEach(function (otherBtn) {
                     otherBtn.classList.toggle('is-active', otherBtn === btn);
                 });
 
@@ -2274,9 +2336,10 @@ function initDropdowns() {
             });
         });
 
-        const exitStatusTitle = document.getElementById('exitStatusTitle');
         document.querySelectorAll('.fc-exit-status-tab-link').forEach(function (trigger) {
             trigger.addEventListener('shown.bs.tab', function () {
+                const exitStatusTitle = trigger.closest('.card').querySelector('[data-exit-title-target]');
+
                 if (exitStatusTitle) {
                     exitStatusTitle.textContent = trigger.getAttribute('data-exit-title') || exitStatusTitle.textContent;
                 }
@@ -2284,5 +2347,7 @@ function initDropdowns() {
         });
 
         window.addEventListener('resize', resizeVisibleCharts);
+        // una copia appena mostrata ha grafici creati da nascosti: vanno ridimensionati
+        document.addEventListener('fco:country', resizeVisibleCharts);
     });
 })();
