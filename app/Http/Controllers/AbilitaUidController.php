@@ -55,6 +55,7 @@ class AbilitaUidController extends Controller
                         'panel_code' => '',
                         'num_links' => '',
                         'extra_vars' => '',
+                        'include_uid' => false,
                     ],
                 ]);
     }
@@ -76,12 +77,15 @@ Log::info('ABILITA UID STORE START', [
         'panel_code' => 'required|integer|exists:t_fornitoripanel,panel_code',
         'num_links' => 'required|integer|min:1|max:100000',
         'extra_vars' => 'nullable|string',
+        'include_uid' => 'nullable|boolean',
     ]);
 
     $sid = $request->sid;
     $prj = strtoupper(trim($request->prj));
     $extraVarsRaw = trim((string) $request->input('extra_vars'));
     $extraVarsString = '';
+    $includeUid = $request->boolean('include_uid');
+    $extraColumns = []; // nome variabile => valore, esportate come colonne CSV
 
     if ($extraVarsRaw !== '') {
         $pairs = explode(';', $extraVarsRaw);
@@ -94,6 +98,12 @@ Log::info('ABILITA UID STORE START', [
             // accetto solo key=value validi
             if ($pair !== '' && strpos($pair, '=') !== false) {
                 $formatted[] = $pair;
+
+                [$name, $value] = explode('=', $pair, 2);
+
+                if (trim($name) !== '') {
+                    $extraColumns[trim($name)] = trim($value);
+                }
             }
         }
 
@@ -134,7 +144,9 @@ Log::info('ABILITA UID STORE START', [
     }
 
     // intestazione CSV
-    fputcsv($handle, ['Url', 'Code'], ';');
+    // di default solo il link; UID e variabili aggiuntive solo se richiesti
+    $header = $includeUid ? ['Url', 'Code'] : ['Url'];
+    fputcsv($handle, array_merge($header, array_keys($extraColumns)), ';');
 
     foreach ($uids as $index => $uid) {
         $link = "https://www.primisoft.com/primis/run.do?sid={$sid}&prj={$prj}&uid={$uid}&pan={$panel->panel_code}{$extraVarsString}";
@@ -146,7 +158,8 @@ Log::info('ABILITA UID STORE START', [
             ];
         }
 
-        fputcsv($handle, [$link, $uid], ';');
+        $csvRow = $includeUid ? [$link, $uid] : [$link];
+        fputcsv($handle, array_merge($csvRow, array_values($extraColumns)), ';');
 
         $rowsToInsert[] = [
             'sid' => $sid,
@@ -192,6 +205,7 @@ Log::info('ABILITA UID STORE START', [
             'panel_code' => $panel->panel_code,
             'num_links' => (string) $request->input('num_links'),
             'extra_vars' => $extraVarsRaw,
+            'include_uid' => $includeUid,
         ];
 
     return view('abilitaUid', [

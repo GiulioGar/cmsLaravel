@@ -108,7 +108,8 @@
 
             <select name="panel_code" id="panel_code" class="form-select d-none" required>
                 <option value="">-- Seleziona Panel --</option>
-                @foreach($panels as $p)
+                {{-- Test sempre come prima voce, gli altri nell'ordine ricevuto --}}
+                @foreach($panels->where('name', 'Test')->concat($panels->where('name', '!=', 'Test')) as $p)
                 <option value="{{ $p->panel_code }}" {{ (string) ($formData['panel_code'] ?? '') === (string) $p->panel_code ? 'selected' : '' }}>
                     {{ $p->panel_code }} - {{ $p->name }}
                 </option>
@@ -131,9 +132,19 @@
     value="{{ $formData['extra_vars'] ?? '' }}"
 >
     <div class="form-text">
-        Usa ; come separatore. Es: lang=1;test=1 → &lang=1&test=1
+        Usa ; come separatore. Es: lang=1;test=1 → &lang=1&test=1.
+        Ogni variabile viene esportata nel CSV anche in una colonna dedicata.
     </div>
 </div>
+
+            <div class="col-12">
+              <div class="form-check">
+                <input type="checkbox" name="include_uid" id="include_uid" value="1" class="form-check-input"
+                       {{ !empty($formData['include_uid']) ? 'checked' : '' }}>
+                <label class="form-check-label" for="include_uid">Aggiungi colonna UID al CSV</label>
+              </div>
+              <div class="form-text">Di default il CSV contiene solo i link.</div>
+            </div>
 
             <div class="col-12 text-end mt-2">
 <button type="submit" id="btn-genera-links" class="btn btn-primary">
