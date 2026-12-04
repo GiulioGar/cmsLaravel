@@ -490,7 +490,7 @@ class PanelQualityController extends Controller
         ];
     }
 
-    // ── Lookup condiviso t_panel_control/t_fornitoripanel ───────────────────────
+    // ── Lookup condiviso t_panel_control + panel esterni ───────────────────────
     // Niente JOIN diretto con t_user_quality: t_panel_control è latin1_swedish_ci
     // (vs utf8mb4_unicode_ci di uq) e non ha indici secondari oltre alla PK — un
     // JOIN forzerebbe uno scan incrociato ALL×ALL (misurato ~1.6s anche con poche
@@ -507,12 +507,48 @@ class PanelQualityController extends Controller
         $placeholders = implode(',', array_fill(0, $prjSidPairs->count(), '(?, ?)'));
         $bindings = $prjSidPairs->flatMap(fn ($p) => $p)->all();
 
+        $externalNames = $this->externalPanelNames($prjSidPairs);
+
         return DB::table('t_panel_control as pc')
-            ->leftJoin('t_fornitoripanel as fp', 'pc.panel', '=', 'fp.panel_code')
-            ->select('pc.prj', 'pc.sur_id', 'pc.description', 'pc.stato', 'pc.panel_interno', 'pc.panel_esterno', 'fp.name as panel_nome_esterno')
+            ->select('pc.prj', 'pc.sur_id', 'pc.description', 'pc.stato', 'pc.panel_interno', 'pc.panel_esterno')
             ->whereRaw("(pc.prj, pc.sur_id) IN ({$placeholders})", $bindings)
             ->get()
+            ->each(function ($pc) use ($externalNames) {
+                $pc->panel_nome_esterno = $externalNames->get($pc->prj . '|' . $pc->sur_id);
+            })
             ->keyBy(fn ($pc) => $pc->prj . '|' . $pc->sur_id);
+    }
+
+    // Nomi dei panel esterni usati per ricerca, da costi inseriti e interviste
+    // valutate. t_panel_control.panel è solo il tipo (0/1/2), non un panel_code.
+    private function externalPanelNames(\Illuminate\Support\Collection $prjSidPairs): \Illuminate\Support\Collection
+    {
+        if ($prjSidPairs->isEmpty()) {
+            return collect();
+        }
+
+        $placeholders = implode(',', array_fill(0, $prjSidPairs->count(), '(?, ?)'));
+        $bindings = $prjSidPairs->flatMap(fn ($p) => $p)->all();
+
+        $costs = DB::table('t_panel_control_costs')
+            ->select('prj', 'sur_id as sid', 'panel_name as name')
+            ->whereRaw("(prj, sur_id) IN ({$placeholders})", $bindings)
+            ->get();
+
+        $quality = DB::table('t_user_quality')
+            ->select('prj', 'sid', 'panel as name')
+            ->distinct()
+            ->where('panel', '!=', 'Interactive')
+            ->whereRaw("(prj, sid) IN ({$placeholders})", $bindings)
+            ->get();
+
+        return $costs->concat($quality)
+            ->groupBy(fn ($r) => $r->prj . '|' . $r->sid)
+            ->map(fn ($rows) => $rows->pluck('name')
+                ->filter()
+                ->unique(fn ($n) => mb_strtolower($n))
+                ->sort()
+                ->implode(', '));
     }
 
     // ── Tab Ricerche — con dati qualità ──────────────────────────────────────────
@@ -566,18 +602,23 @@ class PanelQualityController extends Controller
         // panel_interno è numerico: > 0 indica ricerche con panel Interactive abilitato.
         // Anti-join LEFT JOIN + WHERE NULL ottimizzato da MySQL.
         // complete_int/complete_ext vengono passati alla blade per data-int/data-ext — filtro lato client.
-        return DB::table('t_panel_control as pc')
+        $ricerche = DB::table('t_panel_control as pc')
             ->leftJoin('t_user_quality as uq', function ($join) {
                 $join->on('pc.sur_id', '=', 'uq.sid')
                      ->on('pc.prj', '=', 'uq.prj');
             })
-            ->leftJoin('t_fornitoripanel as fp', 'pc.panel', '=', 'fp.panel_code')
-            ->selectRaw('pc.prj, pc.sur_id, pc.description, pc.stato, pc.complete, pc.complete_int, pc.complete_ext, pc.goal, pc.sur_date, fp.name AS panel_nome_esterno')
+            ->selectRaw('pc.prj, pc.sur_id, pc.description, pc.stato, pc.complete, pc.complete_int, pc.complete_ext, pc.goal, pc.sur_date')
             ->whereNull('uq.id')
             ->where('pc.complete', '>', 0)
             ->whereRaw('YEAR(pc.sur_date) = ?', [$annoSenzaDati])
             ->orderByDesc('pc.sur_date')
             ->get();
+
+        $externalNames = $this->externalPanelNames($ricerche->map(fn ($r) => [$r->prj, $r->sur_id]));
+
+        return $ricerche->each(function ($r) use ($externalNames) {
+            $r->panel_nome_esterno = $externalNames->get($r->prj . '|' . $r->sur_id);
+        });
     }
 
     // ── Tab Panel Esterni — media per panel + dettaglio per ricerca ─────────────
