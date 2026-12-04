@@ -204,7 +204,7 @@
               <input required type="text" class="form-control" name="descrizione" placeholder="Inserire descrizione">
             </div>
 
-            <div class="input-group">
+            <div class="input-group" id="createSingleCountry">
               <div class="input-group-prepend">
                 <span class="input-group-text">Nazione:</span>
               </div>
@@ -229,6 +229,8 @@
                 </select>
               </div>
             </div>
+
+            @include('partials.survey-multicountry', ['mcId' => 'create'])
           </section>
 
         </div>

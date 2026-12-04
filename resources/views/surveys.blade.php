@@ -71,6 +71,7 @@
     <!-- jQuery (necessario per DataTables) -->
     <script src="https://code.jquery.com/jquery-3.6.4.min.js"></script>
     <script src="{{ asset('js/search-select.js') }}?v={{ @filemtime(public_path('js/search-select.js')) }}"></script>
+    <script src="{{ asset('js/survey-multicountry.js') }}?v={{ @filemtime(public_path('js/survey-multicountry.js')) }}"></script>
 
     <!-- DataTables base + Bootstrap 5 style -->
     <script src="https://cdn.datatables.net/1.13.4/js/jquery.dataTables.min.js"></script>
@@ -124,6 +125,33 @@ $(document).ready(function() {
 
 
     /********************************************************
+     * Multicountry (modali Crea e Modifica)
+     ********************************************************/
+    var editPrj = '';
+
+    var createMulti = SurveyMulticountry.init(document.querySelector('#createSurveyForm [data-mc]'), {
+        goalInput: document.querySelector('#createSurveyForm [name="goal"]'),
+        singleCountry: document.getElementById('createSingleCountry'),
+        detectUrl: '{{ route('surveys.multicountry-detect') }}',
+        getSurvey: function() { return { prj: $('#prj').val(), sid: $('#sid').val() }; }
+    });
+
+    var editMulti = SurveyMulticountry.init(document.querySelector('#editSurveyForm [data-mc]'), {
+        goalInput: document.getElementById('goal_edit'),
+        detectUrl: '{{ route('surveys.multicountry-detect') }}',
+        getSurvey: function() { return { prj: editPrj, sid: $('#sur_id').val() }; }
+    });
+
+    // Mostra il messaggio di validazione del server, se presente
+    function ajaxErrorMessage(xhr) {
+        var errors = xhr.responseJSON && xhr.responseJSON.errors;
+        if (errors) {
+            return Object.keys(errors).map(function(key) { return errors[key][0]; }).join('\n');
+        }
+        return 'Errore di rete o validazione';
+    }
+
+    /********************************************************
      * 2) Form di Modifica (#editSurveyForm)
      ********************************************************/
     // Coerenza Tipologia -> Panel (modale Modifica): se la tipologia non e' CAWI
@@ -166,7 +194,10 @@ $(document).ready(function() {
                 $('#sex_target').val(response.sex_target);
                 $('#age1_target').val(response.age1_target);
                 $('#age2_target').val(response.age2_target);
+                editMulti.reset();
                 $('#goal_edit').val(response.goal ?? 0);
+                editPrj = response.prj || '';
+                editMulti.load(response.multicountry);
 
                 // end_field arriva già "YYYY-MM-DD" dal controller
                 $('#end_field').val(response.end_field ?? '');
@@ -206,7 +237,7 @@ $(document).ready(function() {
                     }
                 },
                 error: function(xhr) {
-                    alert('Errore di rete o validazione');
+                    alert(ajaxErrorMessage(xhr));
                 }
             });
     });
@@ -218,6 +249,7 @@ $(document).ready(function() {
     $('#btnOpenCreateModal').on('click', function() {
         // Svuota i campi
         $('#createSurveyForm')[0].reset();
+        createMulti.reset();
         $('#sid').html('<option value="">-- Seleziona SID --</option>');
 
         $.ajax({
@@ -281,8 +313,8 @@ $(document).ready(function() {
                     alert('Errore nella creazione del progetto');
                 }
             },
-            error: function() {
-                alert('Errore di rete o validazione');
+            error: function(xhr) {
+                alert(ajaxErrorMessage(xhr));
             }
         });
     });

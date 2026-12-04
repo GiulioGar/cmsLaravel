@@ -815,3 +815,11 @@ table.surveys-table .sv-day{
 .sv-cost-tooltip-note--info{
   color: #93c5fd;
 }
+
+/* Ricerche multicountry: badge accanto al nome */
+.surveys-table .sv-multi-wrap{ display: flex; align-items: center; gap: 6px; min-width: 0; }
+.surveys-table .sv-multi-wrap .sv-desc{ flex: 1 1 auto; min-width: 0; }
+.surveys-table .sv-multi{
+    flex: 0 0 auto; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 700;
+    background: #e0f2fe; color: #075985;
+}

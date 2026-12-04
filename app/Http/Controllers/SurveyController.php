@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use App\Models\PanelControl;
 use App\Models\PanelControlCost;
+use App\Services\MulticountryService;
+use Illuminate\Validation\ValidationException;
 use Yajra\DataTables\Facades\DataTables;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB; // se usi query builder
@@ -61,6 +63,7 @@ class SurveyController extends Controller
                 't_panel_control.bytes',
                 't_panel_control.stato',
                 't_panel_control.id',
+                't_panel_control.paese',
                 't_surveys.status as primis_status' // 👈 NUOVO
             ])
             ->leftJoin('t_surveys', function($join) {
@@ -85,7 +88,17 @@ class SurveyController extends Controller
             // Nome ricerca: una riga, troncato; il nome intero e' nel tooltip
             ->editColumn('description', function($row) {
                 $d = (string) $row->description;
-                return '<span class="sv-desc" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="' . e($d) . '">' . e($d) . '</span>';
+                $html = '<span class="sv-desc" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="' . e($d) . '">' . e($d) . '</span>';
+
+                $multi = MulticountryService::parse($row->paese);
+                if ($multi === null) {
+                    return $html;
+                }
+
+                $countries = implode(', ', array_column($multi['countries'], 'name'));
+
+                return '<span class="sv-multi-wrap"><span class="sv-multi" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="' . e('Multicountry: ' . $countries) . '">'
+                    . '<i class="fas fa-earth-europe"></i> ' . count($multi['countries']) . '</span>' . $html . '</span>';
             })
 
             // Se vuoi convertire i valori di "panel" in stringhe
@@ -515,11 +528,13 @@ class SurveyController extends Controller
                     'description' => $survey->description,
                     'stato'       => $survey->stato,
                     'end_field'   => $endField,
+                    'prj'          => $survey->prj,
+                    'multicountry' => MulticountryService::parse($survey->paese),
                 ]);
             }
 
 
-        public function update(Request $request, $id)
+        public function update(Request $request, $id, MulticountryService $multicountry)
             {
                 // 1. Trova il record
                 $survey = PanelControl::findOrFail($id);
@@ -552,6 +567,16 @@ class SurveyController extends Controller
                 $survey->age1_target  = $request->input('age1_target');
                 $survey->age2_target  = $request->input('age2_target');
                 $survey->goal         = $request->input('goal');
+
+                // Multicountry: configurazione in "paese", obiettivo = somma dei paesi
+                if ($request->boolean('multicountry')) {
+                    $config = $this->buildMulticountry($request, $multicountry);
+                    $survey->paese = $config['paese'];
+                    $survey->goal  = $config['goal'];
+                } elseif (MulticountryService::isMulticountry($survey->paese)) {
+                    $survey->paese = 'Italia';
+                }
+
                 $survey->description  = $request->input('description');
                 $survey->stato        = $request->input('stato'); // 0=Aperto, 1=Chiuso
 
@@ -577,7 +602,7 @@ class SurveyController extends Controller
             }
 
 
-            public function store(Request $request)
+            public function store(Request $request, MulticountryService $multicountry)
             {
                 // Coerenza: se la tipologia non e' CAWI il panel e' sempre Target (2),
                 // anche se la richiesta dice altro (la UI lo blocca, qui lo si garantisce).
@@ -621,8 +646,20 @@ class SurveyController extends Controller
                     // sex_target è già "nullable|in:1,2,3" di default
                 }
 
+                // Multicountry: paese e obiettivo derivano dalle righe per paese
+                if ($request->boolean('multicountry')) {
+                    $rules['goal']  = 'nullable';
+                    $rules['paese'] = 'nullable';
+                }
+
                 // 4. Valida l'input in base alle regole finali
                 $validated = $request->validate($rules);
+
+                if ($request->boolean('multicountry')) {
+                    $config = $this->buildMulticountry($request, $multicountry);
+                    $validated['paese'] = $config['paese'];
+                    $validated['goal']  = $config['goal'];
+                }
 
 
                 DB::transaction(function () use ($validated) {
@@ -686,6 +723,38 @@ class SurveyController extends Controller
             }
 
 
+
+            /**
+             * AJAX: variabili e valori utilizzabili per dividere i paesi (sola lettura).
+             */
+            public function detectMulticountry(Request $request, MulticountryService $multicountry)
+            {
+                $request->validate([
+                    'prj'      => ['required', 'regex:/^[A-Za-z0-9_\-]+$/'],
+                    'sid'      => ['required', 'regex:/^[A-Za-z0-9_\-]+$/'],
+                    'variable' => 'nullable|string|max:30',
+                ]);
+
+                @set_time_limit(300);
+
+                return response()->json($multicountry->detect(
+                    $request->input('prj'),
+                    $request->input('sid'),
+                    $request->input('variable')
+                ));
+            }
+
+            private function buildMulticountry(Request $request, MulticountryService $multicountry): array
+            {
+                try {
+                    return $multicountry->build(
+                        $request->input('mc_variable'),
+                        array_values((array) $request->input('mc_countries', []))
+                    );
+                } catch (\InvalidArgumentException $e) {
+                    throw ValidationException::withMessages(['multicountry' => $e->getMessage()]);
+                }
+            }
 
             public function getAvailableSurIds()
             {

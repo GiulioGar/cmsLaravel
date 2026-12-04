@@ -5099,3 +5099,7 @@ h3 {font-size: 15px!important;}
     padding: .45rem 1.1rem;
 }
 .fc-dl-btn-close:hover{ background: #f1f5f9; color: #334155; }
+
+/* Header: elenco paesi delle ricerche multicountry */
+.fc-header-countries{ display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.fc-header-country{ display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }

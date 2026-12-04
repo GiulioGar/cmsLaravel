@@ -53,6 +53,7 @@ Route::middleware(['auth.custom'])->group(function () {
     // ============================================
     Route::get('/surveys', [SurveyController::class, 'index'])->name('surveys.index');
     Route::get('/surveys/data', [SurveyController::class, 'getData'])->name('surveys.data');
+    Route::get('/surveys/multicountry-detect', [SurveyController::class, 'detectMulticountry'])->name('surveys.multicountry-detect');
     Route::get('/surveys/{id}/edit', [SurveyController::class, 'edit'])->name('surveys.edit');
     Route::put('/surveys/{id}', [SurveyController::class, 'update'])->name('surveys.update');
     Route::post('/surveys', [SurveyController::class, 'store'])->name('surveys.store');

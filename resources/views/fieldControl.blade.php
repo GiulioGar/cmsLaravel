@@ -2,6 +2,9 @@
 
 @section('head')
 <link rel="stylesheet" href="{{ asset('css/fieldControl.css') }}">
+@if(\App\Services\MulticountryService::isMulticountry($panelData->paese ?? null))
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.2.3/css/flag-icons.min.css">
+@endif
 @endsection
 
 @section('content')
@@ -132,6 +135,7 @@
         'cina' => '🇨🇳', 'india' => '🇮🇳', 'australia' => '🇦🇺',
     ];
     $paeseFlag = $countryFlags[mb_strtolower(trim($panelData->paese ?? ''))] ?? null;
+    $multiCountry = \App\Services\MulticountryService::parse($panelData->paese ?? null);
 
     // Target (già presente nella vecchia card "Target")
     $sexLabel = 'N/A';
@@ -405,7 +409,11 @@
                     <div class="fc-header-name">{{ $panelData->description ?? 'No description available' }}</div>
                     <div class="fc-header-subrow">
                         <div class="fc-header-subitem"><span class="fc-header-subkey">Cliente</span><span class="fc-header-subval">{{ $panelData->cliente ?? 'N/A' }}</span></div>
+                        @if($multiCountry)
+                        <div class="fc-header-subitem"><span class="fc-header-subkey">Paesi</span><span class="fc-header-subval fc-header-countries">@foreach($multiCountry['countries'] as $country)<span class="fc-header-country"><span class="fi fi-{{ $country['flag'] }}"></span> {{ $country['name'] }}</span>@endforeach</span></div>
+                        @else
                         <div class="fc-header-subitem"><span class="fc-header-subkey">Paese</span><span class="fc-header-subval">@if($paeseFlag)<span class="fc-header-flag">{{ $paeseFlag }}</span>@endif{{ $panelData->paese ?? 'N/A' }}</span></div>
+                        @endif
                     </div>
                 </div>
 

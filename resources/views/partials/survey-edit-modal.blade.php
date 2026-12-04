@@ -132,6 +132,8 @@
                 </div>
               </div>
             </div>
+
+            @include('partials.survey-multicountry', ['mcId' => 'edit'])
           </section>
 
         </div> <!-- /modal-body -->

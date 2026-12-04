@@ -226,3 +226,30 @@
   min-height: 0;
   overflow-y: auto;
 }
+
+/* ── Multicountry ───────────────────────────────────────── */
+.sc-modal .sc-mc{ margin-top: 14px; }
+.sc-modal .sc-mc-switch{ font-weight: 600; }
+.sc-modal .sc-mc-body{ margin-top: 10px; }
+.sc-modal .sc-mc-toolbar{ display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.sc-modal .sc-mc-toolbar .input-group{ flex: 1 1 260px; width: auto; }
+.sc-modal .sc-mc-head,
+.sc-modal .sc-mc-row{
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 36px;
+    gap: 8px;
+    align-items: center;
+}
+.sc-modal .sc-mc-head{ font-size: 12px; font-weight: 600; color: #64748b; margin-bottom: 4px; }
+.sc-modal .sc-mc-row{ margin-bottom: 6px; }
+.sc-modal .sc-mc-row .form-control,
+.sc-modal .sc-mc-row .custom-select{ width: 100%; min-width: 0; }
+.sc-modal .sc-mc-country{ display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sc-modal .sc-mc-flag{ flex: 0 0 22px; width: 22px; height: 16px; border-radius: 2px; background-color: #e2e8f0; }
+.sc-modal .sc-mc-found{ font-variant-numeric: tabular-nums; color: #334155; }
+.sc-modal .sc-mc-footer{ display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.sc-modal .sc-mc-report{
+    margin-top: 10px; padding: 8px 12px; border-radius: 8px; font-size: 13px;
+    background: #eff6ff; border: 1px solid #bfdbfe; color: #1e3a8a;
+}
+.sc-modal .sc-mc-report.is-warning{ background: #fffbeb; border-color: #fde68a; color: #92400e; }
