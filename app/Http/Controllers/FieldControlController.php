@@ -185,7 +185,10 @@ public function index(Request $request, PrimisApiService $primis, FieldControlSr
     $redirections = $sreService->getRedirectionsList($prj, $sid);
     $quotaTargetsData = $sreService->getQuotaTargetsList($prj, $sid);
     $panelNamesMap = $this->getPanelNamesMap();
-    $panelCosts = $sreService->getPanelCostsList($prj, $sid, $panelCounts);
+    $panelCosts = $sreService->getPanelCostsList($prj, $sid, $panelCounts, $countrySummary);
+    if ($countrySummary) {
+        $countrySummary = app(MulticountryService::class)->attachCosts($countrySummary, $panelCosts, $this->interactiveCost($panelData, $panelCounts));
+    }
 
     /*
     |--------------------------------------------------------------------------
@@ -827,15 +830,35 @@ public function searchLog(Request $request, PrimisApiService $primis, FieldContr
         $panelCounts = $stima['panelCounts'];
         $panelData = $stima['panelData'];
 
-        $panelCosts = $sreService->getPanelCostsList($prj, $sid, $panelCounts);
+        $multiCountry = MulticountryService::parse($panelData->paese ?? null);
+        $countrySummary = $multiCountry
+            ? app(MulticountryService::class)->summarize($multiCountry, $stima['interviews'])
+            : null;
+
+        $panelCosts = $sreService->getPanelCostsList($prj, $sid, $panelCounts, $countrySummary);
         $headerCostSummary = $sreService->buildHeaderPanelCosts($panelData, $panelCounts, $panelCosts);
+        $countryCosts = [];
+
+        if ($countrySummary) {
+            $countrySummary = app(MulticountryService::class)->attachCosts($countrySummary, $panelCosts, $this->interactiveCost($panelData, $panelCounts));
+
+            foreach ($countrySummary['countries'] as $country) {
+                $countryCosts[$country['code']] = MulticountryService::formatCost($country);
+            }
+        }
 
         return [
+            'country_costs' => $countryCosts,
             'list_html' => view('partials.field-panel-costs-list', ['panelCosts' => $panelCosts])->render(),
             'header_total' => number_format($headerCostSummary['total'], 2, ',', '.'),
             'header_has_unconfigured' => $headerCostSummary['has_unconfigured'],
             'header_tooltip_html' => view('partials.field-panel-costs-tooltip', ['rows' => $headerCostSummary['rows']])->render(),
         ];
+    }
+
+    private function interactiveCost($panelData, array $panelCounts): ?float
+    {
+        return isset($panelCounts['Interactive']) ? round((float) ($panelData->costo ?? 0), 2) : null;
     }
 
     public function updateRedirections(Request $request, FieldControlSreService $sreService)

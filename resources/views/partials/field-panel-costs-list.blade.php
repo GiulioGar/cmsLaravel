@@ -11,11 +11,22 @@
 @else
     <div class="fc-cost-list" id="panelCostsListBody">
         @foreach ($panelCosts as $row)
-            <div class="fc-cost-card" data-panel-name="{{ $row['panel_name'] }}">
+            <div class="fc-cost-card {{ !empty($row['ignored']) ? 'fco-cost-ignored' : '' }}" data-panel-name="{{ $row['panel_name'] }}">
                 <div class="fc-cost-card-head">
-                    <span class="fc-cost-panel-label"><i class="fa-solid fa-building-user me-1"></i>{{ $row['panel_name'] }}</span>
+                    <span class="fc-cost-panel-label">
+                        <i class="fa-solid fa-building-user me-1"></i>{{ $row['panel_label'] }}
+                        @if($row['country_code'])
+                            <span class="fco-cost-country"><span class="fi fi-{{ $row['flag'] }}"></span>{{ $row['country_name'] }}</span>
+                        @elseif($row['undivided'])
+                            <span class="fco-cost-country">Costo unico, non diviso per paese</span>
+                        @endif
+                    </span>
                     <span class="fc-cost-complete-badge"><i class="fa-solid fa-circle-check me-1"></i>{{ number_format($row['complete'], 0, ',', '.') }} complete</span>
                 </div>
+
+                @if(!empty($row['ignored']))
+                    <div class="fco-cost-note"><i class="fa-solid fa-triangle-exclamation me-1"></i>Non conteggiato: per questo panel esistono i costi per paese. Puoi eliminarlo.</div>
+                @endif
 
                 <div class="fc-cost-card-body">
                     <div class="fc-cost-field">

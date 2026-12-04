@@ -815,6 +815,13 @@
         // solo non basta, va distrutto e ricreato (stesso principio di
         // [[feedback_tooltip_dispose_before_rewrite]]).
         function updateHeaderCosts(data) {
+            // multicountry: costi per paese nella modale "Dettagli per paese"
+            Object.keys(data.country_costs || {}).forEach(function (code) {
+                document.querySelectorAll('[data-fco-cost="' + code + '"]').forEach(function (node) {
+                    node.textContent = data.country_costs[code];
+                });
+            });
+
             if (data.header_total === undefined) {
                 return;
             }

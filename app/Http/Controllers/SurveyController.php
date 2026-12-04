@@ -143,7 +143,7 @@ class SurveyController extends Controller
                     $names[] = 'Da Lista';
                 }
                 foreach ($this->externalPanelCosts($row->prj, $row->sur_id) as $cost) {
-                    $names[] = $cost->panel_name;
+                    $names[] = MulticountryService::splitCostKey($cost->panel_name)[0];
                 }
                 $names = array_values(array_unique($names));
 
@@ -227,7 +227,7 @@ class SurveyController extends Controller
                         // Qui sommiamo solo i costo_totale gia' fissati: il CPI da solo
                         // richiederebbe i completi live per-panel (lettura .sre), troppo
                         // costoso da ricalcolare per ogni riga di una lista paginata.
-                        $externalCosts = $this->externalPanelCosts($row->prj, $row->sur_id);
+                        $externalCosts = MulticountryService::activeCosts($this->externalPanelCosts($row->prj, $row->sur_id));
 
                         // Nessun dato di costo (ne' Interactive ne' panel esterni): N.D. secco,
                         // niente tooltip da mostrare.
@@ -253,7 +253,9 @@ class SurveyController extends Controller
                         // CPI = totale / complete) senza leggere i .sre. Con 2+ panel esterni
                         // non c'e' il dato per singolo panel: resta "Da calcolare".
                         $completeExt = is_numeric($row->complete_ext) ? (float) $row->complete_ext : 0.0;
-                        $canDerive   = ($externalCosts->count() === 1 && $completeExt > 0);
+                        // (un costo per singolo paese non copre tutte le complete esterne)
+                        $canDerive   = ($externalCosts->count() === 1 && $completeExt > 0
+                            && MulticountryService::splitCostKey($externalCosts->first()->panel_name)[1] === null);
                         $hasEstimated = false;
 
                         foreach ($externalCosts as $cost) {
@@ -280,7 +282,7 @@ class SurveyController extends Controller
                             }
 
                             $tooltipRows[] = [
-                                'label'           => $cost->panel_name,
+                                'label'           => MulticountryService::costLabel($cost->panel_name),
                                 'cpi'             => $cpi,
                                 'value'           => $value,
                                 'cpi_estimated'   => $cpiEstimated,

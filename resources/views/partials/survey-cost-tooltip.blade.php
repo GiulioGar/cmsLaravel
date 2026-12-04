@@ -37,7 +37,7 @@
         <div class="sv-cost-tooltip-note">I valori con ~ sono stimati dalle {{ number_format($completeExt, 0, ',', '.') }} complete esterne della ricerca.</div>
     @endif
     @if($hasPartial)
-        <div class="sv-cost-tooltip-note">Per alcuni panel è impostato solo il CPI: il totale non è calcolabile qui perché la ricerca usa più panel esterni.</div>
+        <div class="sv-cost-tooltip-note">Per alcuni panel è impostato solo il CPI: il totale non è calcolabile qui perché la ricerca usa più panel esterni o più paesi.</div>
     @endif
     @if (!empty($hasExternal))
         <div class="sv-cost-tooltip-note sv-cost-tooltip-note--info"><i class="fas fa-circle-info me-1"></i>I costi specifici di ogni panel sono consultabili all'interno della ricerca (Azioni rapide › Costi).</div>

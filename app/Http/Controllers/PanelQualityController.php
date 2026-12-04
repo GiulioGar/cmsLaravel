@@ -533,7 +533,10 @@ class PanelQualityController extends Controller
         $costs = DB::table('t_panel_control_costs')
             ->select('prj', 'sur_id as sid', 'panel_name as name')
             ->whereRaw("(prj, sur_id) IN ({$placeholders})", $bindings)
-            ->get();
+            ->get()
+            ->each(function ($r) {
+                $r->name = \App\Services\MulticountryService::splitCostKey($r->name)[0];
+            });
 
         $quality = DB::table('t_user_quality')
             ->select('prj', 'sid', 'panel as name')

@@ -97,3 +97,9 @@
 /* stato sempre su riga propria: schede allineate a qualsiasi larghezza */
 .fco-country-head::after{ content: ""; flex-basis: 100%; order: 2; }
 .fco-country-head .fco-chip{ order: 3; }
+
+/* ---- costi per paese ---- */
+.fco-stats .fco-stat-wide{ grid-column: 1 / -1; padding-top: .55rem; border-top: 1px dashed #e2e8f0; }
+.fco-cost-country{ display: inline-flex; align-items: center; gap: 6px; margin-left: .6rem; padding: 2px 10px; border-radius: 999px; background: #f1f5f9; font-size: .76rem; font-weight: 700; color: #0f172a; }
+.fco-cost-note{ padding: .45rem .9rem; background: #fffbeb; color: #78350f; font-size: .78rem; }
+.fco-cost-ignored .fc-cost-card-body{ opacity: .6; }

@@ -244,7 +244,9 @@ class MulticountryService
         // stessi conteggi del Totale di FieldControl (esiti, device, ultime attivita')
         foreach ($countries as &$country) {
             $rows = $grouped[$country['code']] ?? [];
-            $country['counts'] = $this->sreService->summarizeInterviews($rows, count($rows))['counts'];
+            $bySummary = $this->sreService->summarizeInterviews($rows, count($rows));
+            $country['counts'] = $bySummary['counts'];
+            $country['panels'] = $bySummary['panelCounts'];
         }
         unset($country);
 
@@ -357,6 +359,104 @@ class MulticountryService
             'dates'  => array_map(function ($d) { return date('d/m', strtotime($d)); }, $days),
             'series' => $series,
         ];
+    }
+
+    /*
+     * Costi per paese: nessuna colonna nuova, la chiave in
+     * t_panel_control_costs.panel_name diventa "Panel|ISO3".
+     */
+    public static function costKey(string $panel, string $code): string
+    {
+        return $panel . '|' . $code;
+    }
+
+    /** @return array{0:string,1:?string} nome del panel e codice paese (null = costo non diviso) */
+    public static function splitCostKey(string $key): array
+    {
+        if (preg_match('/^(.*)\|([A-Z]{3})$/', $key, $m) && isset(self::COUNTRIES[$m[2]])) {
+            return [$m[1], $m[2]];
+        }
+
+        return [$key, null];
+    }
+
+    /** Esclude il costo unico di un panel quando esistono i suoi costi per paese */
+    public static function activeCosts(\Illuminate\Support\Collection $costs): \Illuminate\Support\Collection
+    {
+        $divided = [];
+
+        foreach ($costs as $cost) {
+            list($panel, $code) = self::splitCostKey($cost->panel_name);
+
+            if ($code !== null) {
+                $divided[$panel] = true;
+            }
+        }
+
+        return $costs->reject(function ($cost) use ($divided) {
+            return isset($divided[$cost->panel_name]);
+        })->values();
+    }
+
+    public static function costLabel(string $key): string
+    {
+        list($panel, $code) = self::splitCostKey($key);
+
+        return $code === null ? $panel : $panel . ' · ' . self::COUNTRIES[$code][0];
+    }
+
+    /**
+     * Aggiunge a ogni paese il costo dei suoi panel. Interactive e' sempre e
+     * solo Italia: il suo costo non viene suddiviso.
+     *
+     * @param array $panelCosts righe di FieldControlSreService::getPanelCostsList()
+     */
+    public function attachCosts(array $summary, array $panelCosts, ?float $interactiveCost): array
+    {
+        $hasSources = $interactiveCost !== null || !empty($panelCosts);
+
+        foreach ($summary['countries'] as &$country) {
+            $total = 0.0;
+            $known = false;
+            $partial = false;
+
+            if ($country['code'] === 'ITA' && $interactiveCost !== null) {
+                $total += $interactiveCost;
+                $known = true;
+            }
+
+            foreach ($panelCosts as $row) {
+                if (($row['country_code'] ?? null) !== $country['code']) {
+                    continue;
+                }
+
+                if ($row['costo_display'] !== null) {
+                    $total += (float) $row['costo_display'];
+                    $known = true;
+                } elseif ($row['cpi'] === null) {
+                    $partial = true;
+                } else {
+                    $known = true; // CPI impostato, ancora nessuna completa
+                }
+            }
+
+            $country['cost'] = $known ? round($total, 2) : null;
+            $country['cost_partial'] = $partial;
+        }
+        unset($country);
+        $summary['has_costs'] = $hasSources;
+
+        return $summary;
+    }
+
+    /** Testi dei costi per paese, usati dalla vista e dall'aggiornamento AJAX */
+    public static function formatCost(array $country): string
+    {
+        if (!isset($country['cost'])) {
+            return !empty($country['cost_partial']) ? 'Da inserire' : '—';
+        }
+
+        return '€ ' . number_format($country['cost'], 2, ',', '.') . (!empty($country['cost_partial']) ? ' (parziale)' : '');
     }
 
     /** Colore fisso per posizione in configurazione; oltre l'ottavo paese, grigio */

@@ -139,6 +139,9 @@
                   <div><dt>Redemption</dt><dd>{{ $nf($c['redemption'], 1) }}%</dd></div>
                   <div><dt>IR</dt><dd>{{ $nf($c['ir'], 1) }}%</dd></div>
                   <div><dt>Durata mediana</dt><dd>{{ $c['median_minutes'] !== null ? $nf($c['median_minutes'], 1) . ' min' : '—' }}</dd></div>
+                  @if(!empty($summary['has_costs']))
+                    <div class="fco-stat-wide"><dt>Costo</dt><dd data-fco-cost="{{ $c['code'] }}">{{ \App\Services\MulticountryService::formatCost($c) }}</dd></div>
+                  @endif
                 </dl>
 
                 @if($c['contatti'] > 0)
@@ -177,6 +180,7 @@
                 <tr>
                   <th>Paese</th><th>Contatti</th><th>Complete</th><th>Obiettivo</th><th>Avanzamento</th>
                   <th>Redemption</th><th>IR</th><th>Durata mediana</th>
+                  @if(!empty($summary['has_costs']))<th>Costo</th>@endif
                   <th>Non in target</th><th>Quotafull</th><th>Sospese</th><th>Bloccate</th><th>Bad quality</th>
                 </tr>
               </thead>
@@ -191,6 +195,9 @@
                     <td>{{ $nf($r['redemption'], 1) }}%</td>
                     <td>{{ $nf($r['ir'], 1) }}%</td>
                     <td>{{ $r['median_minutes'] !== null ? $nf($r['median_minutes'], 1) . ' min' : '—' }}</td>
+                    @if(!empty($summary['has_costs']))
+                      <td @if($r['code']) data-fco-cost="{{ $r['code'] }}" @endif>{{ $r['code'] ? \App\Services\MulticountryService::formatCost($r) : '—' }}</td>
+                    @endif
                     <td>{{ $nf($r['non_target']) }}</td>
                     <td>{{ $nf($r['over_quota']) }}</td>
                     <td>{{ $nf($r['sospese']) }}</td>

@@ -1426,7 +1426,8 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Chiudi"></button>
             </div>
             <div class="modal-body">
-                <p class="fc-redirect-import-hint">Per ogni panel esterno inserisci il CPI oppure il costo totale: l'altro valore viene calcolato automaticamente in base alle complete attuali del panel.</p>
+                <p class="fc-redirect-import-hint">Per ogni panel esterno inserisci il CPI oppure il costo totale: l'altro valore viene calcolato automaticamente in base alle complete attuali del panel.
+                    @if(!empty($countrySummary)) Ricerca multicountry: ogni paese ha il suo costo; Interactive è sempre Italia e non si inserisce qui.@endif</p>
                 <div id="panelCostsListContainer">
                     @include('partials.field-panel-costs-list', ['panelCosts' => $panelCosts])
                 </div>

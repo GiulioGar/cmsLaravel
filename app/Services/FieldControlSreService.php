@@ -544,7 +544,7 @@ class FieldControlSreService
      * numero fisso, cosi' resta coerente anche quando arrivano nuove complete
      * dopo il salvataggio.
      */
-    public function getPanelCostsList(string $prj, string $sid, array $panelCounts): array
+    public function getPanelCostsList(string $prj, string $sid, array $panelCounts, ?array $countrySummary = null): array
     {
         $externalPanelNames = array_filter(
             array_keys($panelCounts),
@@ -563,8 +563,9 @@ class FieldControlSreService
         $rows = [];
 
         foreach ($externalPanelNames as $panelName) {
-            $complete = (int) ($panelCounts[$panelName]['complete'] ?? 0);
-            $saved = $savedByPanel->get($panelName);
+            foreach ($this->costEntries($panelName, $panelCounts, $savedByPanel, $countrySummary) as $entry) {
+            $complete = $entry['complete'];
+            $saved = $savedByPanel->get($entry['key']);
 
             $cpi = $saved && $saved->cpi !== null ? (float) $saved->cpi : null;
             $costoTotale = $saved && $saved->costo_totale !== null ? (float) $saved->costo_totale : null;
@@ -583,7 +584,13 @@ class FieldControlSreService
             }
 
             $rows[] = [
-                'panel_name' => $panelName,
+                'panel_name' => $entry['key'],
+                'panel_label' => $panelName,
+                'country_code' => $entry['code'],
+                'country_name' => $entry['code'] ? MulticountryService::COUNTRIES[$entry['code']][0] : null,
+                'flag' => $entry['code'] ? MulticountryService::COUNTRIES[$entry['code']][1] : null,
+                'undivided' => $entry['undivided'],
+                'ignored' => $entry['ignored'],
                 'complete' => $complete,
                 'cpi' => $cpi,
                 'costo_totale' => $costoTotale,
@@ -594,9 +601,62 @@ class FieldControlSreService
                 'referente' => $saved->referente ?? null,
                 'note' => $saved->note ?? null,
             ];
+            }
         }
 
         return $rows;
+    }
+
+    /**
+     * Voci di costo di un panel esterno: una sola nelle ricerche normali, una
+     * per paese nelle multicountry (chiave "Panel|ISO3"). Le chiavi gia'
+     * salvate restano sempre visibili, cosi' si possono correggere o eliminare.
+     * Un costo unico precedente vale finche' non esistono costi per paese.
+     */
+    private function costEntries(string $panelName, array $panelCounts, $savedByPanel, ?array $countrySummary): array
+    {
+        $countries = [];
+
+        foreach (($countrySummary['countries'] ?? []) as $country) {
+            if (isset($country['panels'][$panelName])) {
+                $countries[$country['code']] = (int) $country['panels'][$panelName]['complete'];
+            }
+        }
+
+        $hasCountryCost = false;
+
+        foreach ($savedByPanel->keys() as $key) {
+            list($base, $code) = MulticountryService::splitCostKey((string) $key);
+
+            if ($code !== null && $base === $panelName) {
+                $hasCountryCost = true;
+                $countries += [$code => 0];
+            }
+        }
+
+        $single = [
+            'key' => $panelName, 'code' => null, 'undivided' => false, 'ignored' => false,
+            'complete' => (int) ($panelCounts[$panelName]['complete'] ?? 0),
+        ];
+
+        if (empty($countries)) {
+            return [$single];
+        }
+
+        $entries = [];
+
+        foreach ($countries as $code => $complete) {
+            $entries[] = [
+                'key' => MulticountryService::costKey($panelName, $code), 'code' => $code,
+                'undivided' => false, 'ignored' => false, 'complete' => $complete,
+            ];
+        }
+
+        if ($savedByPanel->has($panelName)) {
+            $entries[] = array_merge($single, ['undivided' => true, 'ignored' => $hasCountryCost]);
+        }
+
+        return $entries;
     }
 
     /**
@@ -643,7 +703,9 @@ class FieldControlSreService
      */
     public function buildHeaderPanelCosts($panelData, array $panelCounts, array $panelCosts): array
     {
-        $panelCostsByName = collect($panelCosts)->keyBy('panel_name');
+        $panelCostsByName = collect($panelCosts)
+            ->filter(function ($row) { return empty($row['ignored']); })
+            ->groupBy(function ($row) { return $row['panel_label'] ?? $row['panel_name']; });
         $rows = [];
 
         foreach ($panelCounts as $pName => $pVal) {
@@ -666,15 +728,22 @@ class FieldControlSreService
                 continue;
             }
 
-            $costRow = $panelCostsByName->get($pName);
-            $cpi = null;
-            $value = null;
-            if ($costRow) {
-                $cpi = $costRow['cpi'] !== null ? $costRow['cpi'] : $costRow['cpi_display'];
-                $value = $costRow['costo_totale'] !== null ? $costRow['costo_totale'] : $costRow['costo_display'];
+            $costRows = $panelCostsByName->get($pName);
+
+            if (!$costRows) {
+                $rows[] = ['label' => $pName, 'cpi' => null, 'value' => null, 'applicable' => true];
+                continue;
             }
 
-            $rows[] = ['label' => $pName, 'cpi' => $cpi, 'value' => $value, 'applicable' => true];
+            // una riga per panel, oppure una per paese nelle ricerche multicountry
+            foreach ($costRows as $costRow) {
+                $rows[] = [
+                    'label' => MulticountryService::costLabel($costRow['panel_name']),
+                    'cpi' => $costRow['cpi'] !== null ? $costRow['cpi'] : $costRow['cpi_display'],
+                    'value' => $costRow['costo_totale'] !== null ? $costRow['costo_totale'] : $costRow['costo_display'],
+                    'applicable' => true,
+                ];
+            }
         }
 
         $applicable = collect($rows)->where('applicable', true);
