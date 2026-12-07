@@ -38,12 +38,9 @@
                     <th class="text-start">Ricerca</th>
                     <th class="text-center">Panel</th>
                     <th class="text-end">Complete</th>
-                    <th class="text-center">IR Panel</th>
-                    <th class="text-center">IR Surv</th>
-                    <th class="text-center">Fine Field</th>
-                    <th class="text-center">Giorni</th>
+                    <th class="text-center">IR</th>
+                    <th class="text-center">Field</th>
                     <th class="text-end">Costo</th>
-                    <th class="text-end">Bytes</th>
                     <th class="text-center">Primis</th>
                     <th class="text-center" title="Modifica" aria-label="Modifica"><i class="fas fa-pen"></i></th>
                 </tr>
@@ -99,12 +96,9 @@ $(document).ready(function() {
             { data: 'description',       name: 'description',       className: 'text-start sv-col-wrap' },
             { data: 'panel',             name: 'panel',             className: 'text-center' },
             { data: 'complete',          name: 'complete',          className: 'text-end' },
-            { data: 'red_panel',         name: 'red_panel',         className: 'text-center' },
             { data: 'red_surv',          name: 'red_surv',          className: 'text-center' },
-            { data: 'end_field',         name: 'end_field',         className: 'text-center' },
-            { data: 'giorni_rimanenti',  name: 'giorni_rimanenti',  className: 'text-center' },
+            { data: 'giorni_rimanenti',  name: 'giorni_rimanenti',  className: 'text-center', searchable: false },
             { data: 'costo',             name: 'costo',             className: 'text-end' },
-            { data: 'bytes',             name: 'bytes',             className: 'text-end' },
            { data: 'primis_status', name: 't_surveys.status', searchable: false, orderable: false, className: 'text-center' },
 
             {

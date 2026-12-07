@@ -33,6 +33,140 @@ class SurveyController extends Controller
         return $this->externalCostsCache[$key];
     }
 
+    /** Attributi per un tooltip HTML (partial survey-tooltip), stile unico sv-tip. */
+    private function tipAttrs(string $html): string
+    {
+        return ' data-bs-toggle="tooltip" data-bs-html="true" data-bs-custom-class="sv-tip"'
+            . ' data-bs-placement="top" data-bs-title="' . e($html) . '"';
+    }
+
+    /** Attributi per un tooltip di solo testo, stessa grafica. */
+    private function textTipAttrs(string $text): string
+    {
+        return ' data-bs-toggle="tooltip" data-bs-custom-class="sv-tip sv-tip--text"'
+            . ' data-bs-placement="top" data-bs-title="' . e($text) . '"';
+    }
+
+    /**
+     * Colonna Field: giorni di field (trascorsi su previsti, oppure durata se la
+     * ricerca e' chiusa) con barra di avanzamento; tutti i dettagli nel tooltip.
+     */
+    private function renderFieldDays($row): string
+    {
+        $closed = (int) ($row->stato ?? 0) === 1;
+        $today  = Carbon::today();
+        $start  = !empty($row->sur_date) ? Carbon::parse($row->sur_date)->startOfDay() : null;
+        $end    = !empty($row->end_field) ? Carbon::parse($row->end_field)->startOfDay() : null;
+
+        $fmtDate = function ($d) {
+            return $d ? ucfirst($d->copy()->locale('it')->isoFormat('ddd D MMM YYYY')) : 'N.D.';
+        };
+        $days = function ($n) {
+            return $n . ($n === 1 ? ' giorno' : ' giorni');
+        };
+
+        $planned = ($start && $end) ? max(1, $start->diffInDays($end, false) + 1) : null;
+        $rows = [['Inizio field', $fmtDate($start)], ['Fine field', $fmtDate($end)]];
+        $notes = [];
+        $number = 'N.D.';
+        $of = null;
+        $pct = null;
+
+        if ($closed) {
+            $tone = 'slate';
+            $title = 'Ricerca chiusa';
+            $subtitle = 'Field concluso';
+            if ($planned !== null) {
+                $number = $planned;
+                $pct = 100;
+                $rows[] = ['Durata field', $days($planned)];
+            } else {
+                $subtitle = 'Durata non disponibile';
+            }
+        } else {
+            $elapsed   = $start ? $start->diffInDays($today, false) + 1 : null;
+            $remaining = $end ? $today->diffInDays($end, false) : null;
+
+            if ($elapsed !== null && $elapsed < 1) {
+                $tone = 'blue';
+                $title = 'Field non ancora iniziato';
+                $subtitle = 'Parte tra ' . $days(1 - $elapsed);
+                $number = 0;
+                $pct = 0;
+                $elapsed = 0;
+            } elseif ($remaining === null) {
+                $tone = 'slate';
+                $title = 'Fine field non impostata';
+                $subtitle = 'Impostala da Modifica ricerca';
+            } elseif ($remaining < 0) {
+                $tone = 'red';
+                $title = 'Field scaduto';
+                $subtitle = 'Oltre la fine da ' . $days(-$remaining);
+            } elseif ($remaining === 0) {
+                $tone = 'amber';
+                $title = 'Field in scadenza';
+                $subtitle = 'Scade oggi';
+            } elseif ($remaining <= 2) {
+                $tone = 'amber';
+                $title = 'Field in scadenza';
+                $subtitle = $remaining === 1 ? 'Scade domani' : 'Scade tra ' . $days($remaining);
+            } else {
+                $tone = 'green';
+                $title = 'Field in corso';
+                $subtitle = 'Scade tra ' . $days($remaining);
+            }
+
+            if ($elapsed !== null) {
+                $number = $elapsed;
+                $rows[] = ['Giorni trascorsi', $days($elapsed)];
+            }
+            if ($planned !== null) {
+                $of = $planned;
+                $rows[] = ['Durata prevista', $days($planned)];
+                if ($elapsed !== null && $pct === null) {
+                    $pct = (int) min(100, round($elapsed / $planned * 100));
+                }
+            }
+            if ($remaining !== null && $remaining >= 0) {
+                $rows[] = ['Giorni rimanenti', $days($remaining), $tone === 'green' ? null : $tone];
+            } elseif ($remaining !== null) {
+                $rows[] = ['Oltre la fine', $days(-$remaining), 'red'];
+            }
+            if ($pct !== null) {
+                $rows[] = ['Avanzamento', $pct . '%'];
+            }
+        }
+
+        // Barra a 10 segmenti nel tooltip: solo classi, perche' il sanitizer
+        // di Bootstrap toglie gli attributi style.
+        $steps = '';
+        if ($pct !== null) {
+            $on = (int) round($pct / 10);
+            $steps = '<div class="sv-tip-steps sv-tip-steps--' . $tone . '">'
+                . str_repeat('<span class="on"></span>', $on)
+                . str_repeat('<span></span>', 10 - $on) . '</div>';
+        }
+
+        $tip = view('partials.survey-tooltip', [
+            'icon'     => $closed ? 'fas fa-flag-checkered' : 'far fa-calendar',
+            'tone'     => $tone,
+            'title'    => $title,
+            'subtitle' => $subtitle,
+            'rows'     => $rows,
+            'slot'     => $steps,
+            'notes'    => $notes,
+        ])->render();
+
+        $unit = is_int($number) ? '<span class="sv-field-of">' . ($of !== null ? '/ ' . $of . ' gg' : 'gg') . '</span>' : '';
+        $bar = $pct !== null
+            ? '<span class="sv-field-bar"><span class="sv-field-fill" style="width:' . $pct . '%"></span></span>'
+            : '<span class="sv-field-bar sv-field-bar--empty"></span>';
+
+        return '<span class="sv-field sv-field--' . $tone . '"' . $this->tipAttrs($tip) . '>'
+            . '<span class="sv-field-top"><span class="sv-field-num">' . e($number) . '</span>' . $unit . '</span>'
+            . $bar . '</span>';
+    }
+
     /**
      * Mostra la view con la tabella DataTables.
      */
@@ -88,16 +222,23 @@ class SurveyController extends Controller
             // Nome ricerca: una riga, troncato; il nome intero e' nel tooltip
             ->editColumn('description', function($row) {
                 $d = (string) $row->description;
-                $html = '<span class="sv-desc" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="' . e($d) . '">' . e($d) . '</span>';
+                $html = '<span class="sv-desc"' . $this->textTipAttrs($d) . '>' . e($d) . '</span>';
 
                 $multi = MulticountryService::parse($row->paese);
                 if ($multi === null) {
                     return $html;
                 }
 
-                $countries = implode(', ', array_column($multi['countries'], 'name'));
+                $countries = array_column($multi['countries'], 'name');
+                $multiTip = view('partials.survey-tooltip', [
+                    'icon'  => 'fas fa-earth-europe',
+                    'tone'  => 'blue',
+                    'title' => 'Ricerca multicountry',
+                    'subtitle' => count($countries) . ' paesi',
+                    'list'  => $countries,
+                ])->render();
 
-                return '<span class="sv-multi-wrap"><span class="sv-multi" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="' . e('Multicountry: ' . $countries) . '">'
+                return '<span class="sv-multi-wrap"><span class="sv-multi"' . $this->tipAttrs($multiTip) . '>'
                     . '<i class="fas fa-earth-europe"></i> ' . count($multi['countries']) . '</span>' . $html . '</span>';
             })
 
@@ -148,68 +289,80 @@ class SurveyController extends Controller
                 $names = array_values(array_unique($names));
 
                 if (count($names) >= 2) {
-                    $html = view('partials.survey-panels-tooltip', [
-                        'title' => 'Panel utilizzati (' . count($names) . ')',
-                        'names' => $names,
+                    $html = view('partials.survey-tooltip', [
+                        'icon'     => 'fas fa-users',
+                        'tone'     => 'blue',
+                        'title'    => 'Panel utilizzati',
+                        'subtitle' => count($names) . ' panel sulla ricerca',
+                        'list'     => $names,
                     ])->render();
 
-                    return '<span class="sv-panel-icon sv-panel-icon--multi"
-                                    data-bs-toggle="tooltip"
-                                    data-bs-html="true"
-                                    data-bs-custom-class="sv-cost-tooltip"
-                                    data-bs-placement="top"
-                                    data-bs-title="' . e($html) . '">
+                    return '<span class="sv-panel-icon sv-panel-icon--multi"' . $this->tipAttrs($html) . '>
                                 <i class="fas fa-users"></i><span class="sv-panel-count">' . count($names) . '</span>
                             </span>';
                 }
 
-                // Un solo panel: stesso stile del tooltip multi-panel. Titolo = tipo,
-                // sotto i nomi dei panel esterni noti (se ce ne sono).
-                $single = view('partials.survey-panels-tooltip', [
-                    'title' => $label,
-                    'names' => ((int) $row->panel === 0) ? $names : [],
+                // Un solo panel: stesso tooltip. Titolo = tipo, sotto i nomi dei
+                // panel esterni noti (se ce ne sono).
+                $tipTone = [1 => 'green', 2 => 'violet'];
+                $single = view('partials.survey-tooltip', [
+                    'icon'     => $icon === 'sails' ? 'fas fa-user-check' : $icon,
+                    'tone'     => $tipTone[(int) $row->panel] ?? 'slate',
+                    'title'    => $label,
+                    'subtitle' => 'Tipo panel della ricerca',
+                    'list'     => ((int) $row->panel === 0) ? $names : [],
                 ])->render();
-                return '<span class="sv-panel-icon ' . $class . '"
-                                data-bs-toggle="tooltip"
-                                data-bs-html="true"
-                                data-bs-custom-class="sv-cost-tooltip"
-                                data-bs-placement="top"
-                                data-bs-title="' . e($single) . '">
+                return '<span class="sv-panel-icon ' . $class . '"' . $this->tipAttrs($single) . '>
                             ' . ($icon === 'sails'
                                 ? '<img src="' . asset('img/icons/logo-interactive-sails.png') . '" alt="Interactive" class="sv-panel-sails">'
                                 : '<i class="' . $icon . '"></i>') . '
                         </span>';
             })
 
-                ->editColumn('red_panel', function($row) {
-                    // Se non è panel Interactive, IR Panel non ha senso
-                    if ((int)$row->panel !== 1) {
-                        return '<span class="sv-badge sv-ir sv-ir--na">N.A.</span>';
-                    }
-
-                    $val = is_numeric($row->red_panel) ? (float)$row->red_panel : null;
-
-                    if ($val === null) {
-                        return '<span class="sv-badge sv-ir sv-ir--na">N.D.</span>';
-                    }
-
-                    $class = ($val >= 25) ? 'sv-ir--good' : (($val >= 12) ? 'sv-ir--mid' : 'sv-ir--bad');
-                    $txt = rtrim(rtrim(number_format($val, 2, '.', ''), '0'), '.');
-
-                    return "<span class=\"sv-badge sv-ir {$class}\">{$txt}%</span>";
-                })
-
+                // IR della ricerca in colonna; nel tooltip anche l'IR del panel
+                // Interactive, quando la ricerca usa quel panel e il dato c'e'.
                 ->editColumn('red_surv', function($row) {
-                    $val = is_numeric($row->red_surv) ? (float)$row->red_surv : null;
+                    $fmtIr = function ($v) {
+                        return rtrim(rtrim(number_format($v, 2, ',', ''), '0'), ',') . '%';
+                    };
+                    $level = function ($v) {
+                        if ($v >= 25) return ['good', 'green', 'Buona'];
+                        if ($v >= 12) return ['mid', 'amber', 'Media'];
+                        return ['bad', 'red', 'Bassa'];
+                    };
 
-                    if ($val === null) {
-                        return '<span class="sv-badge sv-ir sv-ir--na">N.D.</span>';
+                    $surv  = is_numeric($row->red_surv) ? (float) $row->red_surv : null;
+                    $panel = ((int) $row->panel === 1 && is_numeric($row->red_panel)) ? (float) $row->red_panel : null;
+
+                    $rows = [];
+                    if ($surv !== null) {
+                        $l = $level($surv);
+                        $rows[] = ['IR ricerca', $fmtIr($surv) . ' · ' . $l[2], $l[1]];
+                    } else {
+                        $rows[] = ['IR ricerca', 'N.D.'];
+                    }
+                    if ($panel !== null) {
+                        $l = $level($panel);
+                        $rows[] = ['IR panel Interactive', $fmtIr($panel) . ' · ' . $l[2], $l[1]];
                     }
 
-                    $class = ($val >= 25) ? 'sv-ir--good' : (($val >= 12) ? 'sv-ir--mid' : 'sv-ir--bad');
-                    $txt = rtrim(rtrim(number_format($val, 2, '.', ''), '0'), '.');
+                    $tip = view('partials.survey-tooltip', [
+                        'icon'     => 'fas fa-bullseye',
+                        'tone'     => $surv !== null ? $level($surv)[1] : 'slate',
+                        'title'    => 'Incidenza (IR)',
+                        'subtitle' => $panel !== null ? 'Ricerca e panel Interactive' : 'Penetrazione sulla ricerca',
+                        'rows'     => $rows,
+                        'notes'    => ['Buona da 25% · media 12–25% · bassa sotto 12%'],
+                    ])->render();
 
-                    return "<span class=\"sv-badge sv-ir {$class}\">{$txt}%</span>";
+                    if ($surv === null) {
+                        return '<span class="sv-badge sv-ir sv-ir--na"' . $this->tipAttrs($tip) . '>N.D.</span>';
+                    }
+
+                    return '<span class="sv-badge sv-ir sv-ir--' . $level($surv)[0] . '"' . $this->tipAttrs($tip) . '>'
+                        . e($fmtIr($surv))
+                        . ($panel !== null ? '<span class="sv-ir-dot" aria-label="Dettaglio IR panel nel tooltip"></span>' : '')
+                        . '</span>';
                 })
                 ->editColumn('complete', function($row) {
                     $val = is_numeric($row->complete) ? (int)$row->complete : 0;
@@ -229,10 +382,19 @@ class SurveyController extends Controller
                         // costoso da ricalcolare per ogni riga di una lista paginata.
                         $externalCosts = MulticountryService::activeCosts($this->externalPanelCosts($row->prj, $row->sur_id));
 
-                        // Nessun dato di costo (ne' Interactive ne' panel esterni): N.D. secco,
-                        // niente tooltip da mostrare.
+                        $bytes = (is_numeric($row->bytes) && $row->bytes > 0) ? (float) $row->bytes : null;
+
+                        // Nessun dato di costo (ne' Interactive ne' panel esterni): N.D.,
+                        // con tooltip solo se ci sono i bytes da mostrare.
                         if ($interactiveCost === null && $externalCosts->isEmpty()) {
-                            return '<span class="sv-badge sv-ir sv-ir--na">N.D.</span>';
+                            if ($bytes === null) {
+                                return '<span class="sv-badge sv-ir sv-ir--na">N.D.</span>';
+                            }
+                            $tip = view('partials.survey-cost-tooltip', [
+                                'rows' => [], 'total' => 0, 'bytes' => $bytes, 'hasPartial' => false,
+                                'hasEstimated' => false, 'hasExternal' => false, 'completeExt' => 0,
+                            ])->render();
+                            return '<span class="sv-badge sv-ir sv-ir--na"' . $this->tipAttrs($tip) . '>N.D.</span>';
                         }
 
                         $tooltipRows = [];
@@ -242,7 +404,7 @@ class SurveyController extends Controller
                         if ($interactiveCost !== null) {
                             $tooltipRows[] = [
                                 'label' => 'Interactive',
-                                'cpi'   => (is_numeric($row->bytes) && $row->bytes > 0) ? round($row->bytes / 1000, 2) : null,
+                                'cpi'   => $bytes !== null ? round($bytes / 1000, 2) : null,
                                 'value' => $interactiveCost,
                             ];
                         }
@@ -292,6 +454,8 @@ class SurveyController extends Controller
 
                         $tooltipHtml = view('partials.survey-cost-tooltip', [
                             'rows'         => $tooltipRows,
+                            'total'        => $total,
+                            'bytes'        => $bytes,
                             'hasPartial'   => $hasPartial,
                             'hasEstimated' => $hasEstimated,
                             'hasExternal'  => $externalCosts->isNotEmpty(),
@@ -301,66 +465,34 @@ class SurveyController extends Controller
                         // In colonna solo l'importo: stime e valori mancanti si vedono nel tooltip
                         $txt = number_format($total, 2, ',', '.');
 
-                        return '<span class="sv-cost-trigger"
-                                    data-bs-toggle="tooltip"
-                                    data-bs-html="true"
-                                    data-bs-custom-class="sv-cost-tooltip"
-                                    data-bs-placement="top"
-                                    data-bs-title="' . e($tooltipHtml) . '">
+                        return '<span class="sv-cost-trigger"' . $this->tipAttrs($tooltipHtml) . '>
                                     <span class="sv-num">' . $txt . '</span><span class="sv-muted ms-1">€</span>
                                 </span>';
                     })
 
-                ->editColumn('bytes', function($row) {
-                    if ($row->bytes === null || $row->bytes === '') {
-                        return '<span class="sv-badge sv-ir sv-ir--na">N.D.</span>';
-                    }
-
-                    if (is_numeric($row->bytes)) {
-                        $txt = number_format((float)$row->bytes, 0, ',', '.');
-                        return "<span class=\"sv-num\">{$txt}</span>";
-                    }
-
-                    return e((string)$row->bytes);
-                })
-
                 ->editColumn('primis_status', function($row) {
 
                     $status = $row->primis_status;
+                    $make = function ($cls, $icon, $title) {
+                        return '<span class="sv-status sv-status--' . $cls . '"' . $this->textTipAttrs('Primis: ' . $title) . '>'
+                            . '<i class="fas ' . $icon . '"></i></span>';
+                    };
 
                     if ($status === null) {
-                        return '<span class="sv-status sv-status--na" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="Non su Primis"><i class="fas fa-minus-circle"></i></span>';
+                        return $make('na', 'fa-minus-circle', 'non presente');
+                    }
+                    if ((int) $status === 2) {
+                        return $make('green', 'fa-play-circle', 'aperta');
+                    }
+                    if ((int) $status === 0 || (int) $status === 1) {
+                        return $make('yellow', 'fa-pencil-ruler', 'in progettazione');
+                    }
+                    if ((int) $status >= 3) {
+                        return $make('red', 'fa-stop-circle', 'chiusa');
                     }
 
-                    if ((int)$status === 2) {
-                        return '<span class="sv-status sv-status--green"
-                                    data-bs-toggle="tooltip"
-                                    data-bs-placement="top"
-                                    data-bs-title="Aperta">
-                                    <i class="fas fa-play-circle"></i>
-                                </span>';
-                    }
-
-                    if ((int)$status === 0 || (int)$status === 1) {
-                        return '<span class="sv-status sv-status--yellow"
-                                    data-bs-toggle="tooltip"
-                                    data-bs-placement="top"
-                                    data-bs-title="In progettazione">
-                                    <i class="fas fa-pencil-ruler"></i>
-                                </span>';
-                    }
-
-                    if ((int)$status >= 3) {
-                        return '<span class="sv-status sv-status--red"
-                                    data-bs-toggle="tooltip"
-                                    data-bs-placement="top"
-                                    data-bs-title="Chiusa">
-                                    <i class="fas fa-stop-circle"></i>
-                                </span>';
-                    }
-
-                    return '<span class="sv-status sv-status--na" data-bs-toggle="tooltip" data-bs-placement="top" data-bs-title="Non su Primis"><i class="fas fa-minus-circle"></i></span>';
-                })   
+                    return $make('na', 'fa-minus-circle', 'non presente');
+                })
 
             // Indicatore di stato accanto a sur_id
             ->editColumn('sur_id', function($row) {
@@ -385,112 +517,11 @@ class SurveyController extends Controller
 
                 return $link;
             })
-            // Formattazione end_field (es: "Lun 1 Gen 25")
-            ->editColumn('end_field', function($row) {
-                if (!$row->end_field) {
-                    return 'N.D.';
-                }
-
-                $date = Carbon::parse($row->end_field)->locale('it');
-                $dayOfWeek = ucfirst($date->isoFormat('ddd')); // "Lun"
-                $dayNum    = $date->isoFormat('D');            // "1"
-                $month     = ucfirst($date->isoFormat('MMM')); // "Gen"
-                $year      = $date->isoFormat('YY');           // "25"
-
-                return "$dayOfWeek $dayNum $month $year";
-            })
-
-            // Colonna Giorni: nel badge solo il numero, dettaglio nel tooltip
+            // Colonna Field: giorni di field con barra di avanzamento, dettaglio nel tooltip
             ->editColumn('giorni_rimanenti', function($row) {
-                $stato = (int) ($row->stato ?? 0);
-
-                $make = function ($cls, $number, $title, $tone, array $rows) {
-                    $html = view('partials.survey-days-tooltip', [
-                        'title' => $title,
-                        'tone'  => $tone,
-                        'rows'  => $rows,
-                    ])->render();
-
-                    return '<span class="sv-day ' . $cls . '"
-                                data-bs-toggle="tooltip"
-                                data-bs-html="true"
-                                data-bs-custom-class="sv-cost-tooltip"
-                                data-bs-placement="top"
-                                data-bs-title="' . e($html) . '">' . e($number) . '</span>';
-                };
-
-                $startTxt = !empty($row->sur_date) ? Carbon::parse($row->sur_date)->format('d/m/Y') : 'N.D.';
-                $endTxt   = !empty($row->end_field) ? Carbon::parse($row->end_field)->format('d/m/Y') : 'N.D.';
-
-                // Durata totale (inizio -> fine), se entrambe le date sono note
-                $duration = null;
-                if (!empty($row->sur_date) && !empty($row->end_field)) {
-                    $duration = max(1, Carbon::parse($row->sur_date)->startOfDay()
-                        ->diffInDays(Carbon::parse($row->end_field)->startOfDay()) + 1);
-                }
-                $durTxt = $duration !== null ? $duration . ' giorni' : 'N.D.';
-
-                // RICERCA CHIUSA
-                if ($stato === 1) {
-                    if ($duration === null) {
-                        return $make('sv-day--na', 'N.D.', 'Durata non disponibile', 'na', [
-                            ['Inizio', $startTxt],
-                            ['Fine', $endTxt],
-                        ]);
-                    }
-
-                    return $make('sv-day--closed', $duration, 'Ricerca chiusa', 'closed', [
-                        ['Inizio', $startTxt],
-                        ['Fine', $endTxt],
-                        ['Durata field', $durTxt],
-                    ]);
-                }
-
-                // RICERCA APERTA
-                if (empty($row->end_field)) {
-                    return $make('sv-day--na', 'N.D.', 'Fine field non impostata', 'na', [
-                        ['Inizio', $startTxt],
-                        ['Fine', $endTxt],
-                    ]);
-                }
-
-                $diff = Carbon::today()->diffInDays(Carbon::parse($row->end_field)->startOfDay(), false);
-
-                if ($diff === 0) {
-                    return $make('sv-day--today', '0', 'Scade oggi', 'today', [
-                        ['Inizio', $startTxt],
-                        ['Fine', $endTxt],
-                        ['Durata field', $durTxt],
-                    ]);
-                }
-
-                if ($diff > 0) {
-                    return $make('sv-day--open', $diff, ($diff === 1 ? 'Scade domani' : 'Scade tra ' . $diff . ' giorni'), 'open', [
-                        ['Inizio', $startTxt],
-                        ['Fine', $endTxt],
-                        ['Durata field', $durTxt],
-                        ['Giorni rimanenti', (string) $diff],
-                    ]);
-                }
-
-                $overdue = abs($diff);
-
-                return $make('sv-day--over', '-' . $overdue, 'Scaduta da ' . $overdue . ($overdue === 1 ? ' giorno' : ' giorni'), 'over', [
-                    ['Inizio', $startTxt],
-                    ['Fine', $endTxt],
-                    ['Durata field', $durTxt],
-                    ['Giorni oltre la fine', (string) $overdue],
-                ]);
+                return $this->renderFieldDays($row);
             })
 
-
-
-            // Se Costo è null o vuoto, mostra "N.D."
-            ->editColumn('Costo', function($row) {
-                return ($row->Costo === null || $row->Costo === '')
-                    ? 'N.D.'
-                    : $row->Costo;
-            })
             // Pulsante Modifica
                 ->addColumn('campo_edit', function($row) {
                     return '<button class="btn btn-edit" data-id="'.$row->id.'" title="Modifica">
@@ -498,7 +529,7 @@ class SurveyController extends Controller
                             </button>';
                 })
             // Ricordiamoci di abilitare i campi HTML
-            ->rawColumns(['sur_id', 'description', 'panel', 'complete', 'red_panel', 'red_surv', 'costo', 'bytes', 'giorni_rimanenti', 'campo_edit','primis_status'])
+            ->rawColumns(['sur_id', 'description', 'panel', 'complete', 'red_surv', 'costo', 'giorni_rimanenti', 'campo_edit', 'primis_status'])
             ->setRowClass(function ($row) {
              return ((int)$row->stato === 0) ? 'sv-row-active' : '';
                     })

@@ -451,18 +451,37 @@ table.dataTable tbody tr:hover{
 }
 
 
-/* ===== Riga ricerche in corso ===== */
-.sv-row-active td{
-  background: linear-gradient(
-    90deg,
-    rgba(37,99,235,.04),
-    rgba(37,99,235,.02)
-  ) !important;
+/* ===== Righe: il colore indica lo stato della ricerca =====
+   Live = bianco pieno + barra verde a sinistra; chiusa = fondo freddo
+   leggero e testo attenuato; hover verde tenue uguale per tutte. */
+table.surveys-table tbody td{
+  border-bottom: 1px solid #edf1f6;
+  transition: background-color .15s ease, box-shadow .15s ease;
 }
+table.surveys-table tbody tr.sv-row-active td{
+  background: #ffffff !important;
+}
+table.surveys-table tbody tr.sv-row-active td:first-child{
+  box-shadow: inset 3px 0 0 #3cb521;
+}
+table.surveys-table tbody tr:not(.sv-row-active) td{
+  background: #f8fafc !important;
+  color: #64748b;
+}
+table.surveys-table tbody tr:not(.sv-row-active) td:first-child{
+  box-shadow: inset 3px 0 0 #dbe2ea;
+}
+table.surveys-table tbody tr:not(.sv-row-active) .sv-desc{ color: #64748b; }
+table.surveys-table tbody tr:not(.sv-row-active) .link-sur-id{ color: #475569; }
 
-/* hover leggermente più evidente */
-.sv-row-active:hover td{
-  background: rgba(37,99,235,.08) !important;
+table.surveys-table tbody tr:hover td{
+  background: #f3faf1 !important;
+}
+table.surveys-table tbody tr.sv-row-active:hover td:first-child{
+  box-shadow: inset 4px 0 0 #2f9a19;
+}
+table.surveys-table tbody tr:not(.sv-row-active):hover td:first-child{
+  box-shadow: inset 4px 0 0 #94a3b8;
 }
 
 /* ===== Primis status ===== */
@@ -501,142 +520,221 @@ table.dataTable tbody tr:hover{
   border-color: rgba(220,38,38,.25);
 }
 
-/* ===== Giorni field ===== */
-.sv-day{
-  display:inline-flex;
-  align-items:center;
-  justify-content:center;
-  padding:.3rem .7rem;
-  border-radius:999px;
-  font-weight:700;
-  font-size:.74rem;
-  white-space:nowrap;
-  border:1px solid rgba(0,0,0,.08);
+/* ===== Colonna Field: giorni di field + barra di avanzamento ===== */
+.sv-field{
+  display: inline-flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  max-width: 96px;
+  cursor: help;
+  vertical-align: middle;
+}
+.sv-field-top{
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 3px;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
 }
+.sv-field-num{ font-size: .86rem; font-weight: 800; color: #0f172a; }
+.sv-field-of{ font-size: .68rem; font-weight: 600; color: #64748b; }
+.sv-field-bar{
+  position: relative;
+  display: block;
+  height: 4px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+.sv-field-bar--empty{
+  background: repeating-linear-gradient(90deg, #e2e8f0 0 4px, transparent 4px 7px);
+}
+.sv-field-fill{
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: #3cb521;
+}
+.sv-field--green .sv-field-fill{ background: #3cb521; }
+.sv-field--amber .sv-field-fill{ background: #f59e0b; }
+.sv-field--amber .sv-field-num{ color: #b45309; }
+.sv-field--red .sv-field-fill{ background: #dc2626; }
+.sv-field--red .sv-field-num{ color: #b91c1c; }
+.sv-field--blue .sv-field-num{ color: #1d4ed8; }
+.sv-field--slate .sv-field-fill{ background: #94a3b8; }
+.sv-field--slate .sv-field-num{ color: #475569; }
 
-.sv-day--open{
-  background: rgba(22,163,74,.12);
-  border-color: rgba(22,163,74,.22);
-  color:#166534;
+/* IR: pallino che segnala il dettaglio IR panel nel tooltip */
+.sv-ir{ cursor: help; }
+.sv-ir-dot{
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .55;
+  vertical-align: middle;
 }
 
-.sv-day--today{
-  background: rgba(59,130,246,.14);
-  border-color: rgba(59,130,246,.24);
-  color:#1d4ed8;
-}
-
-.sv-day--over{
-  background: rgba(180,83,9,.14);
-  border-color: rgba(180,83,9,.24);
-  color:#92400e;
-}
-
-.sv-day--closed{
-  background: rgba(127,29,29,.14);
-  border-color: rgba(127,29,29,.24);
-  color:#7f1d1d;
-}
-
-.sv-day--na{
-  background: rgba(148,163,184,.20);
-  border-color: rgba(148,163,184,.30);
-  color:#334155;
-}
-
-/* ===== Tooltip "Costi per panel" nella colonna Costo: stesso pattern di
-   FieldControl (div/span in griglia CSS, mai <table>, perche' il sanitizer
-   HTML dei tooltip Bootstrap rimuove table/tr/td in silenzio). ===== */
 .sv-cost-trigger{
   cursor: help;
   display: inline-flex;
   align-items: center;
 }
 
-.sv-cost-tooltip-content{
-  min-width: 190px;
+/* ===== Tooltip unico della pagina Ricerche (.sv-tip) =====
+   Navy della sidebar, intestazione con icona, righe etichetta/valore.
+   Contenuto solo div/span con classi: il sanitizer di Bootstrap toglie
+   <table> e gli attributi style. */
+.sv-tip{
+  --bs-tooltip-bg: #101f38;
+  --bs-tooltip-opacity: 1;
+  --bs-tooltip-max-width: 380px;
+  opacity: 1;
 }
-
-.sv-cost-tooltip-label{
-  font-size: 11px;
-  font-weight: 700;
-  color: #94a3b8;
-  text-transform: uppercase;
-  letter-spacing: .03em;
-}
-
-.sv-cost-tooltip-divider{
-  height: 1px;
-  background: rgba(255,255,255,.14);
-  margin: .35rem 0 .5rem;
-}
-
-.sv-cost-tooltip-grid{
-  display: grid;
-  grid-template-columns: auto auto auto;
-  column-gap: .9rem;
-  row-gap: .25rem;
-  align-items: baseline;
-}
-
-.sv-cost-tooltip-head{
-  font-size: 11px;
-  font-weight: 700;
-  color: #94a3b8;
-  text-transform: uppercase;
-  letter-spacing: .03em;
-  text-align: right;
-  padding-bottom: .3rem;
-  border-bottom: 1px solid rgba(255,255,255,.14);
-}
-
-.sv-cost-tooltip-head:first-child{
+.sv-tip .tooltip-inner{
+  background: #101f38 !important;
+  color: #e2e8f0 !important;
   text-align: left;
-}
-
-.sv-cost-tooltip-name{
-  color: #cbd5e1;
-  font-weight: 500;
+  max-width: 380px;
+  width: max-content;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255,255,255,.08);
+  box-shadow: 0 14px 34px rgba(15,23,42,.30);
   font-size: 12px;
-  white-space: nowrap;
 }
+.sv-tip.bs-tooltip-top .tooltip-arrow::before,
+.sv-tip.bs-tooltip-auto[data-popper-placement^=top] .tooltip-arrow::before{ border-top-color: #101f38 !important; }
+.sv-tip.bs-tooltip-bottom .tooltip-arrow::before,
+.sv-tip.bs-tooltip-auto[data-popper-placement^=bottom] .tooltip-arrow::before{ border-bottom-color: #101f38 !important; }
+.sv-tip.bs-tooltip-start .tooltip-arrow::before,
+.sv-tip.bs-tooltip-auto[data-popper-placement^=left] .tooltip-arrow::before{ border-left-color: #101f38 !important; }
+.sv-tip.bs-tooltip-end .tooltip-arrow::before,
+.sv-tip.bs-tooltip-auto[data-popper-placement^=right] .tooltip-arrow::before{ border-right-color: #101f38 !important; }
 
-.sv-cost-tooltip-value{
-  color: #fde68a;
-  font-weight: 700;
-  font-size: 12px;
-  text-align: right;
-  white-space: nowrap;
-}
-
-.sv-cost-tooltip-note{
-  margin-top: .5rem;
-  padding-top: .5rem;
-  border-top: 1px solid rgba(255,255,255,.14);
-  font-size: 11px;
-  color: #cbd5e1;
-  line-height: 1.4;
-  max-width: 260px;
+/* Tooltip di solo testo (nome ricerca, stato Primis) */
+.sv-tip--text .tooltip-inner{
+  padding: 7px 11px;
+  border-radius: 8px;
+  font-weight: 600;
   white-space: normal;
 }
 
-.sv-cost-tooltip .tooltip-inner{
-  background-color: #1f2937 !important;
-  color: #ffffff !important;
-  text-align: left;
-  max-width: 420px;
-  width: max-content;
-  padding: 10px 12px;
+.sv-tip-card{ min-width: 220px; }
+.sv-tip-head{ display: flex; align-items: center; gap: 10px; }
+.sv-tip-icon{
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.sv-tip-icon--green{ background: rgba(60,181,33,.18); color: #86efac; }
+.sv-tip-icon--amber{ background: rgba(245,158,11,.18); color: #fcd34d; }
+.sv-tip-icon--red{ background: rgba(239,68,68,.18); color: #fca5a5; }
+.sv-tip-icon--blue{ background: rgba(59,130,246,.18); color: #93c5fd; }
+.sv-tip-icon--violet{ background: rgba(139,92,246,.20); color: #c4b5fd; }
+.sv-tip-icon--slate{ background: rgba(148,163,184,.18); color: #cbd5e1; }
+.sv-tip-heading{ display: flex; flex-direction: column; min-width: 0; }
+.sv-tip-title{ font-size: 13px; font-weight: 800; color: #ffffff; line-height: 1.25; }
+.sv-tip-subtitle{ font-size: 11px; color: #94a3b8; margin-top: 1px; }
+
+.sv-tip-rows{
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 18px;
+  row-gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255,255,255,.10);
+  align-items: baseline;
+}
+.sv-tip-label{ color: #94a3b8; font-size: 11.5px; white-space: nowrap; }
+.sv-tip-value{
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 12px;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.sv-tip-value--green{ color: #86efac; }
+.sv-tip-value--amber{ color: #fcd34d; }
+.sv-tip-value--red{ color: #fca5a5; }
+
+.sv-tip-list{
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255,255,255,.10);
+}
+.sv-tip-list-item{ color: #ffffff; font-weight: 600; font-size: 12px; white-space: nowrap; }
+.sv-tip-list-item i{ font-size: 5px; color: #3cb521; margin-right: 8px; vertical-align: middle; }
+
+/* Griglia costi per panel */
+.sv-tip-grid{
+  display: grid;
+  grid-template-columns: auto auto auto;
+  column-gap: 16px;
+  row-gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255,255,255,.10);
+  align-items: baseline;
+}
+.sv-tip-grid-head{
+  font-size: 10px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  text-align: right;
+}
+.sv-tip-grid-head:first-child{ text-align: left; }
+.sv-tip-grid-name{ color: #cbd5e1; font-size: 12px; white-space: nowrap; }
+.sv-tip-grid-value{
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 12px;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
-.sv-cost-tooltip.bs-tooltip-auto[x-placement^=top] .tooltip-arrow::before,
-.sv-cost-tooltip.bs-tooltip-auto[x-placement^=bottom] .tooltip-arrow::before,
-.sv-cost-tooltip.bs-tooltip-auto[x-placement^=left] .tooltip-arrow::before,
-.sv-cost-tooltip.bs-tooltip-auto[x-placement^=right] .tooltip-arrow::before,
-.sv-cost-tooltip .tooltip-arrow::before{
-  background-color: #1f2937 !important;
+/* Avanzamento field a 10 segmenti */
+.sv-tip-steps{ display: flex; gap: 3px; margin-top: 10px; }
+.sv-tip-steps span{ flex: 1 1 0; height: 5px; border-radius: 2px; background: rgba(255,255,255,.12); }
+.sv-tip-steps--green span.on{ background: #3cb521; }
+.sv-tip-steps--amber span.on{ background: #f59e0b; }
+.sv-tip-steps--red span.on{ background: #ef4444; }
+.sv-tip-steps--blue span.on{ background: #3b82f6; }
+.sv-tip-steps--slate span.on{ background: #94a3b8; }
+
+.sv-tip-note{
+  display: flex;
+  gap: 7px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(255,255,255,.10);
+  font-size: 11px;
+  color: #94a3b8;
+  line-height: 1.45;
+  max-width: 300px;
+  white-space: normal;
 }
+.sv-tip-note + .sv-tip-note{ border-top: 0; padding-top: 0; margin-top: 6px; }
+.sv-tip-note--info{ color: #93c5fd; }
+.sv-tip-note--info i{ margin-top: 2px; }
 
 /* ===== Panel icon only ===== */
 .sv-panel-icon{
@@ -696,17 +794,15 @@ table.surveys-table thead th{
   padding-right: 1.3rem; /* spazio per l'icona di ordinamento */
 }
 table.surveys-table thead th:nth-child(1){ width: 142px; }
-table.surveys-table thead th:nth-child(2){ width: 20%; text-align: left; }
-table.surveys-table thead th:nth-child(3){ width: 5%; }
-table.surveys-table thead th:nth-child(4){ width: 7%; }
-table.surveys-table thead th:nth-child(5){ width: 7%; }
-table.surveys-table thead th:nth-child(6){ width: 7%; }
+/* Codice | Ricerca | Panel | Complete | IR | Field | Costo | Primis | Modifica */
+table.surveys-table thead th:nth-child(2){ width: 36%; text-align: left; }
+table.surveys-table thead th:nth-child(3){ width: 6%; }
+table.surveys-table thead th:nth-child(4){ width: 8%; }
+table.surveys-table thead th:nth-child(5){ width: 8%; }
+table.surveys-table thead th:nth-child(6){ width: 11%; }
 table.surveys-table thead th:nth-child(7){ width: 10%; }
 table.surveys-table thead th:nth-child(8){ width: 6%; }
-table.surveys-table thead th:nth-child(9){ width: 9%; }
-table.surveys-table thead th:nth-child(10){ width: 6%; }
-table.surveys-table thead th:nth-child(11){ width: 5%; }
-table.surveys-table thead th:nth-child(12){ width: 5%; padding-right: .4rem; }
+table.surveys-table thead th:nth-child(9){ width: 5%; padding-right: .4rem; }
 /* Il codice ricerca si legge sempre per intero: se lo spazio non basta
    (schermi stretti o codici piu' lunghi) va a capo, non viene mai tagliato. */
 table.surveys-table .link-sur-id{
@@ -732,25 +828,6 @@ table.surveys-table tbody td.sv-col-wrap{
   cursor: default;
 }
 
-/* Colonna Giorni: badge compatto (solo numero) + tooltip di dettaglio */
-table.surveys-table .sv-day{
-  min-width: 2.6rem;
-  cursor: help;
-}
-.sv-days-tooltip{ min-width: 210px; }
-.sv-days-tooltip-title{ font-size: 13px; font-weight: 800; }
-.sv-days-tooltip-title--open{ color: #86efac; }
-.sv-days-tooltip-title--today{ color: #93c5fd; }
-.sv-days-tooltip-title--over{ color: #fdba74; }
-.sv-days-tooltip-title--closed{ color: #fca5a5; }
-.sv-days-tooltip-title--na{ color: #cbd5e1; }
-.sv-days-tooltip-grid{
-  display: grid;
-  grid-template-columns: auto auto;
-  column-gap: 1rem;
-  row-gap: .25rem;
-  align-items: baseline;
-}
 
 .sv-status--na{
   background: transparent;
@@ -800,20 +877,6 @@ table.surveys-table .sv-day{
   font-weight: 700;
   line-height: 15px;
   text-align: center;
-}
-/* Voci del tooltip panel (singolo e multi) */
-.sv-panels-tooltip{ min-width: 150px; }
-.sv-panels-tooltip-item{
-  color: #fde68a;
-  font-weight: 700;
-  font-size: 12px;
-  white-space: nowrap;
-  line-height: 1.7;
-}
-
-/* Nota informativa nel tooltip costi (rimando al dettaglio dentro la ricerca) */
-.sv-cost-tooltip-note--info{
-  color: #93c5fd;
 }
 
 /* Ricerche multicountry: badge accanto al nome */
