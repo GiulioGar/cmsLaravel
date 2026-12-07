@@ -19,7 +19,7 @@ class MulticountryService
 
     /** Codice ISO 3166-1 alpha-3 => [nome, alpha-2 per la bandiera] */
     const COUNTRIES = [
-        'ITA' => ['Italia', 'it'], 'ARG' => ['Argentina', 'ar'], 'AUS' => ['Australia', 'au'],
+        'ITA' => ['Italia', 'it'], 'SAU' => ['Arabia Saudita', 'sa'], 'ARG' => ['Argentina', 'ar'], 'AUS' => ['Australia', 'au'],
         'AUT' => ['Austria', 'at'], 'BEL' => ['Belgio', 'be'], 'BRA' => ['Brasile', 'br'],
         'BGR' => ['Bulgaria', 'bg'], 'CAN' => ['Canada', 'ca'], 'CHL' => ['Cile', 'cl'],
         'CHN' => ['Cina', 'cn'], 'COL' => ['Colombia', 'co'], 'KOR' => ['Corea del Sud', 'kr'],

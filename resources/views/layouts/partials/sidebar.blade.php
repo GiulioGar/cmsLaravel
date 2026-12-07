@@ -91,6 +91,11 @@
                             <i class="bi bi-journal-text align-middle"></i> <span class="align-middle">Panelbook</span>
                         </a>
                     </li>
+                    <li class="sidebar-item {{ request()->routeIs('panelCosti.*') ? 'active' : '' }}">
+                        <a class="sidebar-link" href="{{ route('panelCosti.index') }}">
+                            <i class="bi bi-coin align-middle"></i> <span class="align-middle">Costi</span>
+                        </a>
+                    </li>
 
                 </ul>
             </div>

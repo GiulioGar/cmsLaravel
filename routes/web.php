@@ -171,6 +171,12 @@ Route::middleware(['auth.custom'])->group(function () {
         Route::get('/panelbook/report', [\App\Http\Controllers\PanelbookController::class, 'report'])->name('panelbook.report');
 
     // ============================================
+    // PANEL - Costi (utilizzo e costi annuali Interactive / panel esterni)
+    // ============================================
+        Route::get('/panelCosti', [\App\Http\Controllers\PanelCostsController::class, 'index'])->name('panelCosti.index');
+        Route::get('/panelCosti/data', [\App\Http\Controllers\PanelCostsController::class, 'data'])->name('panelCosti.data');
+
+    // ============================================
     // PANEL - Gestione Utenti
     // ============================================
 
