@@ -19,6 +19,23 @@ class AbilitaUidController extends Controller
         'withdraw',
     ];
 
+    /** sid/prj finiscono nei percorsi su disco: solo lettere, numeri, _ e - */
+    private const IDENTIFIER_PATTERN = '/^[A-Za-z0-9_-]+$/';
+
+    private function hasInvalidIdentifiers($sid, $prj): bool
+    {
+        return !preg_match(self::IDENTIFIER_PATTERN, (string) $sid)
+            || !preg_match(self::IDENTIFIER_PATTERN, (string) $prj);
+    }
+
+    private function invalidIdentifiersResponse()
+    {
+        return response()->json([
+            'success' => false,
+            'message' => 'SID o progetto non validi.'
+        ], 400);
+    }
+
     public function index()
     {
         $surveys = DB::table('t_surveys')
@@ -72,8 +89,8 @@ Log::info('ABILITA UID STORE START', [
 ]);
 
     $request->validate([
-        'sid' => 'required|string|exists:t_surveys,sid',
-        'prj' => 'required|string',
+        'sid' => ['required', 'string', 'regex:' . self::IDENTIFIER_PATTERN, 'exists:t_surveys,sid'],
+        'prj' => ['required', 'string', 'regex:' . self::IDENTIFIER_PATTERN],
         'panel_code' => 'required|integer|exists:t_fornitoripanel,panel_code',
         'num_links' => 'required|integer|min:1|max:100000',
         'extra_vars' => 'nullable|string',
@@ -291,6 +308,10 @@ public function showRightPanelData(Request $request)
         return response()->json(['success' => false, 'message' => 'Parametri mancanti.'], 400);
     }
 
+    if ($this->hasInvalidIdentifiers($sid, $prj)) {
+        return $this->invalidIdentifiersResponse();
+    }
+
         // Percorso della directory dei file .sre
         $directory = base_path("var/imr/fields/{$prj}/{$sid}/results");
 
@@ -378,6 +399,7 @@ public function showRightPanelData(Request $request)
     $detailRows = DB::table('t_respint')
         ->select('iid', 'uid', 'status')
         ->where('sid', $sid)
+        ->where('prj_name', $prj)
         ->orderBy('iid', 'desc')
         ->limit(100)
         ->get();
@@ -407,6 +429,10 @@ public function enableUids(Request $request)
         ], 400);
     }
 
+    if ($this->hasInvalidIdentifiers($sid, $prj)) {
+        return $this->invalidIdentifiersResponse();
+    }
+
     $uids = preg_split('/\r\n|\r|\n/', $uidsRaw);
     $uids = array_map('trim', $uids);
     $uids = array_filter($uids, function ($v) {
@@ -428,6 +454,7 @@ public function enableUids(Request $request)
     foreach ($chunks as $uidsChunk) {
         $existing = DB::table('t_respint')
             ->where('sid', $sid)
+            ->where('prj_name', $prj)
             ->whereIn('uid', $uidsChunk)
             ->pluck('uid')
             ->all();
@@ -475,6 +502,10 @@ public function previewResetIids(Request $request, FieldControlSreService $sreSe
             'success' => false,
             'message' => 'Parametri mancanti.'
         ], 400);
+    }
+
+    if ($this->hasInvalidIdentifiers($sid, $prj)) {
+        return $this->invalidIdentifiersResponse();
     }
 
     $lines = preg_split('/\r\n|\r|\n/', $iidsRaw);
@@ -550,6 +581,10 @@ public function resetIids(Request $request, FieldControlSreService $sreService)
         ], 400);
     }
 
+    if ($this->hasInvalidIdentifiers($sid, $prj)) {
+        return $this->invalidIdentifiersResponse();
+    }
+
     // 1. split, trim, deduplica
     $lines = preg_split('/\r\n|\r|\n/', $iidsRaw);
     $lines = array_map('trim', $lines);
@@ -575,10 +610,18 @@ public function resetIids(Request $request, FieldControlSreService $sreService)
     $deleted = 0;
     $log = [];
 
-    // 2. update unico su DB
+    // 2. update unico su DB: per IID e anche per UID, perche' una riga
+    //    risolta tramite file .sre puo' avere ancora iid = -1
+    $resetUids = $resolved['uids'];
     $updated = DB::table('t_respint')
         ->where('sid', $sid)
-        ->whereIn('iid', $iids)
+        ->where('prj_name', $prj)
+        ->where(function ($q) use ($iids, $resetUids) {
+            $q->whereIn('iid', $iids);
+            if (!empty($resetUids)) {
+                $q->orWhereIn('uid', $resetUids);
+            }
+        })
         ->update([
             'status' => 0,
             'iid' => -1
@@ -641,21 +684,41 @@ private function resolveResetTargets(string $sid, string $prj, array $lines, Fie
     $uidsByIid = [];
     $unresolved = [];
 
+    $directory = null;
+
     foreach ($lines as $line) {
+        $row = DB::table('t_respint')->select('iid', 'uid')
+            ->where('sid', $sid)->where('prj_name', $prj)->where('uid', $line)->first();
+
+        // Un valore numerico puo' essere un IID oppure un UID numerico
+        // (es. panel Interactive): si sceglie in base a cosa esiste davvero.
         if (ctype_digit($line)) {
             $iid = (int) $line;
-            $iids[] = $iid;
+            $byIid = DB::table('t_respint')->select('uid')
+                ->where('sid', $sid)->where('prj_name', $prj)->where('iid', $iid)->first();
 
-            $row = DB::table('t_respint')->select('uid')->where('sid', $sid)->where('iid', $iid)->first();
+            if ($directory === null) {
+                $directory = (string) $sreService->resolveResultsDirectory($prj, $sid);
+            }
+            $iidExists = $byIid || ($directory !== '' && !empty($this->findSreFilesByIid($directory, $line)));
+            $sameRow = $byIid && $row && $byIid->uid === $row->uid;
 
-            if ($row && $row->uid) {
-                $uidsByIid[$iid] = $row->uid;
+            if ($iidExists && $row && !$sameRow) {
+                $unresolved[] = "{$line} (ambiguo: esiste sia come IID sia come UID)";
+                continue;
             }
 
-            continue;
+            if (!$row || $sameRow) {
+                // trattato come IID (comportamento precedente)
+                $iids[] = $iid;
+                if ($byIid && $byIid->uid) {
+                    $uidsByIid[$iid] = $byIid->uid;
+                }
+                continue;
+            }
+            // altrimenti esiste solo come UID: prosegue sotto
         }
 
-        $row = DB::table('t_respint')->select('iid', 'uid')->where('sid', $sid)->where('uid', $line)->first();
         $iid = $row->iid ?? null;
 
         if ($iid === null || (int) $iid === -1) {
