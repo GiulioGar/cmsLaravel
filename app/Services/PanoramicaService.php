@@ -170,7 +170,7 @@ class PanoramicaService
      */
     public function getSummary(string $prj, string $sid): array
     {
-        $cacheKey = "panoramica_summary_v3_{$prj}_{$sid}_{$this->country}";
+        $cacheKey = "panoramica_summary_v5_{$prj}_{$sid}_{$this->country}";
 
         return Cache::remember($cacheKey, now()->addMinutes(5), function () use ($prj, $sid) {
             $files = $this->sreFiles($prj, $sid);
@@ -179,8 +179,17 @@ class PanoramicaService
                 self::STATUS_COMPLETE  => 0,
                 self::STATUS_SCREENOUT => 0,
                 self::STATUS_QUOTAFULL => 0,
+                self::STATUS_SOSPESE   => 0,
+                self::STATUS_BLOCCATE  => 0,
             ];
             $perQuestion = [];
+            // [stato][qid][indice opzione] => conteggio: risposta data all'ultima
+            // domanda del File Dati da chi non ha completato (solo domande a scelta)
+            $exitAnswers = [];
+            // [qid][indice opzione] => conteggio su tutti quelli arrivati alla domanda:
+            // per differenza si ricava cosa scelgono quelli che proseguono, e quindi
+            // il filtro di uscita (es. esce chi NON sceglie un'opzione)
+            $answerCounts = [];
             $variableValues = [];
             $variablePresence = [];
             // [variabile][qid][valore][opzione] => conteggio, per associare etichette
@@ -230,20 +239,29 @@ class PanoramicaService
 
                 foreach ($interview['rows'] as $qid => $parts) {
                     if (!isset($perQuestion[$qid])) {
-                        $perQuestion[$qid] = ['reached' => 0, 'complete' => 0, 'screenout' => 0, 'quotafull' => 0];
+                        $perQuestion[$qid] = ['reached' => 0, 'complete' => 0, 'screenout' => 0, 'quotafull' => 0, 'sospese' => 0, 'bloccate' => 0];
                     }
                     $perQuestion[$qid]['reached']++;
                     if ($status === self::STATUS_COMPLETE) {
                         $perQuestion[$qid]['complete']++;
                     }
+                    if (($parts[0] ?? '') === 'choice') {
+                        foreach ($this->parseChoice($parts) as $idx) {
+                            $answerCounts[$qid][$idx] = ($answerCounts[$qid][$idx] ?? 0) + 1;
+                        }
+                    }
                 }
 
                 $exitQid = $interview['exit_qid'];
-                if ($exitQid > 0 && isset($perQuestion[$exitQid])) {
-                    if ($status === self::STATUS_SCREENOUT) {
-                        $perQuestion[$exitQid]['screenout']++;
-                    } elseif ($status === self::STATUS_QUOTAFULL) {
-                        $perQuestion[$exitQid]['quotafull']++;
+                $exitKey = $status === self::STATUS_COMPLETE ? null : $this->statusKey($status);
+                if ($exitQid > 0 && $exitKey !== null && isset($perQuestion[$exitQid])) {
+                    $perQuestion[$exitQid][$exitKey]++;
+
+                    $parts = $interview['rows'][$exitQid];
+                    if (($parts[0] ?? '') === 'choice') {
+                        foreach ($this->parseChoice($parts) as $idx) {
+                            $exitAnswers[$exitKey][$exitQid][$idx] = ($exitAnswers[$exitKey][$exitQid][$idx] ?? 0) + 1;
+                        }
                     }
                 }
             }
@@ -266,7 +284,11 @@ class PanoramicaService
                 'complete'     => $totals[self::STATUS_COMPLETE],
                 'screenout'    => $totals[self::STATUS_SCREENOUT],
                 'quotafull'    => $totals[self::STATUS_QUOTAFULL],
+                'sospese'      => $totals[self::STATUS_SOSPESE],
+                'bloccate'     => $totals[self::STATUS_BLOCCATE],
                 'per_question' => $perQuestion,
+                'exit_answers' => $exitAnswers,
+                'answer_counts' => $answerCounts,
                 'variables'    => $variables,
                 'variable_links' => $this->findVariableLinks($variables, $variablePairs, $variablePresence),
             ];

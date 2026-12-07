@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use App\Services\PrimisApiService;
 use App\Services\PanoramicaService;
+use App\Services\PanoramicaDigestService;
 use App\Services\MulticountryService;
 
 class PanoramicaController extends Controller
@@ -32,6 +33,7 @@ class PanoramicaController extends Controller
         $questions = $panoramica->getQuestionCatalog($primis, $prj, $sid);
         $summary = $panoramica->getSummary($prj, $sid);
         $panels = $panoramica->getPanelMap($prj, $sid);
+        $digest = app(PanoramicaDigestService::class)->build($summary, $questions, $country !== '');
 
         return view('panoramica', [
             'prj' => $prj,
@@ -42,6 +44,7 @@ class PanoramicaController extends Controller
             'country' => $country,
             'questions' => $questions,
             'summary' => $summary,
+            'digest' => $digest,
             'variableLabels' => $panoramica->getVariableLabels($prj, $sid, $summary, $questions),
             'hasMultiplePanels' => count($panels['complete_panels']) > 1,
         ]);

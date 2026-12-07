@@ -143,9 +143,51 @@
     /* ---------------------------------------------------------------
        Caricamento domanda
     --------------------------------------------------------------- */
+    /* ---------------------------------------------------------------
+       Sintesi del field: vista iniziale, si torna dalla voce in cima al menu
+    --------------------------------------------------------------- */
+    function setDigestVisible(visible) {
+        $('pnDigest').classList.toggle('d-none', !visible);
+        $('pnDigestNav').classList.toggle('is-active', visible);
+    }
+
+    function showDigest() {
+        currentQuestionId = null;
+        currentFamilyPrefix = null;
+        currentRequest++; // scarta eventuali analisi ancora in corso
+
+        document.querySelectorAll('.pn-qitem.is-active').forEach(function (item) { item.classList.remove('is-active'); });
+        document.querySelectorAll('.pn-qfamily.is-agg-active').forEach(function (family) {
+            family.classList.remove('is-agg-active');
+        });
+        ['pnPlaceholder', 'pnContent', 'pnFamilyContent', 'pnLoading'].forEach(function (id) {
+            $(id).classList.add('d-none');
+        });
+        setDigestVisible(true);
+
+        try { history.replaceState(null, '', window.location.pathname + window.location.search); } catch (e) { /* ignore */ }
+        syncSidebarHeight();
+    }
+
+    function initDigest() {
+        $('pnDigestNav').addEventListener('click', showDigest);
+        // domande citate nei messaggi: delega, il contenuto cambia col paese
+        $('pnDigestBody').addEventListener('click', function (e) {
+            var btn = e.target.closest('[data-dg-question]');
+            if (!btn) { return; }
+            var tip = window.bootstrap && bootstrap.Tooltip.getInstance(btn);
+            if (tip) { tip.hide(); }
+            selectQuestion(parseInt(btn.getAttribute('data-dg-question'), 10));
+            var item = document.querySelector('.pn-qitem[data-question-id="' + btn.getAttribute('data-dg-question') + '"]');
+            if (item) { item.scrollIntoView({ block: 'nearest' }); }
+        });
+        initTextTooltips($('pnDigestBody'));
+    }
+
     function selectQuestion(questionId) {
         currentQuestionId = questionId;
         currentFamilyPrefix = null;
+        setDigestVisible(false);
         syncCrossSelect();
 
         document.querySelectorAll('.pn-qitem').forEach(function (item) {
@@ -245,6 +287,7 @@
     function selectFamily(prefix) {
         currentFamilyPrefix = prefix;
         currentQuestionId = null;
+        setDigestVisible(false);
 
         document.querySelectorAll('.pn-qitem.is-active').forEach(function (item) { item.classList.remove('is-active'); });
         document.querySelectorAll('.pn-qfamily').forEach(function (family) {
@@ -2135,7 +2178,7 @@
             return f.getAttribute('data-family');
         });
 
-        ['.pn-kpis', '#pnQuestionList', '#pnCrossSelect'].forEach(function (selector) {
+        ['.pn-kpis', '#pnQuestionList', '#pnCrossSelect', '#pnDigestBody'].forEach(function (selector) {
             var source = doc.querySelector(selector);
             var target = document.querySelector(selector);
             if (!source || !target) { throw new Error(selector); }
@@ -2144,6 +2187,7 @@
         });
 
         initTextTooltips(list);
+        initTextTooltips($('pnDigestBody'));
         bindQuestionList();
         list.querySelectorAll('.pn-qfamily').forEach(function (family) {
             if (openFamilies.indexOf(family.getAttribute('data-family')) !== -1) { setFamilyOpen(family, true); }
@@ -2166,6 +2210,7 @@
     document.addEventListener('DOMContentLoaded', function () {
         if (!$('pnQuestionList')) { return; }
         initSidebar();
+        initDigest();
         initCross();
         initTrendMode();
         showCountry();

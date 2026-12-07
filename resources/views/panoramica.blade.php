@@ -152,6 +152,14 @@ foreach ($sidebarEntries as $i => $entry) {
     <div class="pn-layout">
         {{-- Menu laterale domande --}}
         <aside class="pn-sidebar">
+            <button type="button" class="pn-digest-nav is-active" id="pnDigestNav">
+                @include('partials.panoramica-ai-icon', ['class' => 'pn-ai-icon--nav'])
+                <span class="pn-digest-nav-body">
+                    <span class="pn-digest-nav-title">Sintesi del field</span>
+                    <span class="pn-digest-nav-sub">Come sta andando, in breve</span>
+                </span>
+                <i class="fas fa-chevron-right pn-digest-nav-caret"></i>
+            </button>
             <div class="pn-sidebar-head">
                 <div class="pn-sidebar-title">Domande <span class="pn-count">{{ count($questions) }}</span></div>
                 <div class="pn-search">
@@ -220,7 +228,21 @@ foreach ($sidebarEntries as $i => $entry) {
 
         {{-- Area analisi --}}
         <main class="pn-main" id="pnMain">
-            <div class="pn-empty pn-empty--hero" id="pnPlaceholder">
+            <section class="pn-card pn-digest" id="pnDigest">
+                <div class="pn-digest-head">
+                    @include('partials.panoramica-ai-icon', ['class' => 'pn-ai-icon--lg'])
+                    <div>
+                        <div class="pn-digest-title">Sintesi del field</div>
+                        <div class="pn-digest-sub">Riassunto automatico delle interviste lette finora</div>
+                    </div>
+                    <span class="pn-digest-badge"><span class="pn-digest-badge-dot"></span>Assistente field</span>
+                </div>
+                <div class="pn-digest-body" id="pnDigestBody">
+                    @include('partials.panoramica-digest', ['digest' => $digest])
+                </div>
+            </section>
+
+            <div class="pn-empty pn-empty--hero d-none" id="pnPlaceholder">
                 <i class="fa-solid fa-robot"></i>
                 <div class="pn-empty-title">Seleziona una domanda</div>
                 <div class="pn-empty-sub">Scegli una domanda dal menu a sinistra per vedere complete, uscite e andamento.</div>
