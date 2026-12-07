@@ -48,13 +48,15 @@
 <section class="sheet">
     @include('partials.panelbook-report-header', ['title' => $title, 'subtitle' => $isTarget ? 'Report target' : 'Composizione del panel', 'icon' => $isTarget ? $target['iconClass'] : 'fa-solid fa-users'])
 
-    <div class="kpis">
+    <div class="kpis {{ $isTarget ? 'kpis--3' : '' }}">
         @if($isTarget)
             <div class="kpi kpi--main"><span>% sul panel</span><strong>{{ $p($target['sharePct']) }}</strong><small>{{ $n($d['total']) }} panelisti su {{ $n($target['panelTotal']) }}</small></div>
         @else
             <div class="kpi"><span>Panel totale</span><strong>{{ $n($d['total']) }}</strong><small>panelisti attivi e confermati</small></div>
         @endif
-        <div class="kpi {{ $isTarget ? '' : 'kpi--main' }}"><span>Utenti attivi</span><strong>{{ $p($d['activePct']) }}</strong><small>{{ $isTarget ? 'del target' : 'del panel' }} · più di 1 azione</small></div>
+        @unless($isTarget)
+            <div class="kpi kpi--main"><span>Utenti attivi</span><strong>{{ $p($d['activePct']) }}</strong><small>del panel · più di 1 azione</small></div>
+        @endunless
         @foreach([2, 1] as $gid)
             <div class="kpi"><span><i class="{{ $genderIcons[$gid] }}"></i> {{ $genders[$gid]['label'] }}</span><strong>{{ $p($genders[$gid]['pct']) }}</strong><small>{{ $isTarget ? 'del target' : 'del panel' }}</small></div>
         @endforeach
@@ -187,7 +189,7 @@
     @include('partials.panelbook-report-header', ['title' => $title, 'subtitle' => 'Target disponibili (' . count($targets) . ')', 'icon' => 'fa-solid fa-bullseye'])
 
     <table class="targets">
-        <thead><tr><th>Target</th><th></th><th>% sul panel</th><th>% attivi</th></tr></thead>
+        <thead><tr><th>Target</th><th></th><th>% sul panel</th></tr></thead>
         <tbody>
         @php $targetMax = collect($targets)->max('members') ?: 0; @endphp
         @foreach($chunk as $t)
@@ -195,12 +197,11 @@
                 <th><div><i class="{{ $t['iconClass'] }}"></i><span>{{ $t['name'] }}</span></div></th>
                 <td class="track"><span><span style="width: {{ $targetMax > 0 ? $t['members'] / $targetMax * 100 : 0 }}%"></span></span></td>
                 <td class="val">{{ $p($d['total'] > 0 ? $t['members'] * 100 / $d['total'] : 0) }}</td>
-                <td>{{ $t['members'] > 0 ? $p($t['active'] * 100 / $t['members']) : '–' }}</td>
             </tr>
         @endforeach
         </tbody>
     </table>
-    <p class="note">% sul panel: quota dei {{ $n($d['total']) }} panelisti che appartiene al target; un panelista può appartenere a più target. % attivi: calcolata sui panelisti del singolo target.</p>
+    <p class="note">% sul panel: quota dei {{ $n($d['total']) }} panelisti che appartiene al target; un panelista può appartenere a più target.</p>
 
     @include('partials.panelbook-report-footer', ['page' => 3 + $index, 'pages' => $pages])
 </section>

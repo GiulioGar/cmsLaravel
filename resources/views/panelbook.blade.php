@@ -188,10 +188,6 @@
                     <i class="bi bi-pie-chart"></i>
                     <div><span>% sul panel</span><strong id="pbTShare">–</strong><small id="pbTShareBase"></small></div>
                 </div>
-                <div class="pb-stat">
-                    <i class="bi bi-person-check"></i>
-                    <div><span>% utenti attivi</span><strong id="pbTActive">–</strong><small id="pbTActiveBase"></small></div>
-                </div>
             </div>
         </div>
         <div class="pb-note" id="pbTNote" hidden></div>

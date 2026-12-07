@@ -111,7 +111,7 @@
 .pb-target-select { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; background: #f4f9f3; border-radius: 12px; padding: .75rem 1rem; flex: 1 1 320px; }
 .pb-target-select label { font-weight: 800; color: var(--pb-ink); font-size: .86rem; margin: 0; }
 .pb-target-select select { flex: 1 1 200px; width: auto; font-weight: 700; }
-.pb-target-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: #f4f9f3; border-radius: 12px; flex: 2 1 480px; }
+.pb-target-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); background: #f4f9f3; border-radius: 12px; flex: 2 1 480px; }
 .pb-stat { display: flex; align-items: center; justify-content: center; gap: .7rem; padding: .6rem .75rem; min-width: 0; }
 .pb-stat + .pb-stat { border-left: 1px solid #dbe8d8; }
 .pb-stat > i { font-size: 1.7rem; color: var(--pb-green); }

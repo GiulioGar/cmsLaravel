@@ -428,8 +428,6 @@
         $('pbTCount').textContent = num(d.total);
         $('pbTShare').textContent = pct(t.sharePct, 2);
         $('pbTShareBase').textContent = 'su ' + num(t.panelTotal) + ' panelisti';
-        $('pbTActive').textContent = pct(d.activePct, 2);
-        $('pbTActiveBase').textContent = num(d.active) + ' su ' + num(d.total) + ' del target';
 
         var outside = t.assigned - d.total;
         var note = '';
@@ -448,7 +446,7 @@
                 '<span class="pb-gtile-icon"><i class="' + GENDER_ICONS[g.id] + '"></i></span>' +
                 '<span class="pb-gtile-body"><span class="pb-gtile-top"><span>' + esc(g.label) + '</span><strong>' + pct(g.pct) + '</strong></span>' +
                 '<span class="pb-gtile-track"><span style="width:' + g.pct + '%"></span></span>' +
-                '<small>' + num(g.count) + ' panelisti · ' + pct(g.activePct) + ' attivi</small></span></div>';
+                '<small>' + num(g.count) + ' panelisti</small></span></div>';
         }).join('');
 
         renderBars($('pbTAgeBars'), d.ages, d.total, 'del target');
