@@ -45,6 +45,14 @@ class PanelCostsReportService
         return in_array($year, $this->years(), true) ? $year : (int) date('Y');
     }
 
+    /** @var PanelSavingsModel */
+    private $savingsModel;
+
+    public function __construct(PanelSavingsModel $savingsModel)
+    {
+        $this->savingsModel = $savingsModel;
+    }
+
     public function build(int $year): array
     {
         $current = $this->compute($year);
@@ -52,6 +60,8 @@ class PanelCostsReportService
 
         $current['italy']['previous'] = $previous['italy']['kpi'];
         $current['world']['previous'] = $previous['world']['kpi'];
+        $current['savings']['previous'] = $previous['savings']['kpi'];
+        $current['savings']['context_previous'] = $previous['savings']['context'];
         $current['year'] = $year;
 
         return $current;
@@ -60,7 +70,7 @@ class PanelCostsReportService
     private function compute(int $year): array
     {
         $surveys = DB::table('t_panel_control')
-            ->select('sur_id', 'prj', 'description', 'paese', 'panel', 'complete', 'complete_int', 'complete_ext', 'bytes', 'sur_date')
+            ->select('sur_id', 'prj', 'description', 'paese', 'panel', 'complete', 'complete_int', 'complete_ext', 'bytes', 'sur_date', 'durata', 'red_surv', 'red_panel', 'abilitati', 'sex_target', 'age1_target', 'age2_target')
             ->whereBetween('sur_date', [$year . '-01-01 00:00:00', $year . '-12-31 23:59:59'])
             ->get();
 
@@ -75,6 +85,7 @@ class PanelCostsReportService
         $italy = $this->emptyItaly();
         $countries = [];
         $ledger = [];
+        $context = ['ir' => [], 'loi' => [], 'single_sex' => 0, 'surveys' => 0, 'ext_only' => 0, 'sample' => [], 'young' => 0, 'keys' => [], 'red_panel' => [], 'enabled' => [], 'complete_int' => []];
         $notes = ['unknown_country' => 0, 'foreign_int' => 0, 'foreign_int_complete' => 0, 'multicountry' => 0, 'list' => 0];
 
         foreach ($surveys as $s) {
@@ -110,6 +121,9 @@ class PanelCostsReportService
             }
 
             $ledger[] = $this->ledgerRow($s, $codes, $multi !== null, $isList, $usesInteractive, $completeInt, $completeExt, $externalCosts);
+            if ($codes === ['ITA'] && !$isList) {
+                $this->addContext($context, $s, $usesInteractive, $completeInt, $completeExt);
+            }
 
             foreach ($codes as $code) {
                 // costi del paese: righe "Panel|ISO3" nei multicountry, tutte nelle ricerche singole
@@ -128,12 +142,180 @@ class PanelCostsReportService
             }
         }
 
+        $ledger = $this->sortLedger($ledger);
+
         return [
             'italy' => $this->finishItaly($italy),
             'world' => $this->finishWorld($countries),
             'notes' => $notes,
-            'ledger' => $this->sortLedger($ledger),
+            'ledger' => $ledger,
+            'savings' => $this->savingsSummary($ledger) + ['context' => $this->finishContext($context)],
         ];
+    }
+
+    /**
+     * Indicatori per spiegare come cambia l'uso di Interactive tra un anno e
+     * l'altro (ricerche italiane, non Da lista): difficolta' delle ricerche
+     * (IR, durata, target di un solo sesso) e resa del panel Interactive.
+     */
+    private function addContext(array &$c, $s, bool $usesInteractive, int $completeInt, int $completeExt): void
+    {
+        $c['surveys']++;
+        if ($completeInt + $completeExt > 0) {
+            $c['sample'][] = $completeInt + $completeExt;
+        }
+        if ((float) $s->red_surv > 0) {
+            $c['ir'][] = (float) $s->red_surv;
+        }
+        if ((float) $s->durata > 0) {
+            $c['loi'][] = (float) $s->durata;
+        }
+        if (in_array((int) $s->sex_target, [1, 2], true)) {
+            $c['single_sex']++;
+        }
+        // fasce d'eta' giovani o strette (es. 18-34): piu' difficili da coprire con il solo panel
+        $age2 = (int) $s->age2_target;
+        if ($age2 > 0 && $age2 <= 45) {
+            $c['young']++;
+        }
+        $c['keys'][] = [$s->prj, $s->sur_id];
+        if ($completeExt > 0 && !$usesInteractive) {
+            $c['ext_only']++;
+        }
+        if ($usesInteractive) {
+            if ((float) $s->red_panel > 0) {
+                $c['red_panel'][] = (float) $s->red_panel;
+            }
+            if ((int) $s->abilitati > 0) {
+                $c['enabled'][] = (int) $s->abilitati;
+            }
+            $c['complete_int'][] = $completeInt;
+        }
+    }
+
+    private function finishContext(array $c): array
+    {
+        // celle quota per ricerca (t_quota_status, escluso il totale interviste)
+        $quotaCells = [];
+        if (!empty($c['keys'])) {
+            $wanted = [];
+            foreach ($c['keys'] as $k) {
+                $wanted[$k[0] . '|' . $k[1]] = true;
+            }
+            $rows = DB::table('t_quota_status')
+                ->selectRaw('project_name, survey_id, COUNT(*) AS cells')
+                ->whereIn('survey_id', array_unique(array_column($c['keys'], 1)))
+                ->where('target_name', '<>', 'total_interviews')
+                ->groupBy('project_name', 'survey_id')
+                ->get();
+            foreach ($rows as $r) {
+                if (isset($wanted[$r->project_name . '|' . $r->survey_id])) {
+                    $quotaCells[] = (int) $r->cells;
+                }
+            }
+        }
+
+        return [
+            'young_pct'        => $c['surveys'] > 0 ? round($c['young'] / $c['surveys'] * 100) : null,
+            'quota_cells'      => $this->median($quotaCells),
+            // quota coperta: quante ricerche hanno le quote registrate (sotto il 60% il dato non e' affidabile)
+            'quota_coverage'   => $c['surveys'] > 0 ? round(count($quotaCells) / $c['surveys'] * 100) : 0,
+            'surveys'          => $c['surveys'],
+            'ir'               => $this->median($c['ir']),
+            'loi'              => $this->median($c['loi']),
+            'single_sex_pct'   => $c['surveys'] > 0 ? round($c['single_sex'] / $c['surveys'] * 100) : null,
+            'ext_only'         => $c['ext_only'],
+            'sample'           => $this->median($c['sample']),
+            'red_panel'        => $this->median($c['red_panel']),
+            'enabled'          => $this->median($c['enabled']),
+            'complete_int'     => $this->median($c['complete_int']),
+        ];
+    }
+
+    private function median(array $values): ?float
+    {
+        $n = count($values);
+        if ($n === 0) {
+            return null;
+        }
+        sort($values);
+        $mid = intdiv($n, 2);
+
+        return round($n % 2 ? $values[$mid] : ($values[$mid - 1] + $values[$mid]) / 2, 1);
+    }
+
+    /**
+     * Risparmio stimato di una ricerca con Interactive: complete Interactive
+     * valorizzate al CPI esterno stimato dal modello (durata e IR della ricerca)
+     * meno il costo Interactive. Null se mancano durata o IR.
+     */
+    private function interactiveSaving($s, int $completeInt, float $costInt): ?array
+    {
+        $loi = (float) $s->durata;
+        $ir = (float) $s->red_surv;
+        $est = $this->savingsModel->predict($loi, $ir);
+        if ($est === null) {
+            return null;
+        }
+        $equivalent = $est['cpi'] * $completeInt;
+
+        return [
+            'loi'            => round($loi, 1),
+            'ir'             => round($ir, 1),
+            'cpi_ext'        => $est['cpi'],
+            'cpi_ext_low'    => $est['low'],
+            'cpi_ext_high'   => $est['high'],
+            'equivalent'     => round($equivalent, 2),
+            'saving'         => round($equivalent - $costInt, 2),
+            'saving_low'     => round($est['low'] * $completeInt - $costInt, 2),
+            'saving_high'    => round($est['high'] * $completeInt - $costInt, 2),
+        ];
+    }
+
+    /** Riepilogo annuale del risparmio Interactive (riquadro della pagina) */
+    private function savingsSummary(array $ledger): array
+    {
+        $kpi = [
+            'surveys' => 0, 'excluded' => 0, 'complete' => 0, 'cost_int' => 0.0,
+            'equivalent' => 0.0, 'saving' => 0.0, 'saving_low' => 0.0, 'saving_high' => 0.0,
+        ];
+        $top = [];
+
+        foreach ($ledger as $r) {
+            if ($r['interactive'] === null) {
+                continue;
+            }
+            $sv = $r['interactive']['saving'];
+            if ($sv === null) {
+                $kpi['excluded']++;
+                continue;
+            }
+            $kpi['surveys']++;
+            $kpi['complete'] += $r['interactive']['complete'];
+            $kpi['cost_int'] += $r['interactive']['cost'];
+            $kpi['equivalent'] += $sv['equivalent'];
+            $kpi['saving'] += $sv['saving'];
+            $kpi['saving_low'] += $sv['saving_low'];
+            $kpi['saving_high'] += $sv['saving_high'];
+            $top[] = [
+                'sur_id' => $r['sur_id'], 'prj' => $r['prj'], 'description' => $r['description'],
+                'complete' => $r['interactive']['complete'], 'cost_int' => $r['interactive']['cost'],
+            ] + $sv;
+        }
+
+        usort($top, function ($a, $b) {
+            return $b['saving'] <=> $a['saving'];
+        });
+        foreach (['cost_int', 'equivalent', 'saving', 'saving_low', 'saving_high'] as $k) {
+            $kpi[$k] = round($kpi[$k], 2);
+        }
+        $kpi['cpi_int'] = $kpi['complete'] > 0 ? round($kpi['cost_int'] / $kpi['complete'], 2) : null;
+        $kpi['cpi_ext'] = $kpi['complete'] > 0 ? round($kpi['equivalent'] / $kpi['complete'], 2) : null;
+
+        $m = $this->savingsModel->get();
+        unset($m['coef'], $m['smearing'], $m['q25'], $m['q75']);
+
+        return ['kpi' => $kpi, 'top' => array_slice($top, 0, 3), 'model' => $m];
     }
 
     /**
@@ -142,7 +324,7 @@ class PanelCostsReportService
      *
      * Stato: int = solo Interactive; missing = panel esterni senza costo
      * registrato; partial = qualche voce con solo CPI non calcolabile;
-     * estimated = totale stimato da CPI x complete; ok = costi registrati.
+     * ok = costi registrati (come totale o come CPI x complete).
      */
     private function ledgerRow($s, array $codes, bool $isMulti, bool $isList, bool $usesInteractive, int $completeInt, int $completeExt, array $externalCosts): ?array
     {
@@ -155,16 +337,12 @@ class PanelCostsReportService
         $costExt = 0.0;
         $lines = [];
         $hasPending = false;
-        $hasEstimated = false;
 
         foreach ($externalCosts as $c) {
             if ($c['value'] === null) {
                 $hasPending = true;
             } else {
                 $costExt += $c['value'];
-            }
-            if ($c['estimated']) {
-                $hasEstimated = true;
             }
             $lines[] = [
                 'panel'     => $c['panel'],
@@ -183,9 +361,8 @@ class PanelCostsReportService
             $status = 'missing';
         } elseif ($hasPending) {
             $status = 'partial';
-        } elseif ($hasEstimated) {
-            $status = 'estimated';
         } else {
+            // CPI x complete e' il costo effettivo: conta come registrato
             $status = 'ok';
         }
 
@@ -198,7 +375,10 @@ class PanelCostsReportService
             'countries'    => array_map([self::class, 'countryInfo'], $codes),
             'list'         => $isList,
             'multi'        => $isMulti,
-            'interactive'  => $usesInteractive ? ['bytes' => (int) $s->bytes, 'complete' => $completeInt, 'cost' => $costInt] : null,
+            'interactive'  => $usesInteractive ? [
+                'bytes' => (int) $s->bytes, 'complete' => $completeInt, 'cost' => $costInt,
+                'saving' => $this->interactiveSaving($s, $completeInt, $costInt),
+            ] : null,
             'external'     => $lines,
             'uses_external' => $usesExternal,
             'complete_ext' => (!$isMulti && !$isList) ? $completeExt : null,

@@ -336,12 +336,14 @@
 
     var STATUS = {
         ok:        { label: 'Costo registrato', icon: 'bi-check-circle-fill', tone: 'ok' },
-        estimated: { label: 'Stimato da CPI', icon: 'bi-calculator', tone: 'warn' },
         partial:   { label: 'Parziale', icon: 'bi-hourglass-split', tone: 'warn' },
         missing:   { label: 'Costo mancante', icon: 'bi-exclamation-circle-fill', tone: 'missing' },
         int:       { label: 'Solo Interactive', icon: 'bi-house-heart-fill', tone: 'int' }
     };
-    var ledger = { area: 'all', search: '', panel: '', status: '', sort: 'date', dir: -1 };
+    var ledger = { area: 'all', cost: '', search: '', panel: '', status: '', sort: 'date', dir: -1 };
+
+    // "Senza costo registrato" = almeno un panel esterno senza costo (mancante o parziale)
+    function lacksCost(r) { return r.status === 'missing' || r.status === 'partial'; }
 
     function fmtDate(d) {
         var p = String(d).split('-');
@@ -353,6 +355,8 @@
         var rows = report.ledger.filter(function (r) {
             if (ledger.area === 'ita' && r.area === 'world') return false;
             if (ledger.area === 'world' && r.area === 'ita') return false;
+            if (ledger.cost === 'yes' && lacksCost(r)) return false;
+            if (ledger.cost === 'no' && !lacksCost(r)) return false;
             if (ledger.status && r.status !== ledger.status) return false;
             if (ledger.panel === 'Interactive' && !r.interactive) return false;
             if (ledger.panel && ledger.panel !== 'Interactive' && !r.external.some(function (l) { return l.panel === ledger.panel; })) return false;
@@ -390,12 +394,12 @@
             var value, meta = [];
             if (l.value === null) {
                 value = '<span class="pc-lg-value pc-lg-value--muted">solo CPI</span>';
-                meta.push('CPI ' + cpi(l.cpi_saved) + ', complete del panel non note');
+                meta.push('Registrato come CPI ' + cpi(l.cpi_saved) + ', complete del panel non note');
             } else {
                 value = '<span class="pc-lg-value">' + eur(l.value, 2) + '</span>';
-                if (l.estimated) meta.push('<span class="pc-lg-tag">stimato</span> CPI ' + cpi(l.cpi_saved) + ' × ' + num(l.complete));
-                else if (l.complete) meta.push(num(l.complete) + ' complete · ' + cpi(l.cpi) + ' a completa');
-                else meta.push('complete del panel non note');
+                if (l.estimated) meta.push('Registrato come CPI: ' + cpi(l.cpi_saved) + ' × ' + num(l.complete) + ' complete');
+                else if (l.complete) meta.push('Registrato come totale: ' + num(l.complete) + ' complete · ' + cpi(l.cpi) + ' a completa');
+                else meta.push('Registrato come totale, complete del panel non note');
             }
             return '<div class="pc-lg-line"><span class="pc-lg-panel">' + name + '</span>' + value + '</div>' +
                 '<small>' + meta.join(' · ') + '</small>';
@@ -406,19 +410,18 @@
         if (!rows.length) {
             return '<div class="pc-empty"><i class="bi bi-search"></i>Nessuna ricerca con questi filtri</div>';
         }
-        var tInt = 0, tExt = 0;
         var arrow = function (key) {
             return ledger.sort === key ? ' <i class="bi ' + (ledger.dir < 0 ? 'bi-caret-down-fill' : 'bi-caret-up-fill') + '"></i>' : ' <i class="bi bi-caret-down pc-sort-idle"></i>';
         };
         var body = rows.map(function (r) {
-            tInt += r.cost_int;
-            tExt += r.cost_ext;
             var st = STATUS[r.status];
             var flags = r.countries.map(function (c) { return flag(c); }).join('');
             var place = r.countries.length === 1 ? esc(r.countries[0].name) : r.countries.length + ' paesi';
             var tags = (r.list ? '<span class="pc-lg-tag pc-lg-tag--slate">Da lista</span>' : '') + (r.multi ? '<span class="pc-lg-tag pc-lg-tag--slate">Multicountry</span>' : '');
             var intCell = r.interactive
-                ? '<span class="pc-lg-value">' + eur(r.interactive.cost, 2) + '</span><small>' + num(r.interactive.bytes) + ' bytes × ' + num(r.interactive.complete) + ' complete</small>'
+                ? '<span class="pc-lg-value">' + eur(r.interactive.cost, 2) + '</span><small>' + num(r.interactive.bytes) + ' bytes × ' + num(r.interactive.complete) + ' complete</small>' +
+                  (r.interactive.saving ? '<small class="pc-lg-saving" title="' + esc(savingTitle(r.interactive.saving)) + '">' +
+                      'risparmio stimato ≈ ' + eur(r.interactive.saving.saving) + '<br>esterno ≈ ' + cpi(r.interactive.saving.cpi_ext) + ' a completa</small>' : '')
                 : '<span class="pc-lg-none">—</span>';
             return '<tr class="pc-lg-row pc-lg-row--' + st.tone + '">' +
                 '<td class="pc-lg-date">' + fmtDate(r.date) + '</td>' +
@@ -435,20 +438,20 @@
             '<th><button type="button" data-pc-sort="date">Data' + arrow('date') + '</button></th>' +
             '<th>Ricerca</th><th>Nazione</th><th>Panel Interactive</th><th>Panel esterni</th>' +
             '<th class="text-end"><button type="button" data-pc-sort="total">Totale' + arrow('total') + '</button></th><th>Stato</th>' +
-            '</tr></thead><tbody>' + body + '</tbody>' +
-            '<tfoot><tr><th colspan="3">Totale ' + num(rows.length) + ' ricerche</th>' +
-            '<th>' + eur(tInt) + '</th><th>' + eur(tExt) + '</th><th class="text-end">' + eur(tInt + tExt) + '</th><th></th></tr></tfoot></table>';
+            '</tr></thead><tbody>' + body + '</tbody></table>';
     }
 
     function ledgerSummary(rows) {
         var sum = function (key) { return rows.reduce(function (s, r) { return s + r[key]; }, 0); };
-        var missing = rows.filter(function (r) { return r.status === 'missing' || r.status === 'partial'; }).length;
+        var missing = rows.filter(lacksCost).length;
+        var saved = rows.reduce(function (s, r) { return s + (r.interactive && r.interactive.saving ? r.interactive.saving.saving : 0); }, 0);
         var ext = rows.filter(function (r) { return r.uses_external; }).length;
         var item = function (icon, tone, label, value, caption) {
             return '<div class="pc-lg-stat pc-lg-stat--' + tone + '"><i class="bi ' + icon + '"></i><div><span>' + label + '</span><strong>' + value + '</strong>' + (caption ? '<small>' + caption + '</small>' : '') + '</div></div>';
         };
         return item('bi-clipboard-data', 'slate', 'Ricerche', num(rows.length), ext + ' con panel esterni') +
-            item('bi-house-heart', 'int', 'Panel Interactive', eur(sum('cost_int')), rows.filter(function (r) { return r.interactive; }).length + ' ricerche') +
+            item('bi-house-heart', 'int', 'Panel Interactive', eur(sum('cost_int')), rows.filter(function (r) { return r.interactive; }).length + ' ricerche' +
+                (saved ? ' · risparmio stimato ≈ ' + eur(saved) : '')) +
             item('bi-box-arrow-up-right', 'ext', 'Panel esterni', eur(sum('cost_ext')), ext - missing + ' su ' + ext + ' con costo completo') +
             item('bi-wallet2', 'total', 'Totale', eur(sum('total')), missing ? missing + ' ricerche con costo mancante o parziale' : 'tutti i costi registrati');
     }
@@ -473,6 +476,7 @@
         }).join('');
         var areaLabel = { all: 'Tutte le ricerche', ita: 'Italia', world: 'Resto del mondo' }[ledger.area];
         var filters = [areaLabel];
+        if (ledger.cost) filters.push(ledger.cost === 'yes' ? 'Con costo registrato' : 'Senza costo registrato');
         if (ledger.panel) filters.push('Panel: ' + ledger.panel);
         if (ledger.status) filters.push('Stato: ' + STATUS[ledger.status].label);
         if (ledger.search) filters.push('Ricerca: "' + ledger.search + '"');
@@ -482,7 +486,7 @@
             '<body class="pc-print"><header class="pc-print-head"><div><h1>Dettaglio costi panel ' + report.year + '</h1>' +
             '<p>' + esc(filters.join(' · ')) + '</p></div><span>Stampato il ' + new Date().toLocaleDateString('it-IT') + '</span></header>' +
             '<div class="pc-ledger-summary">' + $('pcLedgerSummary').innerHTML + '</div>' + $('pcLedgerTable').innerHTML +
-            '<p class="pc-print-note">Costo Interactive = bytes per completa × complete / 1000 (1.000 bytes = 1 €). Costi esterni: totale registrato nella ricerca; "stimato" = CPI registrato × complete esterne.</p>' +
+            '<p class="pc-print-note">Costo Interactive = bytes per completa × complete / 1000 (1.000 bytes = 1 €). Costi esterni: totale registrato nella ricerca, oppure CPI registrato × complete esterne. Risparmio stimato: complete Interactive × CPI esterno stimato da durata e IR (modello sui costi esterni registrati in Italia) meno il costo Interactive.</p>' +
             '</body></html>');
         w.document.close();
         w.onload = function () { w.focus(); w.print(); };
@@ -507,6 +511,13 @@
             setArea(b.getAttribute('data-area'));
             renderLedger();
         });
+        $('pcLedgerCost').addEventListener('click', function (e) {
+            var b = e.target.closest('[data-cost]');
+            if (!b) return;
+            ledger.cost = b.getAttribute('data-cost');
+            this.querySelectorAll('button').forEach(function (x) { x.classList.toggle('is-active', x === b); });
+            renderLedger();
+        });
         $('pcLedgerSearch').addEventListener('input', function (e) {
             clearTimeout(searchTimer);
             searchTimer = setTimeout(function () { ledger.search = e.target.value.trim(); renderLedger(); }, 150);
@@ -522,6 +533,220 @@
             renderLedger();
         });
         $('pcLedgerPrint').addEventListener('click', printLedger);
+    }
+
+    /* ---------------- Risparmio Interactive (riquadro AI) ---------------- */
+
+    function oneDecimal(v) { return String(v).replace('.', ','); }
+
+    function savingTitle(s) {
+        return 'Durata ' + oneDecimal(s.loi) + ' min, IR ' + oneDecimal(s.ir) + '%: panel esterno stimato ' + cpi(s.cpi_ext) +
+            ' a completa (tra ' + cpi(s.cpi_ext_low) + ' e ' + cpi(s.cpi_ext_high) + ')';
+    }
+
+    function renderSavings() {
+        var sv = report.savings;
+        var m = sv.model;
+        var k = sv.kpi;
+        var p = sv.previous && sv.previous.surveys ? sv.previous : null;
+        var it = report.italy.kpi;
+        var itPrev = report.italy.previous;
+        var Y = report.year;
+        var P = Y - 1;
+        var box = $('pcSavings');
+
+        if (!m.ok) {
+            box.innerHTML = '<div class="pc-empty"><i class="bi bi-hourglass-split"></i>Servono almeno ' + m.min_surveys +
+                ' ricerche italiane con costo esterno registrato per stimare il risparmio (ora ' + m.surveys + ').</div>';
+            return;
+        }
+        if (!k.surveys) {
+            box.innerHTML = '<div class="pc-empty"><i class="bi bi-inbox"></i>Nel ' + Y + ' non ci sono ricerche Interactive con durata e IR da confrontare.</div>';
+            return;
+        }
+
+        var spc = k.saving / k.complete;                        // risparmio per completa
+        var pspc = p ? p.saving / p.complete : null;
+        var times = k.cpi_int > 0 ? Math.round(k.cpi_ext / k.cpi_int) : null;
+        var lessPct = k.equivalent > 0 ? Math.round(k.saving / k.equivalent * 100) : null;
+        var spentPer100 = k.equivalent > 0 ? Math.round(k.cost_int / k.equivalent * 100) : null;
+        var inProgress = Y === new Date().getFullYear();
+        var signed = function (v) { return (v > 0 ? '+' : '−') + Math.abs(Math.round(v)) + '%'; };
+
+        /* ---- Parere dell'assistente: messaggi a regole ---- */
+        var msgs = [];
+        msgs.push({ icon: 'bi-clipboard-data', tone: 'slate', title: 'Cosa è successo nel ' + Y,
+            text: 'Il panel Interactive ha prodotto <strong>' + num(k.complete) + ' complete</strong> in ' + k.surveys + ' ricerche italiane, assegnando <strong>' +
+                eur(k.cost_int) + '</strong> di incentivi. Con un panel esterno le stesse complete sarebbero costate circa <strong>' + eur(k.equivalent) + '</strong>.' +
+                '<span class="pc-sv-note">Il costo Interactive è teorico: non tutti i panelisti riscattano il premio o raggiungono la soglia per ritirarlo, quindi la spesa reale è più bassa e il risparmio effettivo probabilmente più alto.</span>' });
+
+        msgs.push({ icon: 'bi-cash-coin', tone: 'green', title: 'Quanto conviene',
+            text: 'Una completa Interactive costa in media ' + cpi(k.cpi_int) + ', una esterna circa ' + cpi(k.cpi_ext) +
+                (times && times > 1 ? ': <strong>' + times + ' volte meno</strong>' : '') + '. Ogni completa fatta con il nostro panel fa risparmiare circa <strong>' + cpi(spc) + '</strong>.' });
+
+        if (p) {
+            var savChange = (k.saving - p.saving) / p.saving * 100;
+            var volChange = (k.complete - p.complete) / p.complete * 100;
+            var spcChange = (spc - pspc) / pspc * 100;
+            var volText = k.surveys + ' ricerche contro ' + p.surveys + ', ' + num(k.complete) + ' complete contro ' + num(p.complete) + ' (' + signed(volChange) + ')';
+            var spcText = cpi(pspc) + ' nel ' + P + ', ' + cpi(spc) + ' nel ' + Y;
+            var text;
+            if (Math.abs(savChange) < 5) {
+                text = 'Il risparmio è in linea con il ' + P + ' (' + eur(p.saving) + '): volumi e convenienza sono rimasti simili.';
+            } else if (savChange < 0) {
+                text = 'Il risparmio è più basso del ' + P + ' (' + eur(p.saving) + ', ' + signed(savChange) + ') ' +
+                    (volChange <= -10 && spcChange > -15
+                        ? '<strong>non perché Interactive sia meno conveniente, ma perché ha lavorato meno</strong>: ' + volText + '. Il risparmio per completa resta ' + (Math.abs(spcChange) < 10 ? 'praticamente lo stesso' : (spcChange > 0 ? 'anzi più alto' : 'simile')) + ' (' + spcText + ').'
+                        : 'perché ogni completa fa risparmiare meno (' + spcText + ')' + (volChange <= -10 ? ' e Interactive ha lavorato meno: ' + volText : '') + '.');
+            } else {
+                text = 'Il risparmio è più alto del ' + P + ' (' + eur(p.saving) + ', ' + signed(savChange) + ') ' +
+                    (volChange >= 10 ? 'perché Interactive ha lavorato di più: ' + volText + '.' : 'perché ogni completa fa risparmiare di più (' + spcText + ').');
+            }
+            if (inProgress) text += ' <span class="pc-sv-note">Il ' + Y + ' è ancora in corso: i dati arrivano a oggi.</span>';
+            msgs.push({ icon: savChange < -5 ? 'bi-graph-down-arrow' : 'bi-graph-up-arrow', tone: 'blue', title: 'Confronto con il ' + P, text: text });
+        }
+
+        // quota delle complete italiane fatte con Interactive
+        var share = it.complete_int + it.complete_ext > 0 ? it.complete_int / (it.complete_int + it.complete_ext) * 100 : null;
+        var pShare = itPrev && itPrev.complete_int + itPrev.complete_ext > 0 ? itPrev.complete_int / (itPrev.complete_int + itPrev.complete_ext) * 100 : null;
+        if (share !== null && pShare !== null && Math.abs(share - pShare) >= 5) {
+            var sh = Math.round(share);
+            var psh = Math.round(pShare);
+            msgs.push({ icon: 'bi-pie-chart', tone: 'violet', title: 'Più complete affidate ai panel ' + (share < pShare ? 'esterni' : 'Interactive'),
+                text: 'Nel ' + Y + ' Interactive ha fatto <strong>' + sh + ' complete italiane su 100</strong>; nel ' + P + ' ne faceva ' + psh + '. ' +
+                    'Le altre sono state fatte con panel esterni (' + num(it.complete_int) + ' complete Interactive, ' + num(it.complete_ext) + ' esterne).' +
+                    contextReasons(sv.context, sv.context_previous, share < pShare) });
+        }
+
+        // prospettiva
+        var outlook = 'Ogni 1.000 complete spostate da un panel esterno a Interactive valgono circa <strong>' + eur(spc * 1000) + '</strong> di risparmio.';
+        if (p && k.complete < p.complete * 0.9) {
+            outlook += ' Tornando ai volumi del ' + P + ' (' + num(p.complete) + ' complete), con la convenienza di oggi il risparmio arriverebbe a circa <strong>' + eur(p.complete * spc) + '</strong>.';
+        }
+        if (it.complete_ext > 0) {
+            outlook += ' Anche spostare solo un quinto delle ' + num(it.complete_ext) + ' complete esterne del ' + Y + ' (dove target e tempi lo consentono) varrebbe circa ' + eur(it.complete_ext * 0.2 * spc) + ' in più.';
+        }
+        msgs.push({ icon: 'bi-lightbulb', tone: 'amber', title: 'In prospettiva', text: outlook });
+
+        var msgHtml = msgs.map(function (x) {
+            return '<div class="pc-ai-msg"><span class="pc-ai-msg-icon pc-tone--' + x.tone + '"><i class="bi ' + x.icon + '"></i></span>' +
+                '<div><strong class="pc-ai-msg-title">' + x.title + '</strong><div class="pc-ai-msg-text">' + x.text + '</div></div></div>';
+        }).join('');
+
+        var top = sv.top.map(function (t, i) {
+            return '<li title="' + esc(savingTitle(t)) + '"><span class="pc-rank pc-rank--' + (i + 1) + '">' + (i + 1) + '</span>' +
+                '<div class="pc-top-main"><div><strong>' + esc(t.sur_id) + '</strong><span class="pc-lg-prj">' + esc(t.prj) + '</span></div>' +
+                '<small>' + esc(t.description || '—') + '</small></div>' +
+                '<span class="pc-top-value">≈ ' + eur(t.saving) + '<small>' + num(t.complete) + ' complete · ' + cpi(t.cpi_ext) + ' esterno</small></span></li>';
+        }).join('');
+
+        /* ---- Forbice: posizione della stima centrale tra prudente e alta ---- */
+        var span = k.saving_high - k.saving_low;
+        var mid = span > 0 ? (k.saving - k.saving_low) / span * 100 : 50;
+
+        box.innerHTML =
+            '<div class="pc-sv-grid">' +
+              '<div class="pc-sv-left">' +
+                '<div class="pc-sv-hero">' +
+                    '<div class="pc-sv-hero-top"><span class="pc-sv-hero-icon"><i class="bi bi-piggy-bank"></i></span>' +
+                        '<div><span class="pc-sv-label">Risparmio stimato ' + Y + '</span><strong class="pc-sv-value">≈ ' + eur(k.saving) + '</strong></div></div>' +
+                    (lessPct !== null ? '<p class="pc-sv-explain"><i class="bi bi-check2-circle"></i><span>Con Interactive abbiamo speso <strong>' + (/^(8|11?$)/.test(String(lessPct)) ? 'l\'' : 'il ') + lessPct +
+                        '% in meno</strong> di un panel esterno: ogni 100 € che avremmo pagato fuori, ne abbiamo spesi circa ' + spentPer100 + '.</span></p>' : '') +
+                    '<div class="pc-sv-range">' +
+                        '<div class="pc-sv-range-track"><span class="pc-sv-range-fill"></span><span class="pc-sv-range-dot" style="left:' + mid.toFixed(1) + '%"></span></div>' +
+                        '<div class="pc-sv-range-labels"><span><small>Stima prudente</small>' + eur(k.saving_low) + '</span><span class="text-end"><small>Stima alta</small>' + eur(k.saving_high) + '</span></div>' +
+                        '<p><i class="bi bi-info-circle"></i>I preventivi dei panel esterni cambiano molto anche a parità di durata e IR. La stima prudente usa prezzi esterni bassi, quella alta prezzi alti: il risparmio reale sta con buona probabilità in mezzo.</p>' +
+                    '</div>' +
+                    (p ? '<div class="pc-kpi-delta">' + delta(k.saving, p.saving, true) + '</div>' : '') +
+                '</div>' +
+                '<div class="pc-sv-compare">' +
+                    '<span class="pc-sv-label">Costo medio di una completa</span>' +
+                    '<div class="pc-sv-cmp pc-sv-cmp--int"><span class="pc-sv-cmp-icon"><i class="bi bi-house-heart"></i></span><div><span>Panel Interactive</span><small>incentivi assegnati ' + eur(k.cost_int) + ' (massimo teorico)</small></div><strong>' + cpi(k.cpi_int) + '</strong></div>' +
+                    (times && times > 1 ? '<div class="pc-sv-vs"><span>' + times + '× meno</span></div>' : '') +
+                    '<div class="pc-sv-cmp pc-sv-cmp--ext"><span class="pc-sv-cmp-icon"><i class="bi bi-building"></i></span><div><span>Panel esterno (stima)</span><small>sarebbe costato ≈ ' + eur(k.equivalent) + '</small></div><strong>' + cpi(k.cpi_ext) + '</strong></div>' +
+                '</div>' +
+                (top ? '<div class="pc-ai-top"><span class="pc-sv-label"><i class="bi bi-trophy"></i> Le ricerche che hanno fatto risparmiare di più</span><ul>' + top + '</ul></div>' : '') +
+              '</div>' +
+                '<div class="pc-ai">' +
+                    '<div class="pc-ai-head">' + aiIcon() + '<div><strong>AI Analysis</strong><span>Analisi automatica di costi, volumi e resa del panel · aggiornata a ogni apertura</span></div></div>' +
+                    '<div class="pc-ai-body">' + msgHtml +
+                        (k.excluded ? '<p class="pc-sv-note">' + k.excluded + (k.excluded === 1 ? ' ricerca senza durata o IR non è stimata.' : ' ricerche senza durata o IR non sono stimate.') + '</p>' : '') +
+                    '</div>' +
+                '</div>' +
+            '</div>' +
+            '<details class="pc-sv-method"><summary><i class="bi bi-cpu"></i> Come è calcolato</summary><p>' +
+                'Il costo esterno di ogni ricerca Interactive è stimato da un modello ricalcolato a ogni apertura su ' + m.surveys +
+                ' ricerche italiane con costo esterno registrato (ultimo costo registrato il ' + fmtDate(m.updated_at) + ', costo medio ' + cpi(m.cpi_mean) + ' a completa). ' +
+                'Il modello tiene conto di durata e IR: secondo i dati ogni minuto di durata in più aumenta il costo di circa ' + oneDecimal(m.loi_effect) +
+                '% e un IR dimezzato di circa ' + oneDecimal(m.ir_effect) + '%; una durata più lunga o un IR più basso non possono mai far scendere il costo. ' +
+                'La forbice comprende la metà centrale dei preventivi osservati. Il costo Interactive è quello degli incentivi assegnati (bytes) ed è un massimo teorico: non tutti i premi vengono riscattati, quindi la spesa reale è più bassa. Reclutamento e gestione del panel non sono inclusi.</p></details>';
+    }
+
+    /*
+     * Cause che spiegano perche' la quota Interactive e' scesa, valutate sui
+     * dati dei due anni. Si mostrano solo le cause che i numeri sostengono:
+     * niente esclusioni, perche' dati come IR o dimensione del campione non
+     * raccontano tutto (quote chiuse, richieste di campione specifico).
+     */
+    function contextReasons(c, p, down) {
+        if (!c || !p || !down) return '';
+        var P = report.year - 1;
+        var dec = function (v) { return oneDecimal(v); };
+        var items = [];
+
+        // target piu' specifici: fasce d'eta' giovani o strette, un solo sesso
+        var target = [];
+        if (c.young_pct !== null && p.young_pct !== null && c.young_pct >= p.young_pct + 4) {
+            target.push('ricerche su fasce d\'età giovani o strette (es. 18-34) ' + c.young_pct + '% contro ' + p.young_pct + '%');
+        }
+        if (c.single_sex_pct !== null && p.single_sex_pct !== null && c.single_sex_pct >= p.single_sex_pct + 5) {
+            target.push('ricerche su un solo sesso ' + c.single_sex_pct + '% contro ' + p.single_sex_pct + '%');
+        }
+        if (target.length) {
+            items.push({ icon: 'bi-bullseye', text: '<strong>Target più specifici</strong>: ' + target.join(', ') + '. Sono i profili più difficili da coprire con il solo panel Interactive.' });
+        }
+
+        // quote piu' articolate: solo se le quote sono registrate per gran parte delle ricerche di entrambi gli anni
+        if (c.quota_cells !== null && p.quota_cells !== null && c.quota_coverage >= 60 && p.quota_coverage >= 60 && c.quota_cells >= p.quota_cells * 1.25) {
+            items.push({ icon: 'bi-grid-3x3-gap', text: '<strong>Quote più articolate</strong>: ' + dec(c.quota_cells) + ' celle quota per ricerca (mediana) contro ' + dec(p.quota_cells) + '. Più celle da riempire significa più campione mirato da fuori.' });
+        }
+
+        // ricerche piu' difficili: IR piu' basso o questionari piu' lunghi
+        if (c.ir !== null && p.ir !== null && c.loi !== null && p.loi !== null && (c.ir <= p.ir - 5 || c.loi >= p.loi + 1)) {
+            items.push({ icon: 'bi-hourglass-split', text: '<strong>Ricerche più impegnative</strong>: IR mediano ' + dec(c.ir) + '% contro ' + dec(p.ir) + '%, durata mediana ' + dec(c.loi) + ' min contro ' + dec(p.loi) + '.' });
+        }
+
+        // campioni piu' grandi
+        if (c.sample !== null && p.sample !== null && c.sample >= p.sample * 1.2) {
+            items.push({ icon: 'bi-people', text: '<strong>Campioni più grandi</strong>: ' + num(c.sample) + ' complete per ricerca (mediana) contro ' + num(p.sample) + '. Con obiettivi più alti il nostro panel da solo non basta.' });
+        }
+
+        // resa del panel Interactive per ricerca
+        var weaker = [];
+        if (c.red_panel !== null && p.red_panel !== null && c.red_panel <= p.red_panel - 1) weaker.push('redemption mediana ' + dec(c.red_panel) + '% contro ' + dec(p.red_panel) + '%');
+        if (c.enabled !== null && p.enabled !== null && c.enabled <= p.enabled * .95) weaker.push('iscritti abilitati per ricerca ' + num(c.enabled) + ' contro ' + num(p.enabled));
+        if (c.complete_int !== null && p.complete_int !== null && c.complete_int <= p.complete_int * .9) weaker.push('complete Interactive per ricerca ' + num(c.complete_int) + ' contro ' + num(p.complete_int));
+        if (weaker.length) {
+            items.push({ icon: 'bi-activity', text: '<strong>Il panel Interactive ha reso meno per ricerca</strong>: ' + weaker.join(', ') + '. Una parte maggiore delle complete è dovuta arrivare da fuori.' });
+        }
+
+        if (c.ext_only > p.ext_only) {
+            items.push({ icon: 'bi-box-arrow-up-right', text: '<strong>Più ricerche fatte solo con panel esterni</strong>: ' + c.ext_only + ' contro ' + p.ext_only + ' nel ' + P + '.' });
+        }
+        if (!items.length) return '';
+
+        return '<span class="pc-ai-reasons-title">Perché, secondo i dati</span><ul class="pc-ai-reasons">' + items.map(function (i) {
+            return '<li><i class="bi ' + i.icon + '"></i><span>' + i.text + '</span></li>';
+        }).join('') + '</ul>' +
+            '<span class="pc-sv-note">Cause indicative: chiusure di quote o richieste di campione specifico del cliente non sono registrate nei dati.</span>';
+    }
+
+    /* Icona assistente (stessa della Panoramica) */
+    function aiIcon() {
+        return '<span class="pn-ai-icon pn-ai-icon--sm" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false">' +
+            '<path class="pn-ai-star" d="M10.5 3.5c.5 4.3 2.7 6.5 7 7-4.3.5-6.5 2.7-7 7-.5-4.3-2.7-6.5-7-7 4.3-.5 6.5-2.7 7-7z"/>' +
+            '<path class="pn-ai-star pn-ai-star--sm" d="M18.5 2.5c.2 1.7 1.1 2.6 2.8 2.8-1.7.2-2.6 1.1-2.8 2.8-.2-1.7-1.1-2.6-2.8-2.8 1.7-.2 2.6-1.1 2.8-2.8z"/>' +
+            '<path class="pn-ai-star pn-ai-star--xs" d="M18 15.5c.15 1.2.8 1.85 2 2-1.2.15-1.85.8-2 2-.15-1.2-.8-1.85-2-2 1.2-.15 1.85-.8 2-2z"/></svg></span>';
     }
 
     /* ---------------- Note e anno ---------------- */
@@ -540,6 +765,7 @@
     function renderAll() {
         $('pcCompare').textContent = 'Confronto con il ' + (report.year - 1);
         renderItaly();
+        renderSavings();
         renderWorld();
         renderNotes();
         fillPanelFilter();

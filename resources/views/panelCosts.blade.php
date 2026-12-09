@@ -54,6 +54,18 @@
 
             <div class="pc-kpis" id="pcItalyKpis"></div>
 
+            {{-- Risparmio stimato del panel Interactive (modello sui costi esterni registrati) --}}
+            <article class="pc-savings">
+                <header class="pc-savings-head">
+                    <span class="pc-savings-icon"><i class="bi bi-piggy-bank"></i></span>
+                    <div>
+                        <h3>Quanto risparmiamo con il panel Interactive</h3>
+                        <p>Stima di quanto sarebbero costate le stesse complete con un panel esterno, in base ai costi esterni registrati in Italia</p>
+                    </div>
+                </header>
+                <div id="pcSavings"></div>
+            </article>
+
             <div class="pc-grid">
                 <article class="pc-card pc-card--wide">
                     <header class="pc-card-head">
@@ -142,6 +154,11 @@
                     <button type="button" data-area="ita"><span class="fi fi-it"></span> Italia</button>
                     <button type="button" data-area="world"><i class="bi bi-globe2"></i> Resto del mondo</button>
                 </div>
+                <div class="pc-segmented" id="pcLedgerCost" role="group" aria-label="Costo registrato">
+                    <button type="button" data-cost="" class="is-active">Tutte</button>
+                    <button type="button" data-cost="yes"><i class="bi bi-check-circle"></i> Con costo registrato</button>
+                    <button type="button" data-cost="no"><i class="bi bi-exclamation-circle"></i> Senza costo registrato</button>
+                </div>
                 <div class="pc-search">
                     <i class="bi bi-search"></i>
                     <input type="search" id="pcLedgerSearch" placeholder="Cerca codice, progetto o descrizione..." aria-label="Cerca ricerca">
@@ -150,7 +167,6 @@
                 <select id="pcLedgerStatus" class="form-select" aria-label="Stato del costo">
                     <option value="">Tutti gli stati</option>
                     <option value="ok">Costo registrato</option>
-                    <option value="estimated">Stimato da CPI</option>
                     <option value="partial">Parziale</option>
                     <option value="missing">Costo mancante</option>
                     <option value="int">Solo Interactive</option>
