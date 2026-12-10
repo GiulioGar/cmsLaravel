@@ -177,6 +177,15 @@ Route::middleware(['auth.custom'])->group(function () {
         Route::get('/panelCosti/data', [\App\Http\Controllers\PanelCostsController::class, 'data'])->name('panelCosti.data');
 
     // ============================================
+    // PARTNERSHIP - Cint Exchange (Feed API Cint): Dashboard + Configurazione
+    // ============================================
+        Route::get('/cintExchange', [\App\Http\Controllers\CintExchangeController::class, 'index'])->name('cintExchange.index');
+        Route::get('/cintExchange/configurazione', [\App\Http\Controllers\CintExchangeController::class, 'configurazione'])->name('cintExchange.configurazione');
+        // chiamata reale verso Cint: POST (CSRF) e max 6 test al minuto
+        Route::post('/cintExchange/configurazione/test', [\App\Http\Controllers\CintExchangeController::class, 'testConnection'])
+            ->middleware('throttle:6,1')->name('cintExchange.testConnection');
+
+    // ============================================
     // PANEL - Gestione Utenti
     // ============================================
 

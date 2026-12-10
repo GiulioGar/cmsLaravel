@@ -17,3 +17,8 @@ use Illuminate\Support\Facades\Route;
 Route::middleware('auth:api')->get('/user', function (Request $request) {
     return $request->user();
 });
+
+// Cint Exchange - webhook Feed Opportunities (gruppo "api": niente sessione/CSRF;
+// autenticazione tramite firma X-Lucid-Signature verificata nel controller)
+Route::post('/cint-exchange/opportunities', [\App\Http\Controllers\CintExchangeWebhookController::class, 'opportunities'])
+    ->name('cintExchange.webhook.opportunities');

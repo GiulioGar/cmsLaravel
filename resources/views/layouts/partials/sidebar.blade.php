@@ -97,6 +97,13 @@
                         </a>
                     </li>
 
+                    <li class="sidebar-header">Partnership</li>
+                    <li class="sidebar-item {{ request()->routeIs('cintExchange.*') ? 'active' : '' }}">
+                        <a class="sidebar-link" href="{{ route('cintExchange.index') }}">
+                            <i class="bi bi-arrow-left-right align-middle"></i> <span class="align-middle">Cint Exchange</span>
+                        </a>
+                    </li>
+
                 </ul>
             </div>
         </nav>
