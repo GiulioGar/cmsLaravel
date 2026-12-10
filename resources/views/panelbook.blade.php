@@ -52,7 +52,7 @@
                 <div>
                     <div class="pb-kpi-label">Utenti attivi</div>
                     <div class="pb-kpi-value">{{ $perc($overview['activePct']) }}</div>
-                    <div class="pb-kpi-caption">{{ $num($overview['active']) }} su {{ $num($overview['total']) }} · più di 1 azione</div>
+                    <div class="pb-kpi-caption">{{ $num($overview['active']) }} su {{ $num($overview['total']) }} · intervista negli ultimi 12 mesi</div>
                 </div>
             </div>
             <div class="pb-kpi pb-kpi--split">
@@ -263,7 +263,7 @@
     </section>
 
     <p class="pb-footnote">
-        Panel: account attivi e confermati. Utenti attivi: panelisti con più di 1 azione. Fasce d'età calcolate a oggi.
+        Panel: account attivi e confermati. Utenti attivi: panelisti con almeno un'intervista (completa, screenout o quotafull) negli ultimi 12 mesi, calcolati da oggi. Fasce d'età calcolate a oggi.
         Confini regionali: ISTAT via openpolis (CC-BY).
     </p>
 </div>

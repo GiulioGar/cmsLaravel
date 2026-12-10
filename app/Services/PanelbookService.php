@@ -9,7 +9,8 @@ use Illuminate\Support\Facades\DB;
  *
  * Definizioni riprese dalla Dashboard:
  *  - panelista = t_user_info con active = 1 e confirm = 1
- *  - utente attivo = panelista con actions > 1
+ *  - utente attivo = vedi ActiveUsersService (intervista negli ultimi 12 mesi),
+ *    calcolato solo per il panel intero (per i target il dato non e' mostrato)
  *  - fasce d'eta' = stesse della Dashboard
  *  - target = elencotag, appartenenza in utenti_target (uid, target_id)
  *
@@ -18,6 +19,13 @@ use Illuminate\Support\Facades\DB;
  */
 class PanelbookService
 {
+    private $activeUsers;
+
+    public function __construct(ActiveUsersService $activeUsers)
+    {
+        $this->activeUsers = $activeUsers;
+    }
+
     const AGE_BANDS = [
         'u18'   => 'Under 18',
         'a1824' => '18-24',
@@ -67,8 +75,7 @@ class PanelbookService
     public function targets(): array
     {
         $rows = DB::select("
-            SELECT e.id, e.tag, COUNT(DISTINCT u.user_id) AS members,
-                COUNT(DISTINCT CASE WHEN u.actions > 1 THEN u.user_id END) AS active
+            SELECT e.id, e.tag, COUNT(DISTINCT u.user_id) AS members
             FROM elencotag e
             LEFT JOIN utenti_target ut ON ut.target_id = e.id
             LEFT JOIN t_user_info u ON u.user_id = ut.uid AND u.active = 1 AND u.confirm = 1
@@ -77,7 +84,7 @@ class PanelbookService
         ");
 
         return array_map(function ($r) {
-            return ['id' => (int) $r->id, 'name' => trim($r->tag), 'members' => (int) $r->members, 'active' => (int) $r->active];
+            return ['id' => (int) $r->id, 'name' => trim($r->tag), 'members' => (int) $r->members];
         }, $rows);
     }
 
@@ -101,10 +108,16 @@ class PanelbookService
         $age = "TIMESTAMPDIFF(YEAR, STR_TO_DATE(u.birth_date, '%Y-%m-%d'), CURDATE())";
         $join = '';
         $bindings = [];
+        $activeExpr = '0';
 
         if ($targetId !== null) {
             $join = 'INNER JOIN (SELECT DISTINCT uid FROM utenti_target WHERE target_id = ?) t ON t.uid = u.user_id';
             $bindings[] = $targetId;
+        } else {
+            list($activeSql, $activeBindings) = $this->activeUsers->subquery();
+            $join = "LEFT JOIN ($activeSql) ra ON ra.user_id = u.user_id";
+            $bindings = array_merge($bindings, $activeBindings);
+            $activeExpr = 'CASE WHEN ra.user_id IS NULL THEN 0 ELSE 1 END';
         }
 
         $rows = DB::select("
@@ -122,7 +135,7 @@ class PanelbookService
                 END AS age_band,
                 u.area, u.reg, u.province_id,
                 COUNT(*) AS n,
-                SUM(CASE WHEN u.actions > 1 THEN 1 ELSE 0 END) AS active_n
+                SUM($activeExpr) AS active_n
             FROM t_user_info u
             $join
             WHERE u.active = 1 AND u.confirm = 1
@@ -175,8 +188,8 @@ class PanelbookService
                 'label'     => $label,
                 'count'     => $genders[$id],
                 'pct'       => $this->pct($genders[$id], $total),
-                'active'    => $genderActive[$id],
-                'activePct' => $this->pct($genderActive[$id], $genders[$id]),
+                'active'    => $targetId === null ? $genderActive[$id] : null,
+                'activePct' => $targetId === null ? $this->pct($genderActive[$id], $genders[$id]) : null,
                 // distribuzione per eta' interna al sesso
                 'ages'      => $this->ageRows($cross[$id], $genders[$id], $total, $ages['nd']),
             ];
@@ -194,8 +207,8 @@ class PanelbookService
 
         return [
             'total'     => $total,
-            'active'    => $active,
-            'activePct' => $this->pct($active, $total),
+            'active'    => $targetId === null ? $active : null,
+            'activePct' => $targetId === null ? $this->pct($active, $total) : null,
             'genders'   => $genderRows,
             'ages'      => $this->ageRows($ages, $total, $total, $ages['nd']),
             'areas'     => $this->geoRows($areas, self::AREAS, $total),

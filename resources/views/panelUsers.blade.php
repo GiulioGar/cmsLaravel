@@ -433,8 +433,8 @@
 
  <div class="card panel-users-card panel-stats-card">
     <div class="card-header">
-        <h4 class="mb-0">Utenti attivi ultimi 18 mesi</h4>
-        <small class="text-muted">Utenti attivi e confermati con almeno un'azione negli ultimi 18 mesi</small>
+        <h4 class="mb-0">Utenti attivi ultimi 12 mesi</h4>
+        <small class="text-muted">Panelisti attivi e confermati con almeno un'intervista (completa, screenout o quotafull) negli ultimi 12 mesi, calcolati da oggi</small>
     </div>
 
     <div class="card-body">
@@ -449,9 +449,9 @@
             <div class="pu-stat-hero">
                 <div class="pu-stat-hero-top">
                     <div>
-                        <div class="pu-stat-label">Totale attivi 18 mesi</div>
+                        <div class="pu-stat-label">Totale attivi 12 mesi</div>
                         <div class="pu-stat-main">
-                            <span id="totaleAttivi18MesiValue">0</span>
+                            <span id="totaleAttiviValue">0</span>
                             <span class="pu-stat-main-sub">
                                 / <span id="totalePanelValue">0</span>
                             </span>
@@ -459,13 +459,13 @@
                     </div>
 
                     <div class="pu-stat-percent">
-                        <span id="percentualeAttivi18MesiValue">0</span>%
+                        <span id="percentualeAttiviValue">0</span>%
                     </div>
                 </div>
 
                 <div class="pu-progress-wrap mt-3">
                     <div class="pu-progress-track">
-                        <div id="percentualeAttivi18MesiBar" class="pu-progress-fill pu-progress-fill-total" style="width: 0%;"></div>
+                        <div id="percentualeAttiviBar" class="pu-progress-fill pu-progress-fill-total" style="width: 0%;"></div>
                     </div>
                 </div>
             </div>
@@ -475,11 +475,11 @@
                     <div class="pu-mini-stat pu-mini-stat-male">
                         <div class="pu-mini-head">
                             <span class="pu-mini-title">Uomini</span>
-                            <span class="pu-mini-percent"><span id="percentualeAttivi18MesiUomoValue">0</span>%</span>
+                            <span class="pu-mini-percent"><span id="percentualeAttiviUomoValue">0</span>%</span>
                         </div>
 
                         <div class="pu-mini-value">
-                            <span id="totaleAttivi18MesiUomoValue">0</span>
+                            <span id="totaleAttiviUomoValue">0</span>
                             <span class="pu-mini-sub">
                                 / <span id="totalePanelUomoValue">0</span>
                             </span>
@@ -487,7 +487,7 @@
 
                         <div class="pu-progress-wrap mt-2">
                             <div class="pu-progress-track">
-                                <div id="percentualeAttivi18MesiUomoBar" class="pu-progress-fill pu-progress-fill-male" style="width: 0%;"></div>
+                                <div id="percentualeAttiviUomoBar" class="pu-progress-fill pu-progress-fill-male" style="width: 0%;"></div>
                             </div>
                         </div>
                     </div>
@@ -497,11 +497,11 @@
                     <div class="pu-mini-stat pu-mini-stat-female">
                         <div class="pu-mini-head">
                             <span class="pu-mini-title">Donne</span>
-                            <span class="pu-mini-percent"><span id="percentualeAttivi18MesiDonnaValue">0</span>%</span>
+                            <span class="pu-mini-percent"><span id="percentualeAttiviDonnaValue">0</span>%</span>
                         </div>
 
                         <div class="pu-mini-value">
-                            <span id="totaleAttivi18MesiDonnaValue">0</span>
+                            <span id="totaleAttiviDonnaValue">0</span>
                             <span class="pu-mini-sub">
                                 / <span id="totalePanelDonnaValue">0</span>
                             </span>
@@ -509,7 +509,7 @@
 
                         <div class="pu-progress-wrap mt-2">
                             <div class="pu-progress-track">
-                                <div id="percentualeAttivi18MesiDonnaBar" class="pu-progress-fill pu-progress-fill-female" style="width: 0%;"></div>
+                                <div id="percentualeAttiviDonnaBar" class="pu-progress-fill pu-progress-fill-female" style="width: 0%;"></div>
                             </div>
                         </div>
                     </div>
@@ -965,20 +965,20 @@ function loadActiveSummary() {
                 return;
             }
 
-            $('#totaleAttivi18MesiValue').text(Number(response.totaleAttivi18Mesi).toLocaleString('it-IT'));
+            $('#totaleAttiviValue').text(Number(response.totaleAttivi).toLocaleString('it-IT'));
             $('#totalePanelValue').text(Number(response.totalePanel).toLocaleString('it-IT'));
-            $('#percentualeAttivi18MesiValue').text(response.percentualeAttivi18Mesi);
-            $('#percentualeAttivi18MesiBar').css('width', response.percentualeAttivi18Mesi + '%');
+            $('#percentualeAttiviValue').text(response.percentualeAttivi);
+            $('#percentualeAttiviBar').css('width', response.percentualeAttivi + '%');
 
-            $('#totaleAttivi18MesiUomoValue').text(Number(response.totaleAttivi18MesiUomo).toLocaleString('it-IT'));
+            $('#totaleAttiviUomoValue').text(Number(response.totaleAttiviUomo).toLocaleString('it-IT'));
             $('#totalePanelUomoValue').text(Number(response.totalePanelUomo).toLocaleString('it-IT'));
-            $('#percentualeAttivi18MesiUomoValue').text(response.percentualeAttivi18MesiUomo);
-            $('#percentualeAttivi18MesiUomoBar').css('width', response.percentualeAttivi18MesiUomo + '%');
+            $('#percentualeAttiviUomoValue').text(response.percentualeAttiviUomo);
+            $('#percentualeAttiviUomoBar').css('width', response.percentualeAttiviUomo + '%');
 
-            $('#totaleAttivi18MesiDonnaValue').text(Number(response.totaleAttivi18MesiDonna).toLocaleString('it-IT'));
+            $('#totaleAttiviDonnaValue').text(Number(response.totaleAttiviDonna).toLocaleString('it-IT'));
             $('#totalePanelDonnaValue').text(Number(response.totalePanelDonna).toLocaleString('it-IT'));
-            $('#percentualeAttivi18MesiDonnaValue').text(response.percentualeAttivi18MesiDonna);
-            $('#percentualeAttivi18MesiDonnaBar').css('width', response.percentualeAttivi18MesiDonna + '%');
+            $('#percentualeAttiviDonnaValue').text(response.percentualeAttiviDonna);
+            $('#percentualeAttiviDonnaBar').css('width', response.percentualeAttiviDonna + '%');
 
             $('#activeSummaryBox').removeClass('d-none');
         },

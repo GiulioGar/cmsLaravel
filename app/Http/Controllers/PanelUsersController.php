@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Log;
 use Yajra\DataTables\Facades\DataTables;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Carbon\Carbon;
+use App\Services\ActiveUsersService;
 
 class PanelUsersController extends Controller
 {
@@ -174,79 +175,51 @@ public function getPanelStats(Request $request)
     ]);
 }
 
-public function getActiveSummary()
+public function getActiveSummary(ActiveUsersService $activeUsersService)
 {
-    $cutoffDate = now()->subMonths(18);
-
     /*
-     * Subquery: utenti con almeno un evento negli ultimi 18 mesi
-     * DISTINCT evita duplicati per user_id
+     * Attivi = intervista negli ultimi 12 mesi (definizione unica in ActiveUsersService),
+     * aggregati direttamente in SQL per genere.
      */
-    $recentActiveUsers = DB::table('t_user_history')
-        ->select('user_id')
-        ->where('event_date', '>=', $cutoffDate)
-        ->distinct();
+    list($activeSql, $activeBindings) = $activeUsersService->subquery();
 
-    /*
-     * Una sola query:
-     * - prende tutti gli utenti attivi/confermati
-     * - marca con flag chi ha avuto attività negli ultimi 18 mesi
-     */
-    $users = DB::table('t_user_info as u')
-        ->leftJoinSub($recentActiveUsers, 'ra', function ($join) {
-            $join->on('u.user_id', '=', 'ra.user_id');
-        })
-        ->where('u.active', 1)
-        ->where('u.confirm', 1)
-        ->select([
-            'u.gender',
-            DB::raw('CASE WHEN ra.user_id IS NULL THEN 0 ELSE 1 END as is_active_18'),
-        ])
-        ->get();
+    $rows = DB::select("
+        SELECT u.gender,
+               COUNT(*) AS panel,
+               SUM(CASE WHEN ra.user_id IS NULL THEN 0 ELSE 1 END) AS attivi
+        FROM t_user_info u
+        LEFT JOIN ($activeSql) ra ON ra.user_id = u.user_id
+        WHERE u.active = 1 AND u.confirm = 1
+        GROUP BY u.gender
+    ", $activeBindings);
 
-    /*
-     * Conteggi in collection
-     */
-    $totalePanel = $users->count();
+    $panel = ['tot' => 0, 1 => 0, 2 => 0];
+    $attivi = ['tot' => 0, 1 => 0, 2 => 0];
+    foreach ($rows as $r) {
+        $panel['tot'] += (int) $r->panel;
+        $attivi['tot'] += (int) $r->attivi;
+        if ((int) $r->gender === 1 || (int) $r->gender === 2) {
+            $panel[(int) $r->gender] += (int) $r->panel;
+            $attivi[(int) $r->gender] += (int) $r->attivi;
+        }
+    }
 
-    $totalePanelUomo = $users->where('gender', 1)->count();
-    $totalePanelDonna = $users->where('gender', 2)->count();
-
-    $totaleAttivi18Mesi = $users->where('is_active_18', 1)->count();
-
-    $totaleAttivi18MesiUomo = $users
-        ->where('gender', 1)
-        ->where('is_active_18', 1)
-        ->count();
-
-    $totaleAttivi18MesiDonna = $users
-        ->where('gender', 2)
-        ->where('is_active_18', 1)
-        ->count();
-
-    $percentualeAttivi18Mesi = ($totalePanel > 0)
-        ? round(($totaleAttivi18Mesi / $totalePanel) * 100, 1)
-        : 0;
-
-    $percentualeAttivi18MesiUomo = ($totalePanelUomo > 0)
-        ? round(($totaleAttivi18MesiUomo / $totalePanelUomo) * 100, 1)
-        : 0;
-
-    $percentualeAttivi18MesiDonna = ($totalePanelDonna > 0)
-        ? round(($totaleAttivi18MesiDonna / $totalePanelDonna) * 100, 1)
-        : 0;
+    $pct = function ($part, $base) {
+        return $base > 0 ? round($part / $base * 100, 1) : 0;
+    };
 
     return response()->json([
         'success' => true,
-        'totalePanel' => $totalePanel,
-        'totalePanelUomo' => $totalePanelUomo,
-        'totalePanelDonna' => $totalePanelDonna,
-        'totaleAttivi18Mesi' => $totaleAttivi18Mesi,
-        'totaleAttivi18MesiUomo' => $totaleAttivi18MesiUomo,
-        'totaleAttivi18MesiDonna' => $totaleAttivi18MesiDonna,
-        'percentualeAttivi18Mesi' => $percentualeAttivi18Mesi,
-        'percentualeAttivi18MesiUomo' => $percentualeAttivi18MesiUomo,
-        'percentualeAttivi18MesiDonna' => $percentualeAttivi18MesiDonna,
+        'mesi' => ActiveUsersService::MONTHS,
+        'totalePanel' => $panel['tot'],
+        'totalePanelUomo' => $panel[1],
+        'totalePanelDonna' => $panel[2],
+        'totaleAttivi' => $attivi['tot'],
+        'totaleAttiviUomo' => $attivi[1],
+        'totaleAttiviDonna' => $attivi[2],
+        'percentualeAttivi' => $pct($attivi['tot'], $panel['tot']),
+        'percentualeAttiviUomo' => $pct($attivi[1], $panel[1]),
+        'percentualeAttiviDonna' => $pct($attivi[2], $panel[2]),
     ]);
 }
 

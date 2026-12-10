@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
+use App\Services\ActiveUsersService;
 
 class DashboardController extends Controller
 {
@@ -39,16 +40,22 @@ class DashboardController extends Controller
         $totalUsers = $resultTotalUsers[0]->total_users ?? 0;
 
         /**
-         * 4) Utenti attivi (actions > 1)
+         * 4) Utenti attivi: intervista negli ultimi 12 mesi (ActiveUsersService),
+         *    totale e per genere in una sola query
          */
-        $resultActiveUsers = DB::select("
-            SELECT COUNT(*) AS active_users
-            FROM t_user_info
-            WHERE active = 1
-              AND confirm = 1
-              AND actions > 1
-        ");
-        $activeUsers = $resultActiveUsers[0]->active_users ?? 0;
+        list($activeSql, $activeBindings) = app(ActiveUsersService::class)->subquery();
+        $activeGenderResults = DB::select("
+            SELECT u.gender, COUNT(*) AS active_total
+            FROM t_user_info u
+            INNER JOIN ($activeSql) ra ON ra.user_id = u.user_id
+            WHERE u.active = 1
+              AND u.confirm = 1
+            GROUP BY u.gender
+        ", $activeBindings);
+        $activeUsers = 0;
+        foreach ($activeGenderResults as $row) {
+            $activeUsers += (int) $row->active_total;
+        }
 
         // Calcolo percentuale attivi
         $activePercentage = ($totalUsers > 0)
@@ -83,15 +90,7 @@ class DashboardController extends Controller
         $activeMen = 0;
         $activeWomen = 0;
 
-        $activeGenderResults = DB::select("
-            SELECT gender, COUNT(*) AS active_total
-            FROM t_user_info
-            WHERE active = 1
-              AND confirm = 1
-              AND actions > 1
-            GROUP BY gender
-        ");
-
+        // $activeGenderResults calcolato al punto 4
         foreach ($activeGenderResults as $row) {
             if ($row->gender == 1) {
                 $activeMen = $row->active_total;

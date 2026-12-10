@@ -143,7 +143,7 @@ body {
                         <div class="kpi-card-main">
                             <span class="kpi-card-label">Utenti attivi</span>
                             <div class="kpi-card-value">{{ number_format($activePercentage, 2, ',', '.') }}%</div>
-                            <div class="kpi-card-caption">{{ number_format($activeUsers, 0, ',', '.') }} su totale</div>
+                            <div class="kpi-card-caption">{{ number_format($activeUsers, 0, ',', '.') }} con un'intervista negli ultimi 12 mesi</div>
                         </div>
                     </div>
                 </div>

@@ -55,7 +55,7 @@
             <div class="kpi"><span>Panel totale</span><strong>{{ $n($d['total']) }}</strong><small>panelisti attivi e confermati</small></div>
         @endif
         @unless($isTarget)
-            <div class="kpi kpi--main"><span>Utenti attivi</span><strong>{{ $p($d['activePct']) }}</strong><small>del panel · più di 1 azione</small></div>
+            <div class="kpi kpi--main"><span>Utenti attivi</span><strong>{{ $p($d['activePct']) }}</strong><small>del panel · intervista negli ultimi 12 mesi</small></div>
         @endunless
         @foreach([2, 1] as $gid)
             <div class="kpi"><span><i class="{{ $genderIcons[$gid] }}"></i> {{ $genders[$gid]['label'] }}</span><strong>{{ $p($genders[$gid]['pct']) }}</strong><small>{{ $isTarget ? 'del target' : 'del panel' }}</small></div>
