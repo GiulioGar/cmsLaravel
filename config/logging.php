@@ -54,6 +54,14 @@ return [
             'days' => 14,
         ],
 
+        // Webhook Cint Exchange: una riga per messaggio, separata da laravel.log (14 giorni)
+        'cint_exchange' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/cint-exchange.log'),
+            'level' => 'info',
+            'days' => 14,
+        ],
+
         'slack' => [
             'driver' => 'slack',
             'url' => env('LOG_SLACK_WEBHOOK_URL'),

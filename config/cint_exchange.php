@@ -38,19 +38,45 @@ return [
     | Webhook Feed (X-Lucid-Signature, ECDSA SHA-256). La Hash Key SHA-1 NON si usa qui.
     */
     'webhook' => [
-        // Chiavi pubbliche restituite dalla creazione della sottoscrizione (prossima fase).
-        // Formato: [['id' => '<ID chiave completo>', 'public_key' => '<PEM o DER base64>'], ...]
-        // Durante una rotazione restano configurate entrambe. Vuoto => ogni webhook viene rifiutato.
-        'public_keys' => [],
+        // Le chiavi pubbliche NON si configurano qui: arrivano dalla GET autenticata della
+        // sottoscrizione e restano nella cache Laravel (WebhookKeyRing).
 
-        // Eta' massima della firma (secondi). Cint non documenta la cadenza dei retry:
-        // finestra ampia, la protezione dai replay e' data anche dal vincolo di unicita'.
-        'timestamp_tolerance' => 900,
+        // Eta' massima della firma (secondi). FAQ Cint: retry con back-off esponenziale fino a
+        // 24 ore, poi la sottoscrizione viene cancellata. 25 ore per non rifiutare un retry
+        // legittimo; un replay non fa danni perche' l'upsert ignora i messaggi non piu' recenti.
+        'timestamp_tolerance' => 90000,
 
         // Tolleranza per orologi disallineati (firma "nel futuro").
         'future_skew' => 60,
 
-        // Allineare a payload_max_size_mb della sottoscrizione (default Cint 8 MB) + margine.
+        // Margine sopra subscription.payload_max_size_mb.
         'max_payload_mb' => 10,
+
+        // Intervallo minimo (secondi) tra due aggiornamenti delle chiavi provocati dai webhook.
+        'key_refresh_interval' => 300,
+
+        // Una chiave non piu' restituita da Cint resta valida per questo tempo (rotazione + retry).
+        'key_retention' => 90000,
+
+        // URL pubblico HTTPS comunicato a Cint: il ponte cms_tr/webhook.php, MAI un indirizzo del CMS.
+        // Obbligatorio per creare la sottoscrizione (nessun default).
+        'callback_url' => env('CINT_EXCHANGE_CALLBACK_URL'),
+    ],
+
+    /*
+    | Sottoscrizione Feed Opportunities (creata solo a mano: php artisan cint-exchange:subscription).
+    */
+    'subscription' => [
+        // Formato locale del Feed (es. eng_us, eng_gb). ita_it da confermare al primo test reale.
+        'country_language' => env('CINT_EXCHANGE_FEED_COUNTRY_LANGUAGE', 'ita_it'),
+
+        // 5 MB (range Cint 4-32, default 8): resta sotto il post_max_size di default di PHP (8M).
+        'payload_max_size_mb' => 5,
+
+        // Range Cint 1000-10000, default 1000.
+        'payload_max_survey_count' => 1000,
+
+        // Range Cint 5-30, default 15: le variazioni si accumulano in meno messaggi.
+        'send_interval_seconds' => 25,
     ],
 ];

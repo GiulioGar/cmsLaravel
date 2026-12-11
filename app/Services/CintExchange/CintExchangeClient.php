@@ -65,11 +65,62 @@ class CintExchangeClient
      *
      * @throws ConnectionException timeout o rete
      */
-    public function request(string $method, string $path, array $query = []): Response
+    public function request(string $method, string $path, array $query = [], array $json = null): Response
     {
         $url = rtrim((string) $this->config['api_url'], '/') . '/' . ltrim($path, '/');
+        $options = $query ? ['query' => $query] : [];
+        if ($json !== null) {
+            $options['json'] = $json;
+        }
 
-        return $this->http()->send(strtoupper($method), $url, $query ? ['query' => $query] : []);
+        return $this->http()->send(strtoupper($method), $url, $options);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Sottoscrizione Feed Opportunities (una per supplier code; POST crea o sostituisce)
+    |--------------------------------------------------------------------------
+    */
+
+    public function getOpportunitiesSubscription(bool $withSurveys = false): Response
+    {
+        return $this->request('GET', $this->subscriptionPath(), $withSurveys ? ['surveys' => 'true'] : []);
+    }
+
+    public function createOpportunitiesSubscription(array $body): Response
+    {
+        return $this->request('POST', $this->subscriptionPath(), [], $body);
+    }
+
+    public function deleteOpportunitiesSubscription(): Response
+    {
+        return $this->request('DELETE', $this->subscriptionPath());
+    }
+
+    /** Body della sottoscrizione: solo mercato configurato, quote e qualificazioni incluse. */
+    public function opportunitiesSubscriptionBody(string $callbackUrl): array
+    {
+        $sub = isset($this->config['subscription']) ? (array) $this->config['subscription'] : [];
+
+        return [
+            'callback'                 => $callbackUrl,
+            'include_quotas'           => true,
+            'payload_max_size_mb'      => (int) ($sub['payload_max_size_mb'] ?? 5),
+            'payload_max_survey_count' => (int) ($sub['payload_max_survey_count'] ?? 1000),
+            'send_interval_seconds'    => (int) ($sub['send_interval_seconds'] ?? 25),
+            'opportunities'            => [
+                ['country_language' => ['eq' => (string) ($sub['country_language'] ?? 'ita_it')]],
+            ],
+        ];
+    }
+
+    private function subscriptionPath(): string
+    {
+        if ($this->blank('supplier_code')) {
+            throw new \RuntimeException('CINT_EXCHANGE_SUPPLIER_CODE non configurato.');
+        }
+
+        return 'supply/opportunities/v1/subscriptions/' . rawurlencode(trim((string) $this->config['supplier_code']));
     }
 
     /**

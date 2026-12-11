@@ -59,5 +59,11 @@ class RouteServiceProvider extends ServiceProvider
         RateLimiter::for('api', function (Request $request) {
             return Limit::perMinute(60);
         });
+
+        // Webhook Cint Exchange: limite per IP (quello "api" e' unico per tutti i client e
+        // chiunque potrebbe esaurirlo facendo ricevere 429 a Cint). Cint invia ogni 25 secondi.
+        RateLimiter::for('cint_webhook', function (Request $request) {
+            return Limit::perMinute(120)->by('cint_webhook|' . $request->ip());
+        });
     }
 }

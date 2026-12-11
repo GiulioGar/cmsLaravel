@@ -7,8 +7,15 @@ namespace App\Services\CintExchange;
  *
  * Formato: t:<unix>,v1:<id chiave>:<firma>[,v1:<id chiave>:<firma>...]
  * Testo firmato: <timestamp> . "." . <body grezzo>, SHA-256 + ECDSA (KMS ECDSA_SHA_256).
+ * Hash UNICO: la doc dice "SHA256 sum -> message digest -> ECDSA verify"; con KMS (MessageType
+ * DIGEST o RAW) la firma ECDSA copre SHA256(testo) una sola volta, che e' esattamente cio' che
+ * openssl_verify(testo, ..., SHA256) verifica. Passare a openssl_verify il digest gia' calcolato
+ * sarebbe un doppio hash: non viene MAI accettato, solo riconosciuto nel motivo del rifiuto
+ * (invalid_signature_double_hash) per diagnosticare il primo messaggio reale.
  * Firma: DER in base64url (accettato anche base64 standard).
- * Basta una firma v1 valida con una chiave nota (rotazione: vecchia + nuova chiave).
+ * Basta una firma v1 valida con una qualunque chiave in cache (rotazione: vecchia + nuova chiave).
+ * L'ID chiave dell'header non serve a selezionare la chiave (il campo ID della risposta Cint
+ * non e' documentato): viene solo registrato nei log.
  */
 class WebhookSignatureVerifier
 {
@@ -27,7 +34,7 @@ class WebhookSignatureVerifier
     public function __construct(WebhookKeyRing $keys, int $tolerance = null, int $futureSkew = null)
     {
         $this->keys = $keys;
-        $this->tolerance = $tolerance !== null ? $tolerance : (int) config('cint_exchange.webhook.timestamp_tolerance', 900);
+        $this->tolerance = $tolerance !== null ? $tolerance : (int) config('cint_exchange.webhook.timestamp_tolerance', 90000);
         $this->futureSkew = $futureSkew !== null ? $futureSkew : (int) config('cint_exchange.webhook.future_skew', 60);
     }
 
@@ -71,42 +78,87 @@ class WebhookSignatureVerifier
             return $this->fail('timestamp_in_future', $timestamp, count($signatures));
         }
 
-        if ($this->keys->isEmpty()) {
-            return $this->fail('no_public_keys', $timestamp, count($signatures));
+        $v1 = [];
+        foreach ($signatures as $sig) {
+            if ($sig['version'] === self::SUPPORTED_VERSION) {
+                $der = base64_decode(strtr($sig['signature'], '-_', '+/'), true);
+                $v1[] = $sig + ['der' => ($der === false ? '' : $der)];
+            }
+        }
+        if (!$v1) {
+            return $this->fail('unsupported_version', $timestamp, count($signatures));
         }
 
         $signed = $timestamp . '.' . $body;
-        $knownKey = false;
+        $result = $this->check($signed, $v1, $timestamp, count($signatures));
 
-        foreach ($signatures as $sig) {
-            if ($sig['version'] !== self::SUPPORTED_VERSION) {
+        // Chiave mancante o diversa (prima consegna, rotazione, cache svuotata): rilegge le chiavi
+        // da Cint, al massimo una volta per intervallo, e riprova.
+        if (in_array($result['reason'], ['no_public_keys', 'invalid_signature'], true)
+            && $this->keys->refresh()['status'] === WebhookKeyRing::REFRESHED) {
+            $result = $this->check($signed, $v1, $timestamp, count($signatures));
+        }
+
+        return $result;
+    }
+
+    private function check(string $signed, array $v1, int $timestamp, int $count): array
+    {
+        $keys = $this->keys->keys();
+        if (!$keys) {
+            return $this->fail('no_public_keys', $timestamp, $count);
+        }
+
+        $tried = [];
+        foreach ($v1 as $sig) {
+            if ($sig['der'] === '') {
                 continue;
             }
+            foreach ($keys as $key) {
+                if (openssl_verify($signed, $sig['der'], $key['key'], OPENSSL_ALGO_SHA256) === 1) {
+                    self::clearOpensslErrors();
 
-            $key = $this->keys->find($sig['key_id']);
-            if ($key === null) {
-                continue;
-            }
-            $knownKey = true;
-
-            $der = base64_decode(strtr($sig['signature'], '-_', '+/'), true);
-            if ($der !== false && $der !== '' && openssl_verify($signed, $der, $key['key'], OPENSSL_ALGO_SHA256) === 1) {
-                return [
-                    'ok'              => true,
-                    'reason'          => 'verified',
-                    'timestamp'       => $timestamp,
-                    'key_id'          => $key['id'],
-                    'version'         => $sig['version'],
-                    'signature_count' => count($signatures),
-                ];
+                    return [
+                        'ok'              => true,
+                        'reason'          => 'verified',
+                        'timestamp'       => $timestamp,
+                        'key_id'          => $sig['key_id'],
+                        'key_fingerprint' => substr($key['fingerprint'], 0, 16),
+                        'version'         => $sig['version'],
+                        'signature_count' => $count,
+                    ];
+                }
+                $tried[] = [$sig['der'], $key['key']];
             }
         }
 
+        $reason = 'invalid_signature';
+        if ($tried && $this->matchesDoubleHash($signed, $tried)) {
+            $reason = 'invalid_signature_double_hash'; // solo diagnostica: resta un rifiuto
+        }
+        self::clearOpensslErrors();
+
+        return $this->fail($reason, $timestamp, $count);
+    }
+
+    private static function clearOpensslErrors()
+    {
         while (openssl_error_string() !== false) {
             // svuota la coda errori OpenSSL per non sporcare altre operazioni
         }
+    }
 
-        return $this->fail($knownKey ? 'invalid_signature' : 'unknown_key', $timestamp, count($signatures));
+    /** True se la firma copre SHA256(SHA256(testo)): schema NON conforme, mai accettato. */
+    private function matchesDoubleHash(string $signed, array $tried): bool
+    {
+        $digest = hash('sha256', $signed, true);
+        foreach ($tried as $pair) {
+            if (openssl_verify($digest, $pair[0], $pair[1], OPENSSL_ALGO_SHA256) === 1) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function fail(string $reason, int $timestamp = null, int $count = 0): array
@@ -116,6 +168,7 @@ class WebhookSignatureVerifier
             'reason'          => $reason,
             'timestamp'       => $timestamp,
             'key_id'          => null,
+            'key_fingerprint' => null,
             'version'         => null,
             'signature_count' => $count,
         ];
