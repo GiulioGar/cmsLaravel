@@ -144,6 +144,10 @@
 .ps-script--hangul     { --ps-script: #4338ca; --ps-script-bg: #eceafd; }
 .ps-script--devanagari { --ps-script: #a16207; --ps-script-bg: #fbf3df; }
 .ps-script--thai       { --ps-script: #0f766e; --ps-script-bg: #e2f5f2; }
+.ps-script--georgian   { --ps-script: #9f1239; --ps-script-bg: #fce7ee; }
+.ps-script--armenian   { --ps-script: #c2410c; --ps-script-bg: #fdeee5; }
+.ps-script--bengali    { --ps-script: #15803d; --ps-script-bg: #e6f6ec; }
+.ps-script--tamil      { --ps-script: #6d28d9; --ps-script-bg: #f1ebfd; }
 
 .ps-empty { padding: 1.5rem; text-align: center; color: var(--ps-muted); }
 .ps-footnote { margin: 1rem .1rem 0; font-size: .74rem; color: var(--ps-muted); }

@@ -67,6 +67,7 @@ class PrimisLanguagesServiceTest extends TestCase
         $this->touchFiles([
             'Resources.properties', 'Resources_it.properties', 'Resources_ru.properties',
             'Resources_uk.properties', 'Resources_ar.properties', 'Resources_xx.properties',
+            'Resources_kk.properties', 'Resources_uz.properties',
         ]);
 
         $service = new PrimisLanguagesService();
@@ -74,8 +75,8 @@ class PrimisLanguagesServiceTest extends TestCase
         $byKey = array_column($summary, null, 'key');
 
         $this->assertSame(['latin', 'cyrillic', 'arabic'], array_column($summary, 'key'));
-        $this->assertSame(2, $byKey['latin']['count']);
-        $this->assertSame(2, $byKey['cyrillic']['count']);
+        $this->assertSame(3, $byKey['latin']['count']);    // en, it, uz
+        $this->assertSame(3, $byKey['cyrillic']['count']); // ru, uk, kk
         $this->assertTrue($byKey['arabic']['rtl']);
         $this->assertFalse($byKey['cyrillic']['rtl']);
     }

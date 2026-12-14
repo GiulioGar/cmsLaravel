@@ -53,6 +53,27 @@ class PrimisLanguagesService
         'uk' => ['Ucraino', 'Українська', 'ua'],
         'vi' => ['Vietnamita', 'Tiếng Việt', 'vn'],
         'zh' => ['Cinese', '中文', 'cn'],
+        // Asia centrale, Caucaso, Balcani, Medio Oriente e altre lingue probabili
+        'az' => ['Azero', 'Azərbaycan', 'az'],
+        'be' => ['Bielorusso', 'Беларуская', 'by'],
+        'bn' => ['Bengalese', 'বাংলা', 'bd'],
+        'bs' => ['Bosniaco', 'Bosanski', 'ba'],
+        'fa' => ['Persiano', 'فارسی', 'ir'],
+        'ga' => ['Irlandese', 'Gaeilge', 'ie'],
+        'hy' => ['Armeno', 'Հայերեն', 'am'],
+        'is' => ['Islandese', 'Íslenska', 'is'],
+        'ka' => ['Georgiano', 'ქართული', 'ge'],
+        'kk' => ['Kazako', 'Қазақша', 'kz'],
+        'ky' => ['Kirghiso', 'Кыргызча', 'kg'],
+        'mk' => ['Macedone', 'Македонски', 'mk'],
+        'mn' => ['Mongolo', 'Монгол', 'mn'],
+        'mt' => ['Maltese', 'Malti', 'mt'],
+        'sq' => ['Albanese', 'Shqip', 'al'],
+        'ta' => ['Tamil', 'தமிழ்', 'in'],
+        'tg' => ['Tagico', 'Тоҷикӣ', 'tj'],
+        'tk' => ['Turkmeno', 'Türkmençe', 'tm'],
+        'ur' => ['Urdu', 'اردو', 'pk'],
+        'uz' => ['Uzbeko', 'Oʻzbekcha', 'uz'],
     ];
 
     // sistema di scrittura => [etichetta, glifo d'esempio, da destra a sinistra]
@@ -67,6 +88,10 @@ class PrimisLanguagesService
         'hangul'     => ['Hangul', '한', false],
         'devanagari' => ['Devanagari', 'अ', false],
         'thai'       => ['Thai', 'ก', false],
+        'georgian'   => ['Georgiano', 'ქ', false],
+        'armenian'   => ['Armeno', 'Հհ', false],
+        'bengali'    => ['Bengalese', 'অ', false],
+        'tamil'      => ['Tamil', 'த', false],
     ];
 
     // lingue non in alfabeto latino (tutte le altre lingue note sono latine)
@@ -75,6 +100,11 @@ class PrimisLanguagesService
         'bg' => 'cyrillic', 'ru' => 'cyrillic', 'sr' => 'cyrillic', 'uk' => 'cyrillic',
         'el' => 'greek', 'zh' => 'han', 'ja' => 'japanese', 'ko' => 'hangul',
         'hi' => 'devanagari', 'th' => 'thai',
+        // uzbeko, azero e turkmeno: alfabeto latino ufficiale
+        'be' => 'cyrillic', 'kk' => 'cyrillic', 'ky' => 'cyrillic', 'mk' => 'cyrillic',
+        'mn' => 'cyrillic', 'tg' => 'cyrillic',
+        'fa' => 'arabic', 'ur' => 'arabic',
+        'ka' => 'georgian', 'hy' => 'armenian', 'bn' => 'bengali', 'ta' => 'tamil',
     ];
 
     /**
