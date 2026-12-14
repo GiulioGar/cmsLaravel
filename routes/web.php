@@ -186,6 +186,11 @@ Route::middleware(['auth.custom'])->group(function () {
             ->middleware('throttle:6,1')->name('cintExchange.testConnection');
 
     // ============================================
+    // TOOLS - Primis Settings (impostazioni Primis in sola lettura: lingue disponibili)
+    // ============================================
+        Route::get('/primisSettings', [\App\Http\Controllers\PrimisSettingsController::class, 'index'])->name('primisSettings.index');
+
+    // ============================================
     // PANEL - Gestione Utenti
     // ============================================
 

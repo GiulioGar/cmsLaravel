@@ -41,6 +41,11 @@
                             <i class="bi bi-boxes align-middle"></i> <span class="align-middle">Concept Tool</span>
                         </a>
                     </li>
+                    <li class="sidebar-item {{ request()->routeIs('primisSettings.*') ? 'active' : '' }}">
+                        <a class="sidebar-link" href="{{ route('primisSettings.index') }}">
+                            <i class="bi bi-sliders align-middle"></i> <span class="align-middle">Primis Settings</span>
+                        </a>
+                    </li>
                     <li class="sidebar-item">
                         <a class="sidebar-link" href="http://mailer.interactive-mr.com/admin/mailer.php" target="_blank">
                             <i class="bi bi-envelope align-middle"></i> <span class="align-middle">MAILER</span>
