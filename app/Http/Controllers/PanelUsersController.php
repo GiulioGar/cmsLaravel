@@ -16,6 +16,17 @@ class PanelUsersController extends Controller
     /** Contatore lookup DNS live gia' eseguiti in questa richiesta (vedi domainHasValidMx). */
     private $emailDomainMxChecksUsed = 0;
 
+    /**
+     * Eventi di t_user_history sommati in t_user_info.actions dal sync:
+     * solo azioni eseguite davvero dall'utente (interviste + riscatto premi).
+     * Bonus, riattivazioni, correzioni, ban ecc. non contano.
+     */
+    const COUNTED_ACTION_EVENTS = [
+        'interview_complete', 'interview_complete_cint',
+        'interview_screenout', 'interview_quotafull',
+        'withdraw',
+    ];
+
         public function index()
         {
             $annoSelezionato = now()->year;
@@ -34,9 +45,9 @@ class PanelUsersController extends Controller
 
 /**
  * Sincronizza t_user_info.actions con le nuove righe di t_user_history
- * accumulate dall'ultimo click. Esclude eventi di sistema/registrazione
- * (coerente con l'esclusione usata in getInactiveSummary() e nel modulo
- * Recruitment). Scrittura a blocchi con LOW_PRIORITY per non bloccare
+ * accumulate dall'ultimo click. Somma solo COUNTED_ACTION_EVENTS
+ * (lista di inclusione: un nuovo tipo di evento admin non viene contato
+ * per errore). Scrittura a blocchi con LOW_PRIORITY per non bloccare
  * a lungo le altre pagine che leggono t_user_info/t_user_history (MyISAM,
  * lock a livello di tabella).
  */
@@ -54,10 +65,7 @@ public function syncActions(Request $request)
     try {
         $startedAt = microtime(true);
 
-        $excludedEvents = [
-            'BAN', 'MALUS QUALITA', 'Malus', 'PREMIO REVOCATO', 'PREMIO RIPRISTINATO', 'livelli_rimossi',
-            'subscribe', 'unsubscribe',
-        ];
+        $countedEvents = self::COUNTED_ACTION_EVENTS;
 
         $state = DB::table('t_recruitment_actions_sync')->first();
         $currentMaxId = (int) (DB::table('t_user_history')->max('id') ?? 0);
@@ -100,7 +108,7 @@ public function syncActions(Request $request)
 
         $chunkSize = 5000;
         $maxRowsPerRun = 300000; // tetto di sicurezza per non far scadere la richiesta HTTP
-        $placeholders = implode(',', array_fill(0, count($excludedEvents), '?'));
+        $placeholders = implode(',', array_fill(0, count($countedEvents), '?'));
 
         $cursor = $lastId;
         $processedRows = 0;
@@ -114,11 +122,11 @@ public function syncActions(Request $request)
                     SELECT user_id, COUNT(*) as cnt
                     FROM t_user_history
                     WHERE id > ? AND id <= ?
-                      AND event_type NOT IN ($placeholders)
+                      AND event_type IN ($placeholders)
                     GROUP BY user_id
                 ) h ON h.user_id = u.user_id
                 SET u.actions = u.actions + h.cnt
-            ", array_merge([$cursor, $chunkEnd], $excludedEvents));
+            ", array_merge([$cursor, $chunkEnd], $countedEvents));
 
             $processedRows += ($chunkEnd - $cursor);
             $cursor = $chunkEnd;
@@ -133,7 +141,7 @@ public function syncActions(Request $request)
         $summary = DB::table('t_user_history')
             ->where('id', '>', $lastId)
             ->where('id', '<=', $cursor)
-            ->whereNotIn('event_type', $excludedEvents)
+            ->whereIn('event_type', $countedEvents)
             ->selectRaw('COUNT(*) as rows_count, COUNT(DISTINCT user_id) as users_count')
             ->first();
 
