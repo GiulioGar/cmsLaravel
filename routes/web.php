@@ -180,6 +180,10 @@ Route::middleware(['auth.custom'])->group(function () {
     // PARTNERSHIP - Cint Exchange (Feed API Cint): Dashboard + Configurazione
     // ============================================
         Route::get('/cintExchange', [\App\Http\Controllers\CintExchangeController::class, 'index'])->name('cintExchange.index');
+        Route::get('/cintExchange/opportunita', [\App\Http\Controllers\CintExchangeController::class, 'opportunita'])->name('cintExchange.opportunita');
+        Route::get('/cintExchange/opportunita/lista', [\App\Http\Controllers\CintExchangeController::class, 'opportunitaLista'])->name('cintExchange.opportunita.lista');
+        Route::get('/cintExchange/opportunita/{surveyId}', [\App\Http\Controllers\CintExchangeController::class, 'opportunitaDettaglio'])
+            ->where('surveyId', '[0-9]{1,18}')->name('cintExchange.opportunita.dettaglio');
         Route::get('/cintExchange/configurazione', [\App\Http\Controllers\CintExchangeController::class, 'configurazione'])->name('cintExchange.configurazione');
         // chiamata reale verso Cint: POST (CSRF) e max 6 test al minuto
         Route::post('/cintExchange/configurazione/test', [\App\Http\Controllers\CintExchangeController::class, 'testConnection'])

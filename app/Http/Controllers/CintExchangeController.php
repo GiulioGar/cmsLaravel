@@ -3,20 +3,24 @@
 namespace App\Http\Controllers;
 
 use App\Services\CintExchange\CintExchangeClient;
+use App\Services\CintExchange\OpportunityBrowser;
+use App\Services\CintExchange\OpportunityPresenter;
+use Carbon\Carbon;
+use Illuminate\Http\Request;
 
 /**
  * Cint Exchange (Feed API Cint) - macro area Partnership.
  *
- * Disponibili: Dashboard (solo struttura) e Configurazione (riepilogo
- * impostazioni da .env + test connessione). Nessun webhook, sottoscrizione
- * o tabella. Indipendente dalla precedente integrazione Cint.
+ * Disponibili: Dashboard (solo struttura), Opportunita' (sondaggi ricevuti dal Feed,
+ * sola lettura dal DB) e Configurazione (riepilogo .env + test connessione).
+ * Indipendente dalla precedente integrazione Cint.
  */
 class CintExchangeController extends Controller
 {
     /** Sottosezioni previste; 'route' = null => non ancora disponibile. */
     const SECTIONS = [
         'dashboard'      => ['label' => 'Dashboard',      'icon' => 'bi-speedometer2',     'route' => 'cintExchange.index'],
-        'opportunita'    => ['label' => 'Opportunità',    'icon' => 'bi-lightning-charge', 'route' => null],
+        'opportunita'    => ['label' => 'Opportunità',    'icon' => 'bi-lightning-charge', 'route' => 'cintExchange.opportunita'],
         'partecipazioni' => ['label' => 'Partecipazioni', 'icon' => 'bi-people',           'route' => null],
         'qualificazioni' => ['label' => 'Qualificazioni', 'icon' => 'bi-funnel',           'route' => null],
         'configurazione' => ['label' => 'Configurazione', 'icon' => 'bi-gear',             'route' => 'cintExchange.configurazione'],
@@ -61,5 +65,72 @@ class CintExchangeController extends Controller
     public function testConnection(CintExchangeClient $client)
     {
         return response()->json($client->testConnection());
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Opportunita' (sola lettura da cint_exchange_surveys, popolata dal webhook)
+    |--------------------------------------------------------------------------
+    */
+
+    public function opportunita(Request $request, OpportunityBrowser $browser)
+    {
+        return view('cintExchange-opportunita', [
+            'sections' => self::SECTIONS,
+            'current'  => 'opportunita',
+            'filters'  => $browser->filters($request->query()),
+            'clients'  => $browser->clients(),
+            'sorts'    => OpportunityBrowser::SORTS,
+            'states'   => OpportunityBrowser::STATES,
+        ]);
+    }
+
+    /** AJAX: schede + indicatori. "Aggiorna sondaggi" rilegge solo il database, mai le API. */
+    public function opportunitaLista(Request $request, OpportunityBrowser $browser, OpportunityPresenter $presenter)
+    {
+        $filters = $browser->filters($request->query());
+        $page = $browser->paginate($filters);
+        $cards = [];
+        foreach ($page->items() as $row) {
+            $cards[] = $presenter->card($row);
+        }
+
+        return response()->json([
+            'html'      => view('partials.cint-opportunity-cards', ['cards' => $cards, 'page' => $page])->render(),
+            'kpis'      => $this->formatKpis($browser->kpis()),
+            'clients'   => $browser->clients(),
+            'total'     => $page->total(),
+            'page'      => $page->currentPage(),
+            'loaded_at' => now()->format('H:i:s'),
+        ]);
+    }
+
+    /** AJAX: contenuto della modale (tab Dettagli e Campione). */
+    public function opportunitaDettaglio(int $surveyId, OpportunityBrowser $browser, OpportunityPresenter $presenter)
+    {
+        $row = $browser->find($surveyId);
+        if (!$row) {
+            return response()->json(['message' => 'Sondaggio non trovato.'], 404);
+        }
+        $survey = $presenter->detail($row);
+
+        return response()->json([
+            'title' => $survey['name'] ?: 'Sondaggio ' . $survey['id'],
+            'html'  => view('partials.cint-opportunity-detail', ['s' => $survey])->render(),
+        ]);
+    }
+
+    private function formatKpis(array $k): array
+    {
+        $last = $k['last_update'] ? Carbon::parse($k['last_update']) : null;
+
+        return [
+            'live'      => number_format($k['live'], 0, ',', '.'),
+            'live_note' => 'su ' . number_format($k['total'], 0, ',', '.') . ' ricevuti dal feed',
+            'avg_rpi'   => $k['avg_rpi'] !== null ? number_format($k['avg_rpi'], 2, ',', '.') . ($k['currency'] ? ' ' . $k['currency'] : '') : '–',
+            'avg_loi'   => $k['avg_loi'] !== null ? number_format($k['avg_loi'], 1, ',', '.') . ' min' : '–',
+            'last_date' => $last ? $last->format('d/m/Y') : '–',
+            'last_time' => $last ? $last->format('H:i:s') : '',
+        ];
     }
 }
