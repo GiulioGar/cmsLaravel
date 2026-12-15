@@ -60,6 +60,8 @@
                 <div class="fc-metric-card-value">{{ $fmtIt($section['contatti']) }}</div>
                 <div class="fc-metric-card-sub">{{ $section['is_total'] ? 'Interviste avviate' : 'Contatti del ' . $scopeName }}</div>
 
+                {{-- Split device solo se il questionario registra la variabile device= (non e' un campo di sistema Primis) --}}
+                @if(($section['device']['mobile'] + $section['device']['desktop']) > 0)
                 <div class="fc-device-split">
                     <div class="fc-device-split-bar">
                         <div class="fc-device-seg fc-device-seg-mobile" style="width: {{ $section['device']['mobile_pct'] }}%"
@@ -79,6 +81,7 @@
                            title="Da quale dispositivo i contatti hanno avviato l'intervista.<br>Mobile = smartphone/tablet, Desktop = computer."></i>
                     </div>
                 </div>
+                @endif
             </div>
 
             <div class="fc-metrics-stack-item fc-metrics-stack-item-bottom">
