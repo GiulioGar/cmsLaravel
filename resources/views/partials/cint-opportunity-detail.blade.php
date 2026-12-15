@@ -41,7 +41,7 @@
             </div>
             <div class="cxo-metric">
                 <span class="cxo-label">RPC · ricavo per click</span>
-                <strong>{{ $money($s['rpc']) }}</strong>
+                <strong>{{ $s['rpc'] !== null ? $num($s['rpc'], 3) . ($s['currency'] ? ' ' . $s['currency'] : '') : 'Non disponibile' }}</strong>
                 <small>RPI × complete / ingressi</small>
             </div>
             <div class="cxo-metric">
@@ -167,51 +167,84 @@
         @endif
     </div>
 
-    {{-- ================= CAMPIONE (predisposizione grafica) ================= --}}
+    {{-- ================= CAMPIONE (simulazione: nessun campione, link o invito viene creato) ================= --}}
     <div class="tab-pane fade" id="cxoTabSample" role="tabpanel" aria-labelledby="cxoTabSampleBtn">
-        <div class="cxo-sample-banner">
-            <i class="bi bi-tools"></i>
-            <div>
-                <strong>Selezione del campione in preparazione</strong>
-                <p>Qui si sceglieranno gli iscritti compatibili con le qualificazioni del sondaggio. In questa versione il confronto con il panel non è attivo e non vengono generati link né inviti.</p>
+        @if($sampling['sampleable'])
+            <div class="cxo-sample-banner cxo-sample-banner--ok">
+                <i class="bi bi-check2-circle"></i>
+                <div>
+                    <strong>Sondaggio campionabile in automatico</strong>
+                    <p>Tutte le qualificazioni e le quote chiuse usano età, sesso, macroarea, regione o provincia. Il calcolo è una simulazione: non vengono creati campioni, link né inviti.</p>
+                </div>
             </div>
-        </div>
+        @else
+            <div class="cxo-sample-banner cxo-sample-banner--ko">
+                <i class="bi bi-slash-circle"></i>
+                <div>
+                    <strong>Sondaggio non campionabile in automatico</strong>
+                    <ul class="cxo-reasons">
+                        @foreach($sampling['blockers'] as $reason)<li>{{ $reason }}</li>@endforeach
+                    </ul>
+                </div>
+            </div>
+        @endif
+        @if($sampling['warnings'])
+            <div class="cxo-sample-warnings">
+                <i class="bi bi-exclamation-triangle"></i>
+                <ul class="cxo-reasons">
+                    @foreach($sampling['warnings'] as $warning)<li>{{ $warning }}</li>@endforeach
+                </ul>
+            </div>
+        @endif
 
         <div class="cxo-sample-grid">
             <section class="cxo-box">
-                <h4><i class="bi bi-list-check"></i> Criteri da applicare</h4>
+                <h4><i class="bi bi-list-check"></i> Criteri del sondaggio</h4>
                 @if(!count($s['qualifications']))
-                    <p class="cxo-note">Nessuna qualificazione: tutti gli iscritti attivi del mercato.</p>
+                    <p class="cxo-note">Nessuna qualificazione: tutti gli iscritti attivi e confermati, maggiorenni.</p>
                 @else
                     <ul class="cxo-criteria">
                         @foreach($s['qualifications'] as $q)
+                            @php $ok = isset($sampling['supported_questions'][$q['question_id']]); @endphp
                             <li>
                                 <span class="cxo-criteria-q">{{ $q['known'] ? ($q['text'] ?: $q['name']) : 'Domanda ' . $q['question_id'] }}</span>
                                 <span class="cxo-criteria-v">
                                     @if($q['summary']){{ $q['summary'] }}@else{{ $q['count'] }} {{ $q['count'] === 1 ? 'valore' : 'valori' }}@endif
                                 </span>
-                                <span class="cxo-criteria-state" title="Corrispondenza con il profilo iscritti non ancora definita"><i class="bi bi-hourglass-split"></i> da mappare</span>
+                                @if($ok)
+                                    <span class="cxo-criteria-state is-ok"><i class="bi bi-check2"></i> supportato</span>
+                                @else
+                                    <span class="cxo-criteria-state is-ko"><i class="bi bi-x"></i> non supportato</span>
+                                @endif
                             </li>
                         @endforeach
                     </ul>
                 @endif
+                <p class="cxo-note cxo-note--mt">Regione, macroarea e provincia sono ricavate dalla provincia dell'iscritto. Chi ha una geografia non verificabile resta escluso solo dai sondaggi che la richiedono.</p>
             </section>
 
-            <section class="cxo-box">
-                <h4><i class="bi bi-sliders"></i> Impostazioni del campione</h4>
+            <section class="cxo-box" id="cxoMatchBox" data-match-url="{{ route('cintExchange.opportunita.campione', ['surveyId' => $s['id']]) }}">
+                <h4><i class="bi bi-calculator"></i> Simulazione del campione</h4>
                 <div class="cxo-sample-form">
-                    <label>Panel<select class="form-select" disabled><option>Interactive</option></select></label>
-                    <label>Iscritti da invitare<input type="number" class="form-control" placeholder="es. 200" disabled></label>
-                    <label>Escludi chi ha partecipato negli ultimi<select class="form-select" disabled><option>30 giorni</option></select></label>
+                    <label for="cxoMatchHours">Intervallo minimo dall'ultimo invito (ore)
+                        <input type="number" id="cxoMatchHours" class="form-control" min="0" max="720" step="1" value="{{ $interval }}" @if(!$sampling['sampleable']) disabled @endif>
+                    </label>
                 </div>
-                <div class="cxo-sample-kpis">
-                    <div><span class="cxo-label">Iscritti compatibili</span><strong>—</strong></div>
-                    <div><span class="cxo-label">Complete attese</span><strong>—</strong></div>
-                    <div><span class="cxo-label">Ricavo potenziale</span><strong>—</strong></div>
-                </div>
-                <button type="button" class="cx-btn" disabled title="Disponibile in una prossima versione">
-                    <i class="bi bi-person-plus"></i> Seleziona iscritti
+                <button type="button" class="cx-btn" id="cxoMatchBtn" @if(!$sampling['sampleable']) disabled title="Il sondaggio non è campionabile in automatico" @endif>
+                    <i class="bi bi-people"></i> Calcola utenti compatibili
                 </button>
+                <div class="cxo-sample-kpis">
+                    <div><span class="cxo-label">Utenti compatibili</span><strong data-match="compatible">—</strong></div>
+                    <div><span class="cxo-label">Esclusi per frequenza inviti</span><strong data-match="excluded_by_frequency">—</strong></div>
+                    <div class="is-accent"><span class="cxo-label">Potenzialmente invitabili</span><strong data-match="invitable">—</strong></div>
+                </div>
+                <div class="cxo-match-detail" id="cxoMatchDetail" aria-live="polite">
+                    @if($sampling['sampleable'])
+                        <p class="cxo-note">Il calcolo parte solo su richiesta e legge gli iscritti attivi e confermati (almeno 18 anni). L'ultimo invito è quello registrato in t_user_invites.</p>
+                    @else
+                        <p class="cxo-note">Calcolo non disponibile finché le condizioni indicate sopra non sono supportate.</p>
+                    @endif
+                </div>
             </section>
         </div>
     </div>

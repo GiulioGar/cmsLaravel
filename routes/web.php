@@ -182,8 +182,12 @@ Route::middleware(['auth.custom'])->group(function () {
         Route::get('/cintExchange', [\App\Http\Controllers\CintExchangeController::class, 'index'])->name('cintExchange.index');
         Route::get('/cintExchange/opportunita', [\App\Http\Controllers\CintExchangeController::class, 'opportunita'])->name('cintExchange.opportunita');
         Route::get('/cintExchange/opportunita/lista', [\App\Http\Controllers\CintExchangeController::class, 'opportunitaLista'])->name('cintExchange.opportunita.lista');
+        Route::get('/cintExchange/opportunita/ids', [\App\Http\Controllers\CintExchangeController::class, 'opportunitaIds'])->name('cintExchange.opportunita.ids');
         Route::get('/cintExchange/opportunita/{surveyId}', [\App\Http\Controllers\CintExchangeController::class, 'opportunitaDettaglio'])
             ->where('surveyId', '[0-9]{1,18}')->name('cintExchange.opportunita.dettaglio');
+        // simulazione del campione: solo lettura, calcolata su richiesta (max 20 al minuto)
+        Route::get('/cintExchange/opportunita/{surveyId}/campione', [\App\Http\Controllers\CintExchangeController::class, 'opportunitaCampione'])
+            ->where('surveyId', '[0-9]{1,18}')->middleware('throttle:20,1')->name('cintExchange.opportunita.campione');
         Route::get('/cintExchange/configurazione', [\App\Http\Controllers\CintExchangeController::class, 'configurazione'])->name('cintExchange.configurazione');
         // chiamata reale verso Cint: POST (CSRF) e max 6 test al minuto
         Route::post('/cintExchange/configurazione/test', [\App\Http\Controllers\CintExchangeController::class, 'testConnection'])

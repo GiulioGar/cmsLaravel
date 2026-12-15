@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\CintExchange\CintExchangeClient;
 use App\Services\CintExchange\OpportunityBrowser;
 use App\Services\CintExchange\OpportunityPresenter;
+use App\Services\CintExchange\SurveyMatcher;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 
@@ -82,6 +83,7 @@ class CintExchangeController extends Controller
             'clients'  => $browser->clients(),
             'sorts'    => OpportunityBrowser::SORTS,
             'states'   => OpportunityBrowser::STATES,
+            'perPage'  => OpportunityBrowser::PER_PAGE_OPTIONS,
         ]);
     }
 
@@ -95,8 +97,10 @@ class CintExchangeController extends Controller
             $cards[] = $presenter->card($row);
         }
 
+        $partial = $filters['vista'] === 'schede' ? 'partials.cint-opportunity-cards' : 'partials.cint-opportunity-table';
+
         return response()->json([
-            'html'      => view('partials.cint-opportunity-cards', ['cards' => $cards, 'page' => $page])->render(),
+            'html'      => view($partial, ['cards' => $cards, 'page' => $page, 'filters' => $filters])->render(),
             'kpis'      => $this->formatKpis($browser->kpis()),
             'clients'   => $browser->clients(),
             'total'     => $page->total(),
@@ -105,8 +109,14 @@ class CintExchangeController extends Controller
         ]);
     }
 
+    /** AJAX: ID di tutti i risultati filtrati, per "seleziona tutti i risultati" su piu' pagine. */
+    public function opportunitaIds(Request $request, OpportunityBrowser $browser)
+    {
+        return response()->json($browser->ids($browser->filters($request->query())));
+    }
+
     /** AJAX: contenuto della modale (tab Dettagli e Campione). */
-    public function opportunitaDettaglio(int $surveyId, OpportunityBrowser $browser, OpportunityPresenter $presenter)
+    public function opportunitaDettaglio(int $surveyId, OpportunityBrowser $browser, OpportunityPresenter $presenter, SurveyMatcher $matcher)
     {
         $row = $browser->find($surveyId);
         if (!$row) {
@@ -116,8 +126,35 @@ class CintExchangeController extends Controller
 
         return response()->json([
             'title' => $survey['name'] ?: 'Sondaggio ' . $survey['id'],
-            'html'  => view('partials.cint-opportunity-detail', ['s' => $survey])->render(),
+            'html'  => view('partials.cint-opportunity-detail', [
+                's'        => $survey,
+                'sampling' => $matcher->analyze($presenter->rawData($row)), // solo JSON: nessuna query sugli iscritti
+                'interval' => SurveyMatcher::DEFAULT_INTERVAL_HOURS,
+            ])->render(),
         ]);
+    }
+
+    /**
+     * AJAX, solo su richiesta dal tab Campione: simulazione del campione sugli iscritti.
+     * Sola lettura: nessun campione, link o invito viene creato.
+     */
+    public function opportunitaCampione(Request $request, int $surveyId, OpportunityBrowser $browser, OpportunityPresenter $presenter, SurveyMatcher $matcher)
+    {
+        $row = $browser->find($surveyId);
+        if (!$row) {
+            return response()->json(['message' => 'Sondaggio non trovato.'], 404);
+        }
+        $hours = $request->query('ore', SurveyMatcher::DEFAULT_INTERVAL_HOURS);
+        if (!is_numeric($hours) || (int) $hours < 0 || (int) $hours > SurveyMatcher::MAX_INTERVAL_HOURS) {
+            return response()->json(['message' => 'Intervallo non valido: indicare un numero di ore tra 0 e ' . SurveyMatcher::MAX_INTERVAL_HOURS . '.'], 422);
+        }
+
+        $started = microtime(true);
+        $out = $matcher->match($presenter->rawData($row), (int) $hours);
+        $out['duration_ms'] = (int) round((microtime(true) - $started) * 1000);
+        $out['computed_at'] = now()->format('d/m/Y H:i:s');
+
+        return response()->json($out);
     }
 
     private function formatKpis(array $k): array

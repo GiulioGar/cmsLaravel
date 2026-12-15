@@ -97,18 +97,72 @@
                 <label for="cxoLoi">Durata massima</label>
                 <input type="number" id="cxoLoi" name="loi_max" class="form-control" min="1" step="1" value="{{ $filters['loi_max'] }}" placeholder="minuti ≤">
             </div>
-            <div class="cxo-field">
+            <div class="cxo-field cxo-field--sm">
+                <label for="cxoIr">Incidenza minima</label>
+                <input type="number" id="cxoIr" name="ir_min" class="form-control" min="0" max="100" step="1" value="{{ $filters['ir_min'] }}" placeholder="% ≥">
+            </div>
+            <div class="cxo-field cxo-field--sm">
+                <label for="cxoConv">Conversione minima</label>
+                <input type="number" id="cxoConv" name="conv_min" class="form-control" min="0" max="100" step="0.5" value="{{ $filters['conv_min'] }}" placeholder="% ≥">
+            </div>
+            <div class="cxo-field cxo-field--sm">
+                <label for="cxoRpc">RPC minimo</label>
+                <input type="number" id="cxoRpc" name="rpc_min" class="form-control" min="0" step="0.001" value="{{ $filters['rpc_min'] }}" placeholder="RPC ≥">
+            </div>
+            <div class="cxo-field cxo-field--sm">
+                <label for="cxoRem">Disponibilità minima</label>
+                <input type="number" id="cxoRem" name="rem_min" class="form-control" min="0" step="1" value="{{ $filters['rem_min'] }}" placeholder="posti ≥">
+            </div>
+            <div class="cxo-field cxo-field--sort">
                 <label for="cxoOrdina">Ordina per</label>
-                <select id="cxoOrdina" name="ordina" class="form-select">
-                    @foreach($sorts as $k => $label)
-                        <option value="{{ $k }}" @if($filters['ordina'] === $k) selected @endif>{{ $label }}</option>
-                    @endforeach
-                </select>
+                <div class="cxo-sort">
+                    <select id="cxoOrdina" name="ordina" class="form-select">
+                        @foreach($sorts as $k => $label)
+                            <option value="{{ $k }}" @if($filters['ordina'] === $k) selected @endif>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    <select id="cxoDir" name="dir" class="form-select cxo-sort-dir" aria-label="Direzione dell'ordinamento">
+                        <option value="desc" @if($filters['dir'] === 'desc') selected @endif>Decrescente</option>
+                        <option value="asc" @if($filters['dir'] === 'asc') selected @endif>Crescente</option>
+                    </select>
+                </div>
             </div>
             <button type="button" class="cxo-reset" id="cxoReset"><i class="bi bi-x-circle"></i> Azzera filtri</button>
+            <input type="hidden" name="vista" value="{{ $filters['vista'] }}">
         </form>
-        <div class="cxo-status" id="cxoStatus" aria-live="polite"></div>
+        <div class="cxo-toolbar">
+            <div class="cxo-status" id="cxoStatus" aria-live="polite"></div>
+            <div class="cxo-toolbar-right">
+                <label class="cxo-perpage" for="cxoPerPage">Righe per pagina
+                    <select id="cxoPerPage" name="per_pagina" form="cxoFilters" class="form-select form-select-sm">
+                        @foreach($perPage as $n)
+                            <option value="{{ $n }}" @if($filters['per_pagina'] === $n) selected @endif>{{ $n }}</option>
+                        @endforeach
+                    </select>
+                </label>
+                <div class="cxo-view-toggle" role="group" aria-label="Visualizzazione">
+                    <button type="button" data-cxo-view="tabella" class="{{ $filters['vista'] === 'tabella' ? 'is-active' : '' }}"><i class="bi bi-table"></i> Tabella</button>
+                    <button type="button" data-cxo-view="schede" class="{{ $filters['vista'] === 'schede' ? 'is-active' : '' }}"><i class="bi bi-grid-3x2-gap"></i> Schede</button>
+                </div>
+            </div>
+        </div>
     </section>
+
+    {{-- ===== Selezione multipla ===== --}}
+    <div class="cxo-selbar" id="cxoSelbar" aria-live="polite">
+        <div class="cxo-selbar-count">
+            <i class="bi bi-check2-square"></i>
+            <span><strong id="cxoSelCount">0</strong> <span id="cxoSelLabel">sondaggi selezionati</span></span>
+        </div>
+        <div class="cxo-selbar-actions">
+            <button type="button" class="cxo-link-btn" id="cxoSelPage"><i class="bi bi-ui-checks"></i> Seleziona la pagina</button>
+            <button type="button" class="cxo-link-btn" id="cxoSelAll"><i class="bi bi-collection"></i> Seleziona tutti i <span id="cxoSelAllN">0</span> risultati</button>
+            <button type="button" class="cxo-link-btn" id="cxoSelClear" disabled><i class="bi bi-x-lg"></i> Annulla selezione</button>
+        </div>
+        <button type="button" class="cx-btn cxo-btn-prepare" disabled aria-disabled="true" title="Funzionalità in arrivo: campionamento e inviti non sono ancora attivi">
+            <i class="bi bi-diagram-3"></i> Prepara campioni <span class="cxo-soon">Prossimamente</span>
+        </button>
+    </div>
 
     {{-- ===== Schede ===== --}}
     <div id="cxoList" class="cxo-list" data-page="{{ $filters['page'] }}">
@@ -138,6 +192,7 @@
 <script>
     window.CINT_OPPORTUNITA = {
         listUrl: @json(route('cintExchange.opportunita.lista')),
+        idsUrl: @json(route('cintExchange.opportunita.ids')),
         detailUrl: @json(url('/cintExchange/opportunita')),
         pageUrl: @json(route('cintExchange.opportunita'))
     };

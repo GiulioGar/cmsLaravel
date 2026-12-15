@@ -323,6 +323,12 @@ class OpportunityPresenter
         ];
     }
 
+    /** JSON del Feed salvato per il sondaggio (array vuoto se illeggibile). */
+    public function rawData($row): array
+    {
+        return $this->decode($row);
+    }
+
     private function decode($row): array
     {
         $data = is_string($row->data ?? null) ? json_decode($row->data, true) : null;
