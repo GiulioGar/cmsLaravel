@@ -112,6 +112,77 @@
         </section>
     </div>
 
+    {{-- ===== Incentivo iscritti (parametri economici modificabili) ===== --}}
+    @php
+        $dec = function ($v) { return $v === null ? '' : str_replace('.', ',', (string) $v); };
+        $fields = [
+            ['key' => 'percent', 'label' => 'Percentuale dell\'RPI all\'iscritto', 'unit' => '%', 'value' => $dec($incentive['percent']), 'mode' => 'decimal',
+             'hint' => 'Quota dell\'RPI in euro trasformata in Bytes (es. 25).'],
+            ['key' => 'usd_eur_rate', 'label' => 'Cambio USD → EUR', 'unit' => '€ per 1 USD', 'value' => $dec($incentive['usd_eur_rate']), 'mode' => 'decimal',
+             'hint' => 'Euro per 1 dollaro, al massimo 6 decimali. Senza cambio gli RPI in USD non sono valutabili.'],
+            ['key' => 'min_bytes', 'label' => 'Minimo Bytes', 'unit' => 'Bytes', 'value' => $incentive['min_bytes'], 'mode' => 'numeric',
+             'hint' => 'Sotto questa soglia l\'opportunità è economicamente non idonea.'],
+            ['key' => 'max_bytes', 'label' => 'Massimo Bytes', 'unit' => 'Bytes', 'value' => $incentive['max_bytes'], 'mode' => 'numeric',
+             'hint' => 'Tetto dell\'incentivo per una complete.'],
+            ['key' => 'min_margin_per_1000', 'label' => 'Rendimento minimo della distribuzione', 'unit' => '€ ogni 1.000 inviti', 'value' => $dec($incentive['min_margin_per_1000']), 'mode' => 'decimal',
+             'hint' => 'Ricavo residuo atteso dopo il costo dei Bytes: le opportunità sotto soglia non ricevono inviti. 0 disattiva. I piccoli campioni esplorativi fanno eccezione.'],
+        ];
+    @endphp
+    <section class="cx-section cx-incentive" id="cxIncentive">
+        <div class="cx-card-head">
+            <i class="bi bi-coin"></i>
+            <div>
+                <h3>Incentivo iscritti</h3>
+                <p>Bytes riconosciuti all'iscritto per ogni intervista completa su un'opportunità Cint</p>
+            </div>
+        </div>
+
+        <div class="cx-incentive-body">
+            <form id="cxIncentiveForm" class="cx-incentive-form" novalidate>
+                @foreach($fields as $f)
+                    <div class="cx-field" data-cx-field="{{ $f['key'] }}">
+                        <label for="cxInc_{{ $f['key'] }}">
+                            {{ $f['label'] }}
+                            <span class="cx-source" data-cx-source="{{ $f['key'] }}">{{ $incentive['source'][$f['key']] === 'cms' ? 'salvato dal CMS' : 'valore da .env' }}</span>
+                        </label>
+                        <div class="cx-input-unit">
+                            <input type="text" class="form-control" id="cxInc_{{ $f['key'] }}" name="{{ $f['key'] }}" value="{{ $f['value'] }}"
+                                   inputmode="{{ $f['mode'] }}" autocomplete="off" aria-describedby="cxIncHint_{{ $f['key'] }}">
+                            <span>{{ $f['unit'] }}</span>
+                        </div>
+                        <small class="cx-field-hint" id="cxIncHint_{{ $f['key'] }}">{{ $f['hint'] }}</small>
+                        <small class="cx-field-error" data-cx-error="{{ $f['key'] }}" hidden></small>
+                    </div>
+                @endforeach
+
+                <p class="cx-note cx-incentive-rules">
+                    <i class="bi bi-info-circle"></i>
+                    Regole fisse: {{ number_format($incentive['bytes_per_euro'], 0, ',', '.') }} Bytes = 1 €, arrotondamento per difetto a multipli di {{ $incentive['rounding_step'] }} Bytes,
+                    Bytes accreditati solo per le interviste complete. I campioni già preparati conservano l'incentivo concordato.
+                </p>
+
+                <div class="cx-incentive-actions">
+                    <button type="submit" class="cx-btn" id="cxIncentiveSave"><i class="bi bi-check2"></i> <span>Salva parametri</span></button>
+                    <span class="cx-incentive-meta" id="cxIncentiveMeta">
+                        @if($incentive['updated_at'])
+                            Ultima modifica il {{ \App\Services\CintExchange\CintClock::display($incentive['updated_at'], 'd/m/Y H:i') }}{{ $incentive['updated_by'] ? ' da ' . $incentive['updated_by'] : '' }}
+                        @else
+                            Mai modificati dal CMS: valori da .env
+                        @endif
+                    </span>
+                </div>
+                <div class="cx-incentive-feedback" id="cxIncentiveFeedback" role="status" aria-live="polite" hidden></div>
+            </form>
+
+            <div class="cx-incentive-preview">
+                <h4 class="cx-subhead">Anteprima con i parametri salvati</h4>
+                <div class="cx-examples" id="cxIncentiveExamples">
+                    @include('partials.cint-incentive-examples', ['examples' => $examples])
+                </div>
+            </div>
+        </div>
+    </section>
+
     {{-- ===== Servizi non ancora configurati ===== --}}
     <div class="cx-grid">
         <section class="cx-section cx-grid-half">
@@ -143,7 +214,10 @@
 
 @section('scripts')
 <script>
-    window.CINT_EXCHANGE = { testUrl: @json(route('cintExchange.testConnection')) };
+    window.CINT_EXCHANGE = {
+        testUrl: @json(route('cintExchange.testConnection')),
+        incentiveUrl: @json(route('cintExchange.incentive.save'))
+    };
 </script>
 <script src="{{ asset('js/cintExchange.js') }}?v={{ @filemtime(public_path('js/cintExchange.js')) }}"></script>
 @endsection

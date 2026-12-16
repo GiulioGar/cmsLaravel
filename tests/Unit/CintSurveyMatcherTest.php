@@ -119,15 +119,27 @@ class CintSurveyMatcherTest extends TestCase
     {
         $a = $this->matcher()->analyze($this->survey(
             [$this->q(12425, [1, 55])],                                        // Agrigento senza corrispondenza
-            [$this->quota(7, 10, [$this->q(61076, [1])])],                    // quota aperta non supportata
+            [$this->quota(7, 50, [$this->q(61076, [1])])],                    // quota aperta non supportata ma non limitante (50 su 50)
             ['collects_pii' => true, 'survey_group_ids' => [123]]
         ));
         $this->assertTrue($a['sampleable']);
         $all = implode(' | ', $a['warnings']);
         $this->assertStringContainsString('1 valori senza corrispondenza esatta nel panel (1)', $all);
-        $this->assertStringContainsString('Quota #7 aperta con condizioni non supportate', $all);
+        $this->assertStringContainsString('Quota #7 aperta con condizioni non supportate ma disponibilità non inferiore al totale', $all);
         $this->assertStringContainsString('dati personali', $all);
-        $this->assertStringContainsString('survey group', $all);
+        $this->assertStringNotContainsString('survey group', $all, 'controllo dei survey group ora attivo: nessun avviso');
+    }
+
+    public function test_sottoquota_non_verificabile_rilevante_blocca()
+    {
+        // residuo 10 su 50: vincolo rilevante che non sappiamo verificare => non campionabile in automatico
+        $a = $this->matcher()->analyze($this->survey([], [$this->quota(7, 10, [$this->q(61076, [1])])]));
+        $this->assertFalse($a['sampleable']);
+        $this->assertStringContainsString('Quota #7 aperta con condizioni non supportate (disponibilità 10 su 50)', implode(' ', $a['blockers']));
+
+        // quota aperta senza condizioni: vale per tutti, verificabile, nessun blocco
+        $this->assertTrue($this->matcher()->analyze($this->survey([], [$this->quota(8, 10, [])]))['sampleable']);
+        $this->assertTrue($this->matcher()->openQuotas($this->survey([], [$this->quota(8, 10, [])]))[0]['supported']);
     }
 
     // ---------------- matching ----------------
@@ -206,8 +218,8 @@ class CintSurveyMatcherTest extends TestCase
     {
         $profiles = [
             $this->p('mai', 30, 1, 53),
-            $this->p('2h', 30, 1, 53, date('Y-m-d H:i:s', self::NOW - 2 * 3600)),
-            $this->p('30h', 30, 1, 53, date('Y-m-d H:i:s', self::NOW - 30 * 3600)),
+            $this->p('2h', 30, 1, 53, gmdate('Y-m-d H:i:s', self::NOW - 2 * 3600)),
+            $this->p('30h', 30, 1, 53, gmdate('Y-m-d H:i:s', self::NOW - 30 * 3600)),
         ];
         $r = $this->simulate($this->survey(), $profiles, 24)['result'];
         $this->assertSame([3, 1, 2, 1], [$r['compatible'], $r['excluded_by_frequency'], $r['invitable'], $r['never_invited']]);

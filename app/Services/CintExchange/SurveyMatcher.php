@@ -31,15 +31,33 @@ class SurveyMatcher
     ];
 
     const MIN_AGE = 18;
-    const DEFAULT_INTERVAL_HOURS = 24;
+    const DEFAULT_INTERVAL_HOURS = 4;
     const MAX_INTERVAL_HOURS = 720;
+    const DEFAULT_MAX_INVITES_24H = 2;
+    const MAX_INVITES_24H_LIMIT = 50;
 
     /** @var QualificationLookup|null */
     private $lookup;
 
-    public function __construct(QualificationLookup $lookup = null)
+    /** @var InviteHistoryLoader */
+    private $history;
+
+    public function __construct(QualificationLookup $lookup = null, InviteHistoryLoader $history = null)
     {
         $this->lookup = $lookup;
+        $this->history = $history ?: new InviteHistoryLoader();
+    }
+
+    /** Intervallo minimo predefinito (config cint_exchange.sampling.interval_hours, 4 ore). */
+    public static function defaultIntervalHours(): int
+    {
+        return max(0, min(self::MAX_INTERVAL_HOURS, (int) config("cint_exchange.sampling.interval_hours", self::DEFAULT_INTERVAL_HOURS)));
+    }
+
+    /** Inviti Cint confermati ammessi nelle ultime 24 ore (config cint_exchange.sampling.max_invites_24h, 2). */
+    public static function defaultMaxInvites24h(): int
+    {
+        return max(1, min(self::MAX_INVITES_24H_LIMIT, (int) config("cint_exchange.sampling.max_invites_24h", self::DEFAULT_MAX_INVITES_24H)));
     }
 
     /**
@@ -82,6 +100,7 @@ class SurveyMatcher
         // quote: Total aperta; le quote chiuse escludono chi vi ricade
         $total = null;
         $closed = [];
+        $unverifiable = [];
         foreach ($this->listOf($data['survey_quotas'] ?? null) as $quota) {
             $remaining = is_numeric($quota['number_of_respondents'] ?? null) ? (int) $quota['number_of_respondents'] : null;
             if (strcasecmp((string) ($quota['survey_quota_type'] ?? ''), 'Total') === 0) {
@@ -93,7 +112,7 @@ class SurveyMatcher
             $id = $quota['survey_quota_id'] ?? '?';
             if ($remaining !== null && $remaining > 0) {
                 if ($problems) {
-                    $warnings[] = 'Quota #' . $id . ' aperta con condizioni non supportate: non esclude nessuno.';
+                    $unverifiable[] = ['id' => $id, 'remaining' => $remaining];
                 }
                 continue;
             }
@@ -105,6 +124,15 @@ class SurveyMatcher
                 $closed[] = ['id' => $id, 'conditions' => $conditions];
             }
         }
+        // sottoquote aperte non verificabili: vincolo rilevante se la loro disponibilita' e' inferiore a quella
+        // totale (non sappiamo chi vi rientra: le condizioni sconosciute non sono mai considerate soddisfatte)
+        foreach ($unverifiable as $q) {
+            if ($total !== null && $q['remaining'] < $total) {
+                $blockers[] = 'Quota #' . $q['id'] . ' aperta con condizioni non supportate (disponibilità ' . $q['remaining'] . ' su ' . $total . '): impossibile verificare chi vi rientra, esclusa dalla distribuzione automatica.';
+            } else {
+                $warnings[] = 'Quota #' . $q['id'] . ' aperta con condizioni non supportate ma disponibilità non inferiore al totale: non limita gli inviti.';
+            }
+        }
         if ($total === null) {
             $blockers[] = 'Quota totale assente nel Feed.';
         } elseif ($total <= 0) {
@@ -113,9 +141,6 @@ class SurveyMatcher
 
         if (!empty($data['collects_pii'])) {
             $warnings[] = 'Il sondaggio raccoglie dati personali (collects_pii).';
-        }
-        if (!empty($data['survey_group_ids'])) {
-            $warnings[] = 'Survey group presenti: il controllo dei duplicati per survey group non è ancora attivo.';
         }
 
         return [
@@ -131,38 +156,81 @@ class SurveyMatcher
     /**
      * Simulazione sugli iscritti del panel (active = 1, confirm = 1, almeno 18 anni).
      */
-    public function match(array $data, int $intervalHours = self::DEFAULT_INTERVAL_HOURS): array
+    public function match(array $data, int $intervalHours = null, int $maxPer24h = null): array
     {
-        return $this->evaluate($data, $this->profiles(), $intervalHours, time());
+        $now = time();
+        $intervalHours = $intervalHours ?? self::defaultIntervalHours();
+        $maxPer24h = $maxPer24h ?? self::defaultMaxInvites24h();
+        $exclusions = InviteExclusions::none($intervalHours, $maxPer24h, $now);
+        if ($this->analyze($data)['sampleable']) {
+            // storico Cint del solo sondaggio richiesto: numero fisso di query
+            $exclusions = $this->history->load([(int) ($data['survey_id'] ?? 0) => self::groupIds($data)], $intervalHours, $maxPer24h, $now);
+        }
+
+        return $this->evaluate($data, $this->profiles(), $intervalHours, $now, $exclusions);
+    }
+
+    /** Profili del bacino in streaming (cursore): per chi li trasforma subito senza tenerli tutti in memoria. */
+    public function profileCursor()
+    {
+        return $this->profiles();
     }
 
     /**
-     * Matching su profili gia' caricati (uid, age, gender, province_id, last_invite).
-     *
-     * @param iterable $profiles oggetti o array
-     * @param int      $now      timestamp di riferimento
+     * Profili del bacino gia' materializzati, da caricare UNA volta e riusare con evaluate() su piu'
+     * opportunita' (insieme a un solo InviteHistoryLoader::load() con tutti i sondaggi).
      */
-    public function evaluate(array $data, $profiles, int $intervalHours, int $now): array
+    public function loadProfiles(): array
+    {
+        $out = [];
+        foreach ($this->profiles() as $p) {
+            $out[] = (array) $p;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Matching su profili gia' caricati (uid, age, gender, province_id, last_invite = t_user_invites.updated_at).
+     *
+     * @param iterable              $profiles   oggetti o array
+     * @param int                   $now        timestamp di riferimento
+     * @param InviteExclusions|null $exclusions storico Cint gia' caricato; null = nessuno storico Cint
+     *                                          (resta l'intervallo su t_user_invites). Se presente, intervallo
+     *                                          e limite 24 ore sono i suoi.
+     */
+    public function evaluate(array $data, $profiles, int $intervalHours, int $now, InviteExclusions $exclusions = null): array
     {
         $intervalHours = max(0, min(self::MAX_INTERVAL_HOURS, $intervalHours));
+        $exclusions = $exclusions ?: InviteExclusions::none($intervalHours, self::DEFAULT_MAX_INVITES_24H, $now);
+        $intervalHours = $exclusions->intervalHours();
         $analysis = $this->analyze($data);
         $result = [
-            'interval_hours'     => $intervalHours,
-            'base'               => null,
-            'failed_by_question' => [],
-            'geo_unverifiable'   => null,
-            'excluded_by_quota'  => null,
-            'compatible'         => null,
-            'excluded_by_frequency' => null,
-            'invitable'          => null,
-            'never_invited'      => null,
+            'interval_hours'          => $intervalHours,
+            'max_invites_24h'         => $exclusions->maxPer24h(),
+            'history_available'       => $exclusions->historyAvailable(),
+            'base'                    => null,
+            'failed_by_question'      => [],
+            'geo_unverifiable'        => null,
+            'excluded_by_quota'       => null,
+            'compatible'              => null,
+            'excluded_reserved'       => null,
+            'excluded_same_survey'    => null,
+            'excluded_survey_group'   => null,
+            'excluded_by_daily_limit' => null,
+            'excluded_by_frequency'   => null,
+            'excluded_total'          => null,
+            'exclusions'              => [],
+            'invitable'               => null,
+            'never_invited'           => null,
         ];
         if (!$analysis['sampleable']) {
             return ['analysis' => $analysis, 'result' => $result];
         }
 
-        $threshold = $now - $intervalHours * 3600;
-        $base = $compatible = $byQuota = $byFrequency = $neverInvited = $geoUnverifiable = 0;
+        $survey = $exclusions->forSurvey((int) ($data['survey_id'] ?? 0), self::groupIds($data));
+        $byReason = array_fill_keys(array_keys(InviteExclusions::LABELS), 0);
+        $base = $compatible = $byQuota = $neverInvited = $geoUnverifiable = 0;
         $failed = [];
         $geoQuestions = [CintGeoMap::QUESTION_MACROAREA, CintGeoMap::QUESTION_REGION, CintGeoMap::QUESTION_PROVINCE];
 
@@ -173,8 +241,7 @@ class SurveyMatcher
                 continue;
             }
             $base++;
-            $values = [self::QUESTION_AGE => (string) $age, self::QUESTION_GENDER => in_array((int) ($p['gender'] ?? 0), [1, 2], true) ? (string) (int) $p['gender'] : null]
-                + CintGeoMap::forProvince($p['province_id'] ?? null);
+            $values = $this->profileValues($p);
 
             $ok = true;
             foreach ($analysis['qualifications'] as $c) {
@@ -200,11 +267,14 @@ class SurveyMatcher
             }
             $compatible++;
 
-            $last = !empty($p['last_invite']) ? strtotime((string) $p['last_invite']) : false;
-            if ($last === false) {
+            $uid = (string) ($p['uid'] ?? '');
+            $legacy = $p['last_invite'] ?? null;
+            if ($exclusions->lastContact($uid, $legacy) === null) {
                 $neverInvited++;
-            } elseif ($last > $threshold) {
-                $byFrequency++;
+            }
+            $reason = $exclusions->reason($uid, $legacy, $survey);
+            if ($reason !== null) {
+                $byReason[$reason]++;
             }
         }
 
@@ -218,15 +288,28 @@ class SurveyMatcher
             }
         }
 
+        $excluded = array_sum($byReason);
+        $list = [];
+        foreach (InviteExclusions::LABELS as $key => $label) {
+            $list[] = ['key' => $key, 'label' => $label, 'count' => $byReason[$key]];
+        }
+
         $result = array_merge($result, [
-            'base'                  => $base,
-            'failed_by_question'    => $failedLabeled,
-            'geo_unverifiable'      => $geoUnverifiable,
-            'excluded_by_quota'     => $byQuota,
-            'compatible'            => $compatible,
-            'excluded_by_frequency' => $byFrequency,
-            'invitable'             => $compatible - $byFrequency,
-            'never_invited'         => $neverInvited,
+            'base'                    => $base,
+            'failed_by_question'      => $failedLabeled,
+            'geo_unverifiable'        => $geoUnverifiable,
+            'excluded_by_quota'       => $byQuota,
+            'compatible'              => $compatible,
+            'excluded_reserved'       => $byReason[InviteExclusions::RESERVED],
+            'excluded_same_survey'    => $byReason[InviteExclusions::SAME_SURVEY],
+            'excluded_survey_group'   => $byReason[InviteExclusions::SURVEY_GROUP],
+            'excluded_by_daily_limit' => $byReason[InviteExclusions::DAILY_LIMIT],
+            'excluded_by_frequency'   => $byReason[InviteExclusions::INTERVAL],
+            'excluded_total'          => $excluded,
+            'exclusions'              => $list,
+            'invitable'               => $compatible - $excluded,
+            'never_invited'           => $neverInvited,
+            'survey_groups'           => count($survey['groups']),
         ]);
 
         return ['analysis' => $analysis, 'result' => $result];
@@ -244,6 +327,139 @@ class SurveyMatcher
                 TIMESTAMPDIFF(YEAR, STR_TO_DATE(LEFT(u.birth_date, 10), '%Y-%m-%d'), CURDATE()) AS age")
             ->orderBy('u.user_id')
             ->cursor();
+    }
+
+    // ------------------------------------------------------------------ riuso nella distribuzione massiva
+
+    /**
+     * Valori Cint dell'iscritto (eta', sesso, macroarea, regione, provincia), o null se non ha almeno 18 anni.
+     * Da calcolare una volta per profilo e riusare su tutte le opportunita'.
+     */
+    public function profileValues(array $p)
+    {
+        $age = isset($p['age']) && is_numeric($p['age']) ? (int) $p['age'] : null;
+        if ($age === null || $age < self::MIN_AGE) {
+            return null;
+        }
+
+        return [self::QUESTION_AGE => (string) $age, self::QUESTION_GENDER => in_array((int) ($p['gender'] ?? 0), [1, 2], true) ? (string) (int) $p['gender'] : null]
+            + CintGeoMap::forProvince($p['province_id'] ?? null);
+    }
+
+    /** Stesse regole di evaluate(): tutte le qualificazioni soddisfatte e nessuna quota chiusa in cui ricade (o potrebbe). */
+    public function qualifies(array $analysis, array $values): bool
+    {
+        foreach ($analysis['qualifications'] as $c) {
+            if (!$this->satisfies($c, $values)) {
+                return false;
+            }
+        }
+        foreach ($analysis['closed_quotas'] as $quota) {
+            if ($this->fallsInto($quota['conditions'], $values) !== false) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Sottoquote APERTE (esclusa la Total) con la disponibilita' residua di ciascuna. supported = false se
+     * una condizione non e' gestita: non si puo' sapere chi vi ricade.
+     */
+    public function openQuotas(array $data): array
+    {
+        $out = [];
+        foreach ($this->listOf($data['survey_quotas'] ?? null) as $quota) {
+            $remaining = is_numeric($quota['number_of_respondents'] ?? null) ? (int) $quota['number_of_respondents'] : null;
+            if (strcasecmp((string) ($quota['survey_quota_type'] ?? ''), 'Total') === 0 || $remaining === null || $remaining <= 0) {
+                continue;
+            }
+            $conditions = array_map([$this, 'condition'], $this->listOf($quota['questions'] ?? null));
+            $problems = array_filter($conditions, function ($c) { return $c['problem'] !== null; });
+            $out[] = [
+                'id'         => $quota['survey_quota_id'] ?? null,
+                'remaining'  => $remaining,
+                'conditions' => $conditions,
+                // senza condizioni la quota vale per tutti: verificabile (limita come le altre)
+                'supported'  => !$problems,
+            ];
+        }
+
+        return $out;
+    }
+
+    /** true ricade nella quota, false no, null non verificabile (dato dell'iscritto mancante). */
+    public function quotaMembership(array $conditions, array $values)
+    {
+        return $this->fallsInto($conditions, $values);
+    }
+
+    /**
+     * Versione compilata di qualificazioni e quote chiuse (precodes in insiemi), per valutare molti iscritti
+     * con le stesse regole di qualifies() ma senza ricerche lineari. Una volta per opportunita'.
+     */
+    public function compile(array $analysis): array
+    {
+        $compiled = ['q' => array_map([$this, 'compileCondition'], $analysis['qualifications']), 'closed' => []];
+        foreach ($analysis['closed_quotas'] as $quota) {
+            $compiled['closed'][] = array_map([$this, 'compileCondition'], $quota['conditions']);
+        }
+
+        return $compiled;
+    }
+
+    public function compileConditions(array $conditions): array
+    {
+        return array_map([$this, 'compileCondition'], $conditions);
+    }
+
+    /** Equivalente di qualifies() su compile(). */
+    public static function qualifiesCompiled(array $compiled, array $values): bool
+    {
+        foreach ($compiled['q'] as $c) {
+            if (!self::matchCompiled($c, $values[$c[0]] ?? null)) {
+                return false;
+            }
+        }
+        foreach ($compiled['closed'] as $conditions) {
+            if (self::membershipCompiled($conditions, $values) !== false) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** Equivalente di quotaMembership() su condizioni compilate. */
+    public static function membershipCompiled(array $conditions, array $values)
+    {
+        $unknown = false;
+        foreach ($conditions as $c) {
+            $v = $values[$c[0]] ?? null;
+            if ($v === null) {
+                $unknown = true;
+            } elseif (!self::matchCompiled($c, $v)) {
+                return false;
+            }
+        }
+
+        return $unknown ? null : true;
+    }
+
+    /** [question_id, AND?, insieme dei precodes, unico precode o null] */
+    private function compileCondition(array $c): array
+    {
+        return [$c['question_id'], $c['operator'] === 'AND', array_fill_keys($c['precodes'], true), count($c['precodes']) === 1 ? $c['precodes'][0] : null];
+    }
+
+    private static function matchCompiled(array $c, $value): bool
+    {
+        if ($value === null) {
+            return false;
+        }
+
+        return $c[1] ? ($c[3] !== null && $c[3] === $value) : isset($c[2][$value]);
     }
 
     /** Condizione normalizzata, con l'eventuale motivo per cui non e' gestibile. */
@@ -319,6 +535,19 @@ class SurveyMatcher
         $q = $this->lookup ? $this->lookup->question((int) $questionId) : null;
 
         return ($q && ($q['text'] || $q['name']) ? '«' . ($q['text'] ?: $q['name']) . '» ' : '') . '#' . $questionId;
+    }
+
+    /** survey_group_ids del Feed come interi. */
+    private static function groupIds(array $data): array
+    {
+        $ids = [];
+        foreach ((array) ($data['survey_group_ids'] ?? []) as $g) {
+            if (is_numeric($g)) {
+                $ids[] = (int) $g;
+            }
+        }
+
+        return $ids;
     }
 
     private function listOf($value): array

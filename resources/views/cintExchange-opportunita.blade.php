@@ -17,9 +17,18 @@
                 <h2 class="cx-title">Opportunità</h2>
                 <div class="cx-subtitle">Sondaggi proposti da Cint attraverso l'Opportunities Feed, sul mercato italiano</div>
             </div>
-            <button type="button" class="cx-btn cx-btn--inline" id="cxRefresh">
-                <i class="bi bi-arrow-clockwise"></i> Aggiorna sondaggi
-            </button>
+            <div class="cxs-actions">
+                <button type="button" class="cxo-link-btn cxs-refresh" id="cxRefresh">
+                    <i class="bi bi-arrow-clockwise"></i> Aggiorna sondaggi
+                </button>
+                <button type="button" class="cxo-link-btn" data-cxb-open title="Campioni preparati: dettaglio e annullamento">
+                    <i class="bi bi-box-seam"></i> Campioni
+                </button>
+                <button type="button" class="cx-btn cx-btn--inline" id="cxsAuto" data-cxs-mode="auto"
+                        title="Distribuisce gli iscritti su tutte le opportunità attive, indipendentemente da filtri e selezione. Sola lettura.">
+                    <i class="bi bi-magic"></i> Simula campione automatico
+                </button>
+            </div>
         </div>
         @include('partials.cint-exchange-tabs')
     </section>
@@ -72,15 +81,6 @@
                     <input type="search" id="cxoQ" name="q" class="form-control" value="{{ $filters['q'] }}" placeholder="ID sondaggio, nome o committente">
                 </div>
             </div>
-            <div class="cxo-field">
-                <label for="cxoCliente">Cliente</label>
-                <select id="cxoCliente" name="cliente" class="form-select">
-                    <option value="">Tutti i clienti</option>
-                    @foreach($clients as $c)
-                        <option value="{{ $c }}" @if($filters['cliente'] === $c) selected @endif>{{ $c }}</option>
-                    @endforeach
-                </select>
-            </div>
             <div class="cxo-field cxo-field--sm">
                 <label for="cxoStato">Stato</label>
                 <select id="cxoStato" name="stato" class="form-select">
@@ -90,28 +90,16 @@
                 </select>
             </div>
             <div class="cxo-field cxo-field--sm">
-                <label for="cxoRpi">Compenso minimo</label>
-                <input type="number" id="cxoRpi" name="rpi_min" class="form-control" min="0" step="0.1" value="{{ $filters['rpi_min'] }}" placeholder="RPI ≥">
+                <label for="cxoCamp">Campionabilità</label>
+                <select id="cxoCamp" name="campionabilita" class="form-select" title="Regole del tab Campione: qualificazioni e quote supportate (nessun calcolo sugli iscritti)">
+                    @foreach($sampling as $k => $label)
+                        <option value="{{ $k }}" @if($filters['campionabilita'] === $k) selected @endif>{{ $label }}</option>
+                    @endforeach
+                </select>
             </div>
             <div class="cxo-field cxo-field--sm">
                 <label for="cxoLoi">Durata massima</label>
                 <input type="number" id="cxoLoi" name="loi_max" class="form-control" min="1" step="1" value="{{ $filters['loi_max'] }}" placeholder="minuti ≤">
-            </div>
-            <div class="cxo-field cxo-field--sm">
-                <label for="cxoIr">Incidenza minima</label>
-                <input type="number" id="cxoIr" name="ir_min" class="form-control" min="0" max="100" step="1" value="{{ $filters['ir_min'] }}" placeholder="% ≥">
-            </div>
-            <div class="cxo-field cxo-field--sm">
-                <label for="cxoConv">Conversione minima</label>
-                <input type="number" id="cxoConv" name="conv_min" class="form-control" min="0" max="100" step="0.5" value="{{ $filters['conv_min'] }}" placeholder="% ≥">
-            </div>
-            <div class="cxo-field cxo-field--sm">
-                <label for="cxoRpc">RPC minimo</label>
-                <input type="number" id="cxoRpc" name="rpc_min" class="form-control" min="0" step="0.001" value="{{ $filters['rpc_min'] }}" placeholder="RPC ≥">
-            </div>
-            <div class="cxo-field cxo-field--sm">
-                <label for="cxoRem">Disponibilità minima</label>
-                <input type="number" id="cxoRem" name="rem_min" class="form-control" min="0" step="1" value="{{ $filters['rem_min'] }}" placeholder="posti ≥">
             </div>
             <div class="cxo-field cxo-field--sort">
                 <label for="cxoOrdina">Ordina per</label>
@@ -159,8 +147,9 @@
             <button type="button" class="cxo-link-btn" id="cxoSelAll"><i class="bi bi-collection"></i> Seleziona tutti i <span id="cxoSelAllN">0</span> risultati</button>
             <button type="button" class="cxo-link-btn" id="cxoSelClear" disabled><i class="bi bi-x-lg"></i> Annulla selezione</button>
         </div>
-        <button type="button" class="cx-btn cxo-btn-prepare" disabled aria-disabled="true" title="Funzionalità in arrivo: campionamento e inviti non sono ancora attivi">
-            <i class="bi bi-diagram-3"></i> Prepara campioni <span class="cxo-soon">Prossimamente</span>
+        <button type="button" class="cx-btn cxo-btn-prepare" id="cxsSelection" data-cxs-mode="selezione" disabled
+                title="Distribuisce gli iscritti solo sulle opportunità selezionate, anche su più pagine. Sola lettura.">
+            <i class="bi bi-diagram-3"></i> Simula selezione
         </button>
     </div>
 
@@ -186,6 +175,39 @@
         </div>
     </div>
 </div>
+{{-- ===== Modale risultati della simulazione massiva (comune alle due modalita') ===== --}}
+<div class="modal fade" id="cxsModal" tabindex="-1" aria-labelledby="cxsModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content cxo-modal">
+            <div class="modal-header">
+                <div class="cxo-modal-head">
+                    <div class="cxo-modal-kicker">Simulazione della distribuzione</div>
+                    <h5 class="modal-title" id="cxsModalTitle">Campione simulato</h5>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Chiudi"></button>
+            </div>
+            <div class="modal-body" id="cxsModalBody" aria-live="polite"></div>
+        </div>
+    </div>
+</div>
+{{-- ===== Modale campioni preparati ===== --}}
+<div class="modal fade" id="cxbModal" tabindex="-1" aria-labelledby="cxbModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content cxo-modal">
+            <div class="modal-header">
+                <div class="cxo-modal-head">
+                    <div class="cxo-modal-kicker">Cint Exchange</div>
+                    <h5 class="modal-title" id="cxbModalTitle">Campioni</h5>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Chiudi"></button>
+            </div>
+            <div class="modal-body">
+                <div class="cxb-feedback" id="cxbFeedback" role="status" aria-live="polite" hidden></div>
+                <div id="cxbBody"></div>
+            </div>
+        </div>
+    </div>
+</div>
 @endsection
 
 @section('scripts')
@@ -193,6 +215,9 @@
     window.CINT_OPPORTUNITA = {
         listUrl: @json(route('cintExchange.opportunita.lista')),
         idsUrl: @json(route('cintExchange.opportunita.ids')),
+        simulateUrl: @json(route('cintExchange.opportunita.simula')),
+        prepareUrl: @json(route('cintExchange.campioni.prepara')),
+        batchesUrl: @json(route('cintExchange.campioni')),
         detailUrl: @json(url('/cintExchange/opportunita')),
         pageUrl: @json(route('cintExchange.opportunita'))
     };

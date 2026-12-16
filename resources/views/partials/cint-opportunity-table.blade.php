@@ -3,6 +3,19 @@
     $num = function ($v, $dec = 0) { return number_format((float) $v, $dec, ',', '.'); };
     $min = function ($v) use ($num) { return $num($v, floor($v) == $v ? 0 : 1) . ' min'; };
     $pct = function ($v) use ($num) { return $num($v, $v < 10 ? 1 : 0) . '%'; }; // stessa regola di schede e modale
+    // dettaglio del calcolo nel tooltip: RPI in euro, percentuale, Bytes, costo e ricavo residuo
+    $incentiveTitle = function (array $inc) use ($num) {
+        if ($inc['bytes'] === null) {
+            return $inc['message'];
+        }
+        $parts = [
+            'RPI ' . $num($inc['rpi_eur'], 4) . ' €' . ($inc['currency'] !== 'EUR' ? ' (cambio ' . str_replace('.', ',', $inc['rate']) . ')' : ''),
+            str_replace('.', ',', $inc['percent']) . '% = ' . $num($inc['bytes_raw'], 1) . ' Bytes → ' . $num($inc['bytes']) . ' Bytes',
+            'costo ' . $num($inc['cost_eur'], 2) . ' €, ricavo residuo ' . $num($inc['margin_eur'], 2) . ' € per complete',
+        ];
+
+        return implode(' · ', $parts) . ($inc['message'] ? '. ' . $inc['message'] : '');
+    };
     $sortable = function ($key, $label, $align = 'end') use ($filters) {
         $active = $filters['ordina'] === $key;
         $icon = !$active ? 'bi-arrow-down-up' : ($filters['dir'] === 'asc' ? 'bi-sort-up' : 'bi-sort-down');
@@ -41,6 +54,7 @@
                         <th scope="col">Target</th>
                         {!! $sortable('rpi', 'RPI') !!}
                         {!! $sortable('rpc', 'RPC') !!}
+                        <th scope="col" class="text-end" title="Bytes previsti per l'iscritto e ricavo residuo per complete dopo il costo dei Bytes">Incentivo</th>
                         {!! $sortable('loi', 'LOI') !!}
                         {!! $sortable('ir', 'Incidenza') !!}
                         {!! $sortable('conversion', 'Conversione') !!}
@@ -70,6 +84,18 @@
                             </td>
                             <td class="text-end cxo-num cxo-col-rpc" title="Revenue Per Click: RPI × complete / ingressi (campo revenue_per_click del feed)">
                                 @if($c['rpc'] !== null){{ $num($c['rpc'], 3) }} <small>{{ $c['currency'] }}</small>@else<span class="cxo-na">n.d.</span>@endif
+                            </td>
+                            @php $inc = $c['incentive']; @endphp
+                            <td class="text-end cxo-num cxo-col-bytes" title="{{ $incentiveTitle($inc) }}">
+                                @if($inc['bytes'] === null)
+                                    <span class="cxo-na">n.d.</span>
+                                @elseif($inc['eligible'])
+                                    <strong>{{ $num($inc['bytes']) }}</strong> <small class="cxo-unit">B</small>
+                                    <small class="cxo-margin">residuo {{ $num($inc['margin_eur'], 2) }} €</small>
+                                @else
+                                    <span class="cxo-bytes-low">{{ $num($inc['bytes']) }} B</span>
+                                    <small class="cxo-econ-ko">non idonea</small>
+                                @endif
                             </td>
                             <td class="text-end cxo-num" @if($c['loi_median'] !== null) title="Mediana reale: {{ $min($c['loi_median']) }}" @endif>
                                 {{ $c['loi_bid'] !== null ? $min($c['loi_bid']) : '–' }}

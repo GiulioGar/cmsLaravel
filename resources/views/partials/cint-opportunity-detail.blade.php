@@ -5,6 +5,7 @@
     $pct = function ($v) use ($num) { return $v === null ? '–' : $num($v, $v < 10 ? 1 : 0) . '%'; };
     $money = function ($v) use ($num, $s) { return $v === null ? '–' : $num($v, 2) . ($s['currency'] ? ' ' . $s['currency'] : ''); };
     $unit = $s['calc_label'] ?: 'unità non indicata';
+    $inc = $s['incentive'];
 @endphp
 
 <div class="cxo-detail-head">
@@ -14,7 +15,7 @@
         <span class="cx-pill cx-pill--muted"><i class="bi bi-stop-circle"></i> Chiuso</span>
     @endif
     <span class="cxo-chip">ID {{ $s['id'] }}</span>
-    @if($s['updated_at'])<span class="cxo-chip cxo-chip--muted"><i class="bi bi-clock"></i> Aggiornato il {{ $s['updated_at']->format('d/m/Y H:i:s') }}</span>@endif
+    @if($s['updated_at'])<span class="cxo-chip cxo-chip--muted"><i class="bi bi-clock"></i> Aggiornato il {{ \App\Services\CintExchange\CintClock::display($s['updated_at'], 'd/m/Y H:i:s') }}</span>@endif
 </div>
 
 <ul class="nav nav-tabs cxo-tabs" role="tablist">
@@ -38,6 +39,19 @@
             <div class="cxo-metric cxo-metric--accent">
                 <span class="cxo-label">RPI · compenso per complete</span>
                 <strong>{{ $money($s['rpi']) }}</strong>
+                @if($inc['rpi_eur'] !== null && $inc['currency'] !== 'EUR')
+                    <small>{{ $num($inc['rpi_eur'], 2) }} € al cambio {{ str_replace('.', ',', $inc['rate']) }}</small>
+                @endif
+            </div>
+            <div class="cxo-metric {{ $inc['eligible'] ? '' : 'cxo-metric--warn' }}">
+                <span class="cxo-label">Incentivo iscritto</span>
+                @if($inc['bytes'] !== null)
+                    <strong>{{ $num($inc['bytes']) }} Bytes</strong>
+                    <small>{{ str_replace('.', ',', $inc['percent']) }}% dell'RPI · costo {{ $num($inc['cost_eur'], 2) }} € · residuo {{ $num($inc['margin_eur'], 2) }} € per complete</small>
+                @else
+                    <strong>Non calcolabile</strong>
+                @endif
+                @if($inc['message'])<small class="{{ $inc['eligible'] ? '' : 'cxo-econ-ko' }}">{{ $inc['message'] }}</small>@endif
             </div>
             <div class="cxo-metric">
                 <span class="cxo-label">RPC · ricavo per click</span>
@@ -188,6 +202,15 @@
                 </div>
             </div>
         @endif
+        @if(!$inc['eligible'])
+            <div class="cxo-sample-warnings cxo-sample-econ">
+                <i class="bi bi-currency-euro"></i>
+                <div>
+                    <strong>{{ $inc['status'] === 'below_minimum' ? 'Economicamente non idonea' : 'Incentivo non calcolabile' }}</strong>
+                    <p>{{ $inc['message'] }} L'opportunità resta consultabile ma non entrerà nei campioni.</p>
+                </div>
+            </div>
+        @endif
         @if($sampling['warnings'])
             <div class="cxo-sample-warnings">
                 <i class="bi bi-exclamation-triangle"></i>
@@ -229,18 +252,21 @@
                     <label for="cxoMatchHours">Intervallo minimo dall'ultimo invito (ore)
                         <input type="number" id="cxoMatchHours" class="form-control" min="0" max="720" step="1" value="{{ $interval }}" @if(!$sampling['sampleable']) disabled @endif>
                     </label>
+                    <label for="cxoMatchMax24">Massimo inviti Cint nelle ultime 24 ore
+                        <input type="number" id="cxoMatchMax24" class="form-control" min="1" max="50" step="1" value="{{ $maxInvites24h }}" @if(!$sampling['sampleable']) disabled @endif>
+                    </label>
                 </div>
                 <button type="button" class="cx-btn" id="cxoMatchBtn" @if(!$sampling['sampleable']) disabled title="Il sondaggio non è campionabile in automatico" @endif>
                     <i class="bi bi-people"></i> Calcola utenti compatibili
                 </button>
                 <div class="cxo-sample-kpis">
                     <div><span class="cxo-label">Utenti compatibili</span><strong data-match="compatible">—</strong></div>
-                    <div><span class="cxo-label">Esclusi per frequenza inviti</span><strong data-match="excluded_by_frequency">—</strong></div>
+                    <div><span class="cxo-label">Esclusi per storico inviti</span><strong data-match="excluded_total">—</strong></div>
                     <div class="is-accent"><span class="cxo-label">Potenzialmente invitabili</span><strong data-match="invitable">—</strong></div>
                 </div>
                 <div class="cxo-match-detail" id="cxoMatchDetail" aria-live="polite">
                     @if($sampling['sampleable'])
-                        <p class="cxo-note">Il calcolo parte solo su richiesta e legge gli iscritti attivi e confermati (almeno 18 anni). L'ultimo invito è quello registrato in t_user_invites.</p>
+                        <p class="cxo-note">Il calcolo parte solo su richiesta e legge gli iscritti attivi e confermati (almeno 18 anni). Esclude chi è riservato in campioni aperti, chi è già stato invitato a questa survey o allo stesso survey group, chi ha raggiunto il limite di inviti Cint nelle 24 ore e chi è stato contattato più di recente dell'intervallo (Campionamento CMS o Cint). Chi non ha storico è ammesso.</p>
                     @else
                         <p class="cxo-note">Calcolo non disponibile finché le condizioni indicate sopra non sono supportate.</p>
                     @endif

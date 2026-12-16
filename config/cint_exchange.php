@@ -34,6 +34,62 @@ return [
         13 => 'Italia',
     ],
 
+    // Esclusioni per frequenza degli inviti (SurveyMatcher / InviteExclusions)
+    'sampling' => [
+        // ore minime dall'ultimo contatto (t_user_invites.updated_at o cint_invites.sent_at), 0-720
+        'interval_hours'  => (int) env('CINT_EXCHANGE_INTERVAL_HOURS', 4),
+        // inviti Cint confermati ammessi nelle ultime 24 ore, almeno 1
+        'max_invites_24h' => (int) env('CINT_EXCHANGE_MAX_INVITES_24H', 2),
+        // durata della prenotazione di un campione preparato e non ancora esportato (minuti)
+        'reservation_minutes' => (int) env('CINT_EXCHANGE_RESERVATION_MINUTES', 60),
+    ],
+
+    // Fabbisogno di inviti per opportunita' (InviteDemandPlanner): stime, non risultati garantiti
+    'demand' => [
+        // inviti -> clic sul link (storico Millebytes): NON e' la conversione Cint
+        'click_rate'             => (float) env('CINT_EXCHANGE_CLICK_RATE', 0.075),
+        // clic -> superamento del prescreener Cint (ingresso nel questionario del cliente)
+        'prescreener_pass_rate'  => (float) env('CINT_EXCHANGE_PRESCREENER_PASS_RATE', 0.80),
+        // quota del fabbisogno per la prima tranche e per le successive (sul residuo)
+        'first_tranche_share'    => (float) env('CINT_EXCHANGE_FIRST_TRANCHE_SHARE', 0.50),
+        'next_tranche_share'     => (float) env('CINT_EXCHANGE_NEXT_TRANCHE_SHARE', 1.00),
+        // tetti per survey e per elaborazione
+        'max_invites_per_survey' => (int) env('CINT_EXCHANGE_MAX_INVITES_PER_SURVEY', 1000),
+        'exploratory_invites'    => (int) env('CINT_EXCHANGE_EXPLORATORY_INVITES', 50),
+        // ore minime tra due tranche dello stesso sondaggio
+        'tranche_interval_hours' => (int) env('CINT_EXCHANGE_TRANCHE_INTERVAL_HOURS', 4),
+        // ingressi Cint minimi perche' la conversione sia considerata affidabile
+        'min_reliable_entrants'  => (int) env('CINT_EXCHANGE_MIN_RELIABLE_ENTRANTS', 20),
+        // inviti confermati senza esito considerati ancora produttivi (ore)
+        'pending_window_hours'   => (int) env('CINT_EXCHANGE_PENDING_WINDOW_HOURS', 24),
+        // ricavo residuo atteso minimo (EUR ogni 1.000 inviti, dopo i Bytes) per la distribuzione; 0 = disattivata.
+        // Modificabile dalla Configurazione (IncentiveSettings). Non si applica ai campioni esplorativi.
+        'min_margin_per_1000'    => (float) env('CINT_EXCHANGE_MIN_MARGIN_PER_1000', 2),
+    ],
+
+    // Parametri economici salvati dalla pagina Configurazione (IncentiveSettings): fuori da public/.
+    'settings_path' => storage_path('app/cint_exchange/settings.json'),
+
+    /*
+    | Incentivo agli iscritti (IncentiveCalculator). Valori di partenza da .env: percentuale, cambio,
+    | minimo e massimo salvati dalla pagina Configurazione (settings_path) prevalgono su questi. Bytes = RPI in euro x percent% x bytes_per_euro,
+    | arrotondati per difetto a multipli di rounding_step, poi limitati a max_bytes; sotto min_bytes
+    | l'opportunita' e' economicamente non idonea.
+    */
+    'incentive' => [
+        'percent'        => env('CINT_EXCHANGE_INCENTIVE_PERCENT', '25'),
+        'bytes_per_euro' => 1000,
+        'rounding_step'  => 10,
+        'min_bytes'      => (int) env('CINT_EXCHANGE_INCENTIVE_MIN_BYTES', 100),
+        'max_bytes'      => (int) env('CINT_EXCHANGE_INCENTIVE_MAX_BYTES', 1000),
+
+        // Cambio verso EUR: euro per 1 unita' di valuta, max 6 decimali. Nessun default: senza cambio
+        // configurato le opportunita' in quella valuta non sono valutabili. EUR vale sempre 1.
+        'eur_rates' => [
+            'USD' => env('CINT_EXCHANGE_RATE_USD_EUR'),
+        ],
+    ],
+
     /*
     | Webhook Feed (X-Lucid-Signature, ECDSA SHA-256). La Hash Key SHA-1 NON si usa qui.
     */

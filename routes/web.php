@@ -183,6 +183,17 @@ Route::middleware(['auth.custom'])->group(function () {
         Route::get('/cintExchange/opportunita', [\App\Http\Controllers\CintExchangeController::class, 'opportunita'])->name('cintExchange.opportunita');
         Route::get('/cintExchange/opportunita/lista', [\App\Http\Controllers\CintExchangeController::class, 'opportunitaLista'])->name('cintExchange.opportunita.lista');
         Route::get('/cintExchange/opportunita/ids', [\App\Http\Controllers\CintExchangeController::class, 'opportunitaIds'])->name('cintExchange.opportunita.ids');
+        // simulazione massiva (sola lettura): POST con CSRF, max 6 al minuto
+        Route::post('/cintExchange/opportunita/simula', [\App\Http\Controllers\CintExchangeController::class, 'opportunitaSimula'])
+            ->middleware('throttle:6,1')->name('cintExchange.opportunita.simula');
+        // campioni Cint: prenotazione degli iscritti (nessun invio). Scritture solo in POST con CSRF.
+        Route::get('/cintExchange/campioni', [\App\Http\Controllers\CintExchangeController::class, 'campioni'])->name('cintExchange.campioni');
+        Route::post('/cintExchange/campioni/prepara', [\App\Http\Controllers\CintExchangeController::class, 'campionePrepara'])
+            ->middleware('throttle:6,1')->name('cintExchange.campioni.prepara');
+        Route::get('/cintExchange/campioni/{batchId}', [\App\Http\Controllers\CintExchangeController::class, 'campioneDettaglio'])
+            ->where('batchId', '[0-9]{1,10}')->name('cintExchange.campioni.dettaglio');
+        Route::post('/cintExchange/campioni/{batchId}/annulla', [\App\Http\Controllers\CintExchangeController::class, 'campioneAnnulla'])
+            ->where('batchId', '[0-9]{1,10}')->middleware('throttle:20,1')->name('cintExchange.campioni.annulla');
         Route::get('/cintExchange/opportunita/{surveyId}', [\App\Http\Controllers\CintExchangeController::class, 'opportunitaDettaglio'])
             ->where('surveyId', '[0-9]{1,18}')->name('cintExchange.opportunita.dettaglio');
         // simulazione del campione: solo lettura, calcolata su richiesta (max 20 al minuto)
@@ -192,6 +203,9 @@ Route::middleware(['auth.custom'])->group(function () {
         // chiamata reale verso Cint: POST (CSRF) e max 6 test al minuto
         Route::post('/cintExchange/configurazione/test', [\App\Http\Controllers\CintExchangeController::class, 'testConnection'])
             ->middleware('throttle:6,1')->name('cintExchange.testConnection');
+        // parametri economici dell'incentivo (file JSON in storage/app, nessuna tabella)
+        Route::post('/cintExchange/configurazione/incentivo', [\App\Http\Controllers\CintExchangeController::class, 'saveIncentive'])
+            ->middleware('throttle:20,1')->name('cintExchange.incentive.save');
 
     // ============================================
     // TOOLS - Primis Settings (impostazioni Primis in sola lettura: lingue disponibili)

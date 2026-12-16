@@ -47,9 +47,13 @@ class OpportunityPresenter
     /** @var QualificationLookup */
     private $lookup;
 
-    public function __construct(QualificationLookup $lookup)
+    /** @var IncentiveCalculator */
+    private $incentives;
+
+    public function __construct(QualificationLookup $lookup, IncentiveCalculator $incentives = null)
     {
         $this->lookup = $lookup;
+        $this->incentives = $incentives ?: new IncentiveCalculator();
     }
 
     public function card($row): array
@@ -157,6 +161,8 @@ class OpportunityPresenter
             'calc_type'        => in_array($calc, ['completes', 'prescreens'], true) ? $calc : null,
             'calc_label'       => $calc === 'prescreens' ? 'prescreen' : ($calc === 'completes' ? 'complete' : null),
             'updated_at'       => $row->updated_at ? Carbon::parse($row->updated_at) : null,
+            // Bytes previsti e ricavo residuo, dal valore originale del JSON (non dalla colonna arrotondata)
+            'incentive'        => $this->incentives->forOpportunity($data),
         ];
     }
 

@@ -33,6 +33,8 @@ class CintExchangeOpportunitiesTest extends TestCase
             'cint_exchange.api_key' => 'CHIAVE-API-TEST',
             'cint_exchange.country_language_id' => 13,
             'cache.default' => 'array',
+            // mai il file reale delle impostazioni salvate dal CMS
+            'cint_exchange.settings_path' => sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'cintx_settings_' . uniqid() . '.json',
         ]);
         Cache::flush();
         $this->fakeLookup();
@@ -163,7 +165,7 @@ class CintExchangeOpportunitiesTest extends TestCase
         $this->asUser()->get('/cintExchange/opportunita')
             ->assertOk()
             ->assertSee('Aggiorna sondaggi')
-            ->assertSee('Cliente B')
+            ->assertSee('Simula campione automatico')
             ->assertSee('js/cintExchangeOpportunita.js', false)
             ->assertSee('cx-tab is-active', false);
     }
@@ -208,10 +210,10 @@ class CintExchangeOpportunitiesTest extends TestCase
         $this->assertSame(1, $this->list(['q' => '102'])->json('total'));
         $this->assertSame(1, $this->list(['q' => 'Cliente B'])->json('total'));
         $this->assertSame(0, $this->list(['q' => '100%'])->json('total'));        // % trattato come testo
-        $this->assertSame(1, $this->list(['cliente' => 'Cliente B'])->json('total'));
         $this->assertSame(1, $this->list(['stato' => 'chiusi'])->json('total'));
         $this->assertSame(3, $this->list(['stato' => 'tutti'])->json('total'));
-        $this->assertSame(2, $this->list(['stato' => 'tutti', 'rpi_min' => '1,2'])->json('total'));
+        // filtri economici e cliente rimossi: parametri vecchi nell'URL ignorati, nessun errore
+        $this->assertSame(3, $this->list(['stato' => 'tutti', 'rpi_min' => '1,2', 'cliente' => 'Cliente B', 'rpc_min' => 5])->json('total'));
         $this->assertSame(1, $this->list(['loi_max' => 15])->json('total'));
         $this->assertSame(2, $this->list(['stato' => 'inventato', 'ordina' => 'xxx'])->json('total')); // valori ignoti => default
     }
@@ -491,20 +493,28 @@ class CintExchangeOpportunitiesTest extends TestCase
         $this->assertSame([102, 101, 103], $this->idsIn($this->table(['ordina' => 'ir', 'dir' => 'zzz'])->json('html'))); // direzione ignota => predefinita
     }
 
-    public function test_nuovi_filtri_incidenza_conversione_disponibilita()
+    public function test_filtro_campionabilita_con_le_regole_esistenti()
     {
         $this->seedSurveys([
-            $this->survey(101, ['bid_incidence' => 20, 'conversion' => 0.05, 'total_remaining' => 10]),
-            $this->survey(102, ['bid_incidence' => 80, 'conversion' => 0.40, 'total_remaining' => 300]),
-            $this->survey(103, ['bid_incidence' => 50, 'conversion' => null, 'total_remaining' => null]),
+            $this->survey(101),                                                                                    // eta' e sesso: campionabile
+            $this->survey(102, ['survey_qualifications' => [['question_id' => 61076, 'logical_operator' => 'OR', 'precodes' => ['1']]]]), // reddito: no
+            $this->survey(103, ['total_remaining' => 0, 'survey_quotas' => [['survey_quota_id' => 1, 'survey_quota_type' => 'Total', 'number_of_respondents' => 0, 'questions' => null]]]),
+            $this->survey(104, ['is_live' => false]),
         ]);
 
-        $this->assertSame([103, 102], $this->idsIn($this->table(['ir_min' => 50, 'ordina' => 'id'])->json('html')));
-        $this->assertSame([102], $this->idsIn($this->table(['conv_min' => 10])->json('html')));          // 10% => frazione 0.10
-        $this->assertSame([102, 101], $this->idsIn($this->table(['conv_min' => '4,5', 'ordina' => 'id'])->json('html')));
-        $this->assertSame([102], $this->idsIn($this->table(['rem_min' => 100])->json('html')));
-        $this->assertSame(0, $this->table(['ir_min' => 50, 'rem_min' => 500])->json('total'));
-        $this->assertSame(3, $this->table(['ir_min' => 'abc', 'conv_min' => '-5'])->json('total'));    // valori non validi ignorati
+        DB::enableQueryLog();
+        $this->assertSame([101], $this->idsIn($this->table(['campionabilita' => 'campionabili', 'ordina' => 'id'])->json('html')));
+        $this->assertEmpty(array_filter(DB::getQueryLog(), function ($q) { return stripos($q['query'], 't_user_info') !== false; }), 'nessun matching sugli iscritti');
+        DB::disableQueryLog();
+        $this->assertSame([103, 102], $this->idsIn($this->table(['campionabilita' => 'non_campionabili', 'ordina' => 'id'])->json('html')));
+        $this->assertSame(3, $this->table(['campionabilita' => 'tutte'])->json('total'));
+        $this->assertSame(3, $this->table(['campionabilita' => 'inventato'])->json('total'), 'valore ignoto => tutte');
+        // si combina con stato e ricerca; nessun risultato => lista vuota
+        // una chiusa non e' campionabile (is_live = false blocca in analyze)
+        $this->assertSame([101], $this->idsIn($this->table(['stato' => 'tutti', 'campionabilita' => 'campionabili', 'ordina' => 'id'])->json('html')));
+        $this->assertSame([104, 103, 102], $this->idsIn($this->table(['stato' => 'tutti', 'campionabilita' => 'non_campionabili', 'ordina' => 'id'])->json('html')));
+        $this->assertSame(0, $this->table(['q' => '102', 'campionabilita' => 'campionabili'])->json('total'));
+        $this->assertSame(['ids' => [101], 'total' => 1, 'truncated' => false], $this->asUser()->getJson('/cintExchange/opportunita/ids?campionabilita=campionabili')->json());
     }
 
     public function test_ids_di_tutti_i_risultati_filtrati()
@@ -523,26 +533,36 @@ class CintExchangeOpportunitiesTest extends TestCase
         $this->assertSame(360, $r->json('ids.0'));                 // stesso ordine della lista
         $this->assertNotContains(999, $r->json('ids'));
 
-        $filtered = $this->asUser()->getJson('/cintExchange/opportunita/ids?rem_min=55')->json();
-        $this->assertSame(6, $filtered['total']);
-        $this->assertEqualsCanonicalizing([355, 356, 357, 358, 359, 360], $filtered['ids']);
+        $filtered = $this->asUser()->getJson('/cintExchange/opportunita/ids?q=335')->json();
+        $this->assertSame(1, $filtered['total']);
+        $this->assertSame([335], $filtered['ids']);
     }
 
     public function test_pagina_barra_selezione_e_nuovi_controlli()
     {
         $this->seedSurveys([$this->survey(101)]);
 
-        $this->asUser()->get('/cintExchange/opportunita?per_pagina=100&ir_min=30')
+        $page = $this->asUser()->get('/cintExchange/opportunita?per_pagina=100&loi_max=30&campionabilita=campionabili&ir_min=30')
             ->assertOk()
-            ->assertSee('Prepara campioni')
-            ->assertSee('Prossimamente')
+            ->assertSee('Simula selezione')
+            ->assertSee('id="cxsAuto"', false)
+            ->assertSee('id="cxsModal"', false)
+            ->assertDontSee('Prossimamente')
             ->assertSee('Annulla selezione')
             ->assertSee('Seleziona la pagina')
             ->assertSee('id="cxoSelAll"', false)
-            ->assertSee('name="ir_min"', false)
-            ->assertSee('name="conv_min"', false)
-            ->assertSee('name="rem_min"', false)
+            ->assertSee('name="q"', false)
+            ->assertSee('name="stato"', false)
+            ->assertSee('name="campionabilita"', false)
+            ->assertSee('name="loi_max"', false)
             ->assertSee('value="30"', false)
+            ->assertSee(str_replace('/', '\/', route('cintExchange.opportunita.simula')), false);
+        $this->assertMatchesRegularExpression('/<option value="campionabili"\s+selected\s*>/', $page->getContent());
+        foreach (['rpi_min', 'rpc_min', 'ir_min', 'conv_min', 'rem_min', 'cliente'] as $removed) {
+            $page->assertDontSee('name="' . $removed . '"', false);
+        }
+        $this->asUser()->get('/cintExchange/opportunita?per_pagina=100')
+            ->assertOk()
             ->assertSee('data-cxo-view="tabella" class="is-active"', false)
             ->assertSee(str_replace('/', '\/', route('cintExchange.opportunita.ids')), false); // @json escapa le barre
 
@@ -570,18 +590,85 @@ class CintExchangeOpportunitiesTest extends TestCase
         $this->assertSame([102, 101, 105], array_slice($this->idsIn($this->table(['ordina' => 'rpc', 'dir' => 'asc'])->json('html')), 0, 3));
         $this->assertEqualsCanonicalizing([103, 104], array_slice($this->idsIn($this->table(['ordina' => 'rpc', 'dir' => 'asc'])->json('html')), 3));
 
-        // filtro RPC minimo (virgola accettata); i non disponibili sono esclusi
-        $this->assertSame([105, 101], $this->idsIn($this->table(['rpc_min' => '0,1', 'ordina' => 'rpc'])->json('html')));
-        $this->assertSame(3, $this->table(['rpc_min' => 0])->json('total'));
-        $this->assertSame(3, $this->asUser()->getJson('/cintExchange/opportunita/ids?rpc_min=0')->json('total'));
 
         // modale: tre decimali, e "Non disponibile" se il campo manca
         $this->assertStringContainsString('0,000 EUR', $this->asUser()->getJson('/cintExchange/opportunita/102')->json('html'));
         $this->assertStringContainsString('Non disponibile', $this->asUser()->getJson('/cintExchange/opportunita/104')->json('html'));
 
-        $this->asUser()->get('/cintExchange/opportunita?rpc_min=0.05')->assertOk()->assertSee('name="rpc_min"', false)->assertSee('value="0.05"', false);
+        // il filtro RPC minimo e' stato rimosso: il parametro e' ignorato
+        $this->assertSame(5, $this->table(['rpc_min' => '0,1'])->json('total'));
     }
     /** Tabelle minime del panel nello schema usa e getta (solo le colonne lette dal matching). */
+    public function test_incentivo_in_tabella_schede_e_modale()
+    {
+        config(['cint_exchange.incentive.eur_rates' => ['USD' => '0.5']]); // cambio di prova
+        $this->seedSurveys([
+            $this->survey(201),                                                                                     // 1,5 EUR => 370 B
+            $this->survey(202, ['revenue_per_interview' => ['value' => '0.30', 'currency_code' => 'EUR']]),        // 70 B => non idonea
+            $this->survey(203, ['revenue_per_interview' => ['value' => '2.500000000', 'currency_code' => 'USD']]), // 1,25 € => 310 B
+            $this->survey(204, ['revenue_per_interview' => ['value' => '3', 'currency_code' => 'GBP']]),           // valuta non supportata
+        ]);
+
+        $html = $this->table(['ordina' => 'id', 'dir' => 'asc'])->assertOk()->json('html');
+        preg_match_all('#<td class="text-end cxo-num cxo-col-bytes"[^>]*>\s*(.*?)\s*</td>#s', $html, $m);
+        $cells = array_map(function ($c) { return trim(preg_replace('/\s+/', ' ', strip_tags($c))); }, $m[1]);
+        $this->assertSame(['370 B residuo 1,13 €', '70 B non idonea', '310 B residuo 0,94 €', 'n.d.'], $cells);
+        $this->assertStringContainsString('Valuta GBP non supportata', $html);       // motivo nel tooltip
+        $this->assertSame(4, $this->table()->json('total'), 'le non idonee restano consultabili');
+
+        $this->assertStringContainsString('70 Bytes · non idonea', $this->list(['ordina' => 'id', 'dir' => 'asc'])->json('html'));
+
+        $detail = $this->asUser()->getJson('/cintExchange/opportunita/203')->assertOk()->json('html');
+        $this->assertStringContainsString('310 Bytes', $detail);
+        $this->assertStringContainsString('1,25 € al cambio 0,5', $detail);
+        $this->assertStringContainsString('residuo 0,94 € per complete', $detail);
+        $this->assertStringNotContainsString('Economicamente non idonea', $detail);
+
+        $low = $this->asUser()->getJson('/cintExchange/opportunita/202')->assertOk()->json('html');
+        $this->assertStringContainsString('cxo-metric--warn', $low);
+        $this->assertStringContainsString('Economicamente non idonea', $low);         // avviso nel tab Campione
+
+        config(['cint_exchange.incentive.eur_rates' => ['USD' => null]]);
+        $this->assertStringContainsString('Cambio USD/EUR non configurato', $this->asUser()->getJson('/cintExchange/opportunita/203')->json('html'));
+    }
+
+    public function test_parametri_incentivo_modificabili_dalla_configurazione()
+    {
+        config(['cint_exchange.incentive.eur_rates' => ['USD' => null]]);
+        $this->seedSurveys([$this->survey(301, ['revenue_per_interview' => ['value' => '2.500000000', 'currency_code' => 'USD']])]);
+
+        // pagina: modulo con i valori di .env e anteprima (cambio mancante)
+        $this->asUser()->get('/cintExchange/configurazione')->assertOk()
+            ->assertSee('id="cxIncentiveForm"', false)
+            ->assertSee('name="min_margin_per_1000"', false)
+            ->assertSee('valore da .env')
+            ->assertSee('Cambio USD/EUR non configurato');
+        $this->assertStringContainsString('Cambio USD/EUR non configurato', $this->asUser()->getJson('/cintExchange/opportunita/301')->json('html'));
+
+        // valori non validi: 422, niente salvato
+        $this->asUser()->postJson('/cintExchange/configurazione/incentivo', ['percent' => '0', 'usd_eur_rate' => '', 'min_bytes' => '95', 'max_bytes' => '1000'])
+            ->assertStatus(422)->assertJsonPath('ok', false)
+            ->assertJsonStructure(['errors' => ['percent', 'usd_eur_rate', 'min_bytes']]);
+        $this->assertFileDoesNotExist(config('cint_exchange.settings_path'));
+
+        // salvataggio: valori normalizzati, anteprima ricalcolata dal server
+        $res = $this->asUser()->postJson('/cintExchange/configurazione/incentivo', ['percent' => '40', 'usd_eur_rate' => '0,5', 'min_bytes' => '100', 'max_bytes' => '1000', 'min_margin_per_1000' => '3,5'])
+            ->assertOk()->assertJsonPath('ok', true)
+            ->assertJsonPath('incentive.percent', '40')
+            ->assertJsonPath('incentive.usd_eur_rate', '0.5')
+            ->assertJsonPath('incentive.source.percent', 'cms')
+            ->assertJsonPath('incentive.min_margin_per_1000', '3.5');
+        $this->assertStringContainsString('Ultima modifica il', $res->json('meta_text'));
+        $this->assertStringContainsString('500', $res->json('examples_html'));     // 2,50 USD => 1,25 € x 40% = 500 Bytes
+
+        // le Opportunita' usano subito i nuovi parametri
+        $this->assertStringContainsString('500 Bytes', $this->asUser()->getJson('/cintExchange/opportunita/301')->json('html'));
+        $this->asUser()->get('/cintExchange/configurazione')->assertOk()->assertSee('salvato dal CMS')->assertSee('value="40"', false);
+
+        @unlink(config('cint_exchange.settings_path'));
+        @unlink(config('cint_exchange.settings_path') . '.lock');
+    }
+
     private function createPanelTables(array $users, array $invites = [])
     {
         DB::statement('CREATE TABLE t_user_info (user_id VARCHAR(10) PRIMARY KEY, gender SMALLINT NULL, province_id SMALLINT NULL,
@@ -598,6 +685,144 @@ class CintExchangeOpportunitiesTest extends TestCase
     private function born(int $age): string
     {
         return now()->subYears($age)->subDays(10)->toDateString();
+    }
+
+    private function seedSimulation()
+    {
+        $this->seedSurveys([
+            // misurata: conversione 30% su 100 ingressi, 1,5 EUR => 370 Bytes (25%), ben sopra la soglia di 2 EUR/1.000
+            $this->survey(101, ['total_client_entrants' => 100, 'overall_completes' => 30]),
+            $this->survey(102, ['survey_qualifications' => [['question_id' => 61076, 'logical_operator' => 'OR', 'precodes' => ['1']]]]), // non campionabile
+            $this->survey(103, ['is_live' => false]),
+        ]);
+        $users = [];
+        foreach (['DONNA1', 'DONNA2', 'DONNA3', 'DONNA4'] as $uid) {
+            $users[] = ['user_id' => $uid, 'gender' => 2, 'province_id' => 79, 'birth_date' => $this->born(25)];
+        }
+        $users[] = ['user_id' => 'UOMO1', 'gender' => 1, 'province_id' => 79, 'birth_date' => $this->born(25)];
+        $this->createPanelTables($users);
+    }
+
+    public function test_simulazione_automatica_riepilogo_senza_uid()
+    {
+        $this->seedSimulation();
+
+        $r = $this->asUser()->postJson('/cintExchange/opportunita/simula', ['modalita' => 'auto'])->assertOk();
+        $s = $r->json('summary');
+        $this->assertSame('auto', $s['mode']);
+        $this->assertSame(2, $s['analyzed'], 'solo le opportunita\' attive');
+        $this->assertSame(1, $s['used']);
+        $this->assertSame(['base' => 5, 'reserved' => 0, 'with_opportunity' => 4, 'assigned' => 4, 'free' => 1, 'paused' => 0, 'no_opportunity' => 1], $s['users']);
+        $this->assertSame(4, $s['measured']['invites']);
+        $this->assertGreaterThan(0, $s['measured']['margin_eur']);
+        $this->assertSame(0, $s['exploratory']['invites']);
+        $this->assertSame(0, $s['duplicates']);
+        $this->assertEquals(2, $s['params']['min_margin_per_1000']);
+        $this->assertArrayNotHasKey('rows', $s);
+
+        $html = $r->json('html');
+        foreach (['Nuove assegnazioni', 'Già riservati', 'Non assegnati né riservati', 'Ricavo residuo stimato', 'ogni 1.000 inviti', 'inviti esplorativi', 'Dettaglio per sondaggio', 'Non campionabile in automatico', 'Esclusa'] as $text) {
+            $this->assertStringContainsString($text, $html);
+        }
+        // nessun UID o dato anagrafico nella risposta
+        foreach (['DONNA1', 'UOMO1', 'assignments'] as $secret) {
+            $this->assertStringNotContainsString($secret, $r->getContent());
+        }
+        // sola lettura
+        $this->assertSame(5, DB::table('t_user_info')->count());
+        $this->assertSame(0, DB::table('t_user_invites')->count());
+    }
+
+    public function test_simulazione_della_selezione_e_opportunita_non_disponibili()
+    {
+        $this->seedSimulation();
+
+        $r = $this->asUser()->postJson('/cintExchange/opportunita/simula', ['modalita' => 'selezione', 'ids' => [101, 103, 999, '101', 'abc']])->assertOk();
+        $s = $r->json('summary');
+        $this->assertSame('selezione', $s['mode']);
+        $this->assertSame(1, $s['analyzed']);
+        $this->assertEqualsCanonicalizing([103, 999], array_column($s['unavailable'], 'survey_id'));
+        $this->assertStringContainsString('non sono più disponibili', $r->json('html'));
+        $this->assertSame(4, $s['users']['assigned']);
+
+        $this->asUser()->postJson('/cintExchange/opportunita/simula', ['modalita' => 'selezione', 'ids' => []])
+            ->assertStatus(422)->assertJsonPath('message', 'Nessuna opportunità selezionata.');
+        $this->asUser()->postJson('/cintExchange/opportunita/simula', ['modalita' => 'selezione', 'ids' => [103, 999]])
+            ->assertStatus(422)->assertJsonPath('message', 'Nessuna delle opportunità selezionate è ancora attiva.');
+        $this->asUser()->postJson('/cintExchange/opportunita/simula', ['modalita' => 'altro'])->assertStatus(422);
+        $this->asUser()->postJson('/cintExchange/opportunita/simula', ['modalita' => 'selezione', 'ids' => range(1, 5001)])->assertStatus(422);
+    }
+
+    public function test_simulazione_protetta_e_una_alla_volta()
+    {
+        $this->seedSimulation();
+
+        $this->postJson('/cintExchange/opportunita/simula', ['modalita' => 'auto'])->assertStatus(302);   // senza login
+        $this->asUser()->get('/cintExchange/opportunita/simula')->assertStatus(405);                      // solo POST
+        $route = Route::getRoutes()->getByName('cintExchange.opportunita.simula');
+        $this->assertSame(['POST'], $route->methods());
+        $this->assertContains('web', $route->gatherMiddleware(), 'gruppo web: sessione e CSRF');
+        $this->assertContains('throttle:6,1', $route->gatherMiddleware());
+
+        // richiesta duplicata mentre un'altra e' in corso
+        $lock = Cache::lock('cint_exchange.simulation', 60);
+        $this->assertTrue($lock->get());
+        $this->asUser()->postJson('/cintExchange/opportunita/simula', ['modalita' => 'auto'])
+            ->assertStatus(409)->assertJsonPath('message', 'Una simulazione è già in corso: attendi qualche secondo e riprova.');
+        $lock->release();
+        $this->asUser()->postJson('/cintExchange/opportunita/simula', ['modalita' => 'auto'])->assertOk();
+        // il lock viene sempre rilasciato
+        $this->assertTrue(Cache::lock('cint_exchange.simulation', 1)->get());
+    }
+
+    public function test_campione_con_storico_inviti_cint_e_motivi_di_esclusione()
+    {
+        $this->seedSurveys([$this->realSurvey()]);                  // survey 90000001, survey group 90000002 nel Feed
+        $male = function ($uid, $province = 79) {
+            return ['user_id' => $uid, 'gender' => 1, 'province_id' => $province, 'birth_date' => $this->born(25)];
+        };
+        $this->createPanelTables([$male('RISERVATO'), $male('STESSA'), $male('GRUPPO', 97), $male('DUEOGGI', 32), $male('CMS3H', 32), $male('NUOVO')],
+            ['CMS3H' => now()->subHours(3)->toDateTimeString()]);
+
+        require_once base_path('database/migrations/2026_12_16_000001_create_cint_sample_tables.php');
+        (new \CreateCintSampleTables())->up();
+        $batch = function ($status, $expires) {
+            return DB::table('cint_sample_batches')->insertGetId(['status' => $status, 'expires_at' => $expires, 'created_at' => now()->subHour()]);
+        };
+        $open = $batch(1, now()->addMinutes(30));
+        $sentA = $batch(3, now()->subDays(3));
+        $sentB = $batch(3, now()->subDays(3));
+        $invite = function ($b, $sid, $uid, $sent = null) {
+            DB::table('cint_invites')->insert(['batch_id' => $b, 'survey_id' => $sid, 'user_id' => $uid, 'created_at' => now()->subHours(30), 'sent_at' => $sent]);
+        };
+        $invite($open, 555, 'RISERVATO');                                  // prenotazione attiva su un'altra survey
+        $invite($sentA, 90000001, 'STESSA', now()->subDays(2));            // stessa survey
+        $invite($sentA, 777, 'GRUPPO', now()->subDays(2));                 // survey dello stesso gruppo (storico)
+        DB::table('cint_survey_groups')->insert(['survey_group_id' => 90000002, 'survey_id' => 777]);
+        $invite($sentA, 801, 'DUEOGGI', now()->subHours(10));              // 2 inviti Cint nelle 24 ore
+        $invite($sentB, 802, 'DUEOGGI', now()->subHours(8));
+
+        $r = $this->asUser()->getJson('/cintExchange/opportunita/90000001/campione')->assertOk();   // predefiniti: 4 ore, 2 inviti
+        $this->assertSame(4, $r->json('result.interval_hours'));
+        $this->assertSame(2, $r->json('result.max_invites_24h'));
+        $this->assertTrue($r->json('result.history_available'));
+        $this->assertSame(6, $r->json('result.compatible'));
+        $this->assertSame(
+            ['reserved' => 1, 'same_survey' => 1, 'survey_group' => 1, 'daily_limit' => 1, 'interval' => 1],
+            array_column($r->json('result.exclusions'), 'count', 'key')
+        );
+        $this->assertSame(5, $r->json('result.excluded_total'));
+        $this->assertSame(1, $r->json('result.invitable'), 'solo NUOVO');
+
+        // limite 24 h a 3: DUEOGGI torna invitabile (ultimo invito 8 h fa > 4 h); intervallo 2 h: CMS3H invitabile
+        $this->assertSame(3, $this->asUser()->getJson('/cintExchange/opportunita/90000001/campione?ore=2&max24=3')->json('result.invitable'));
+        $this->asUser()->getJson('/cintExchange/opportunita/90000001/campione?max24=0')->assertStatus(422);
+        $this->asUser()->getJson('/cintExchange/opportunita/90000001/campione?max24=51')->assertStatus(422);
+        $this->asUser()->getJson('/cintExchange/opportunita/90000001/campione?max24=1.5')->assertStatus(422);
+
+        // solo lettura: nessuna prenotazione o invito creato
+        $this->assertSame(5, DB::table('cint_invites')->count());
+        $this->assertSame(3, DB::table('cint_sample_batches')->count());
     }
 
     public function test_modale_campione_campionabile_e_calcolo_solo_su_richiesta()
@@ -622,7 +847,7 @@ class CintExchangeOpportunitiesTest extends TestCase
         DB::disableQueryLog();
         $this->assertStringContainsString('Sondaggio campionabile in automatico', $html);
         $this->assertStringContainsString('Calcola utenti compatibili', $html);
-        $this->assertStringContainsString('value="24"', $html);
+        $this->assertStringContainsString('value="4"', $html);
         $this->assertStringContainsString('/cintExchange/opportunita/90000001/campione', $html);
         $this->assertStringContainsString('supportato', $html);
 

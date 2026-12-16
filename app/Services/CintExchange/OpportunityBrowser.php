@@ -31,6 +31,13 @@ class OpportunityBrowser
         'rpi' => 'desc', 'loi' => 'asc', 'ir' => 'desc', 'conversion' => 'desc', 'rpc' => 'desc', 'remaining' => 'desc', 'id' => 'desc',
     ];
 
+    /** Filtro di campionabilita' (regole di SurveyMatcher::analyze). */
+    const SAMPLING = [
+        'tutte'            => 'Tutte',
+        'campionabili'     => 'Campionabili',
+        'non_campionabili' => 'Non campionabili',
+    ];
+
     const STATES = [
         'attivi' => 'Attivi',
         'chiusi' => 'Chiusi',
@@ -72,14 +79,9 @@ class OpportunityBrowser
 
         return [
             'q'          => mb_substr($q, 0, 100),
-            'cliente'    => isset($input['cliente']) && is_scalar($input['cliente']) ? mb_substr(trim((string) $input['cliente']), 0, 255) : '',
             'stato'      => $state,
-            'rpi_min'    => $this->positive($input['rpi_min'] ?? null),
+            'campionabilita' => isset($input['campionabilita']) && isset(self::SAMPLING[$input['campionabilita']]) ? $input['campionabilita'] : 'tutte',
             'loi_max'    => $this->positive($input['loi_max'] ?? null),
-            'ir_min'     => $this->positive($input['ir_min'] ?? null),
-            'conv_min'   => $this->positive($input['conv_min'] ?? null),   // in percentuale (5 = 5%)
-            'rem_min'    => $this->positive($input['rem_min'] ?? null),
-            'rpc_min'    => $this->positive($input['rpc_min'] ?? null),
             'ordina'     => $sort,
             'dir'        => $dir,
             'per_pagina' => in_array($perPage, self::PER_PAGE_OPTIONS, true) ? $perPage : self::PER_PAGE_DEFAULT,
@@ -173,30 +175,37 @@ class OpportunityBrowser
             });
         }
 
-        if ($f['cliente'] !== '') {
-            $query->where('account_name', $f['cliente']);
-        }
-        if ($f['rpi_min'] !== null) {
-            $query->where('revenue_per_interview', '>=', $f['rpi_min']);
-        }
         if ($f['loi_max'] !== null) {
             $query->where('bid_length_of_interview', '<=', $f['loi_max']);
         }
-        if ($f['ir_min'] !== null) {
-            $query->where('bid_incidence', '>=', $f['ir_min']);
-        }
-        if ($f['conv_min'] !== null) {
-            // il feed invia la conversione come frazione (0.39 = 39%)
-            $query->whereRaw(self::CONVERSION_SQL . ' >= ?', [$f['conv_min'] / 100]);
-        }
-        if ($f['rem_min'] !== null) {
-            $query->where('total_remaining', '>=', $f['rem_min']);
-        }
-        if ($f['rpc_min'] !== null) {
-            $query->whereRaw(self::RPC_SQL . ' >= ?', [$f['rpc_min']]);
+
+        // campionabilita': stesse regole di SurveyMatcher::analyze() sul JSON (nessun matching sugli iscritti)
+        if ($f['campionabilita'] !== 'tutte') {
+            $ids = $this->sampleableIds(clone $query, $f['campionabilita'] === 'campionabili');
+            if ($ids) {
+                $query->whereIn('survey_id', $ids);
+            } else {
+                $query->whereRaw('0 = 1');
+            }
         }
 
         return $query;
+    }
+
+    /** survey_id campionabili (o non campionabili) tra quelli della query, in streaming sul JSON. */
+    private function sampleableIds($query, bool $sampleable): array
+    {
+        $matcher = new SurveyMatcher(); // senza Lookup: nessuna chiamata API durante la lista
+        $ids = [];
+        foreach ($query->select('survey_id', 'data')->orderBy('survey_id')->cursor() as $row) {
+            $data = json_decode((string) $row->data, true);
+            $ok = is_array($data) && $matcher->analyze($data)['sampleable'];
+            if ($ok === $sampleable) {
+                $ids[] = (int) $row->survey_id;
+            }
+        }
+
+        return $ids;
     }
 
     private function applySort($query, string $sort, string $dir)

@@ -14,7 +14,7 @@
     }
 
     /** Campi che definiscono l'insieme dei risultati: se cambiano, la selezione si azzera. */
-    var FILTER_FIELDS = ['q', 'cliente', 'stato', 'rpi_min', 'loi_max', 'ir_min', 'conv_min', 'rem_min', 'rpc_min'];
+    var FILTER_FIELDS = ['q', 'stato', 'campionabilita', 'loi_max'];
     var DEFAULT_DIR = { rpi: 'desc', rpc: 'desc', loi: 'asc', ir: 'desc', conversion: 'desc', remaining: 'desc', id: 'desc' };
 
     var page = parseInt(list.getAttribute('data-page'), 10) || 1;
@@ -24,6 +24,15 @@
     var selectedCount = 0;
     var totalFiltered = 0;
     var lastFilterKey = null;
+
+    // simulazione massiva (sola lettura): una richiesta alla volta
+    var sim = {
+        auto: document.getElementById('cxsAuto'),
+        selection: document.getElementById('cxsSelection'),
+        modalEl: document.getElementById('cxsModal'),
+        body: document.getElementById('cxsModalBody'),
+        running: false
+    };
 
     var sel = {
         bar: document.getElementById('cxoSelbar'),
@@ -113,6 +122,9 @@
         sel.clear.disabled = selectedCount === 0;
         sel.page.disabled = boxes.length === 0 || onPage === boxes.length;
         sel.all.disabled = totalFiltered === 0 || selectedCount >= totalFiltered;
+        if (sim.selection && !sim.running) {
+            sim.selection.disabled = selectedCount === 0;
+        }
     }
 
     function selectPage(on) {
@@ -153,20 +165,6 @@
         });
     }
 
-    function setClients(clients) {
-        var select = form.elements.cliente;
-        if (!select || !Array.isArray(clients)) {
-            return;
-        }
-        var current = select.value;
-        var html = '<option value="">Tutti i clienti</option>';
-        clients.forEach(function (c) {
-            html += '<option value="' + esc(c) + '"' + (c === current ? ' selected' : '') + '>' + esc(c) + '</option>';
-        });
-        select.innerHTML = html;
-        select.value = current; // un cliente non piu' presente resta filtrato finche' non si azzera
-    }
-
     function load(opts) {
         opts = opts || {};
         var key = filterKey();
@@ -198,7 +196,6 @@
             page = r.page || 1;
             totalFiltered = r.total || 0;
             setKpis(r.kpis);
-            setClients(r.clients);
             syncSelectionUi();
             status.innerHTML = '<strong>' + esc(fmt(r.total)) + '</strong> ' + (r.total === 1 ? 'sondaggio trovato' : 'sondaggi trovati') +
                 ' · dati letti dal database alle ' + esc(r.loaded_at);
@@ -246,10 +243,11 @@
     }
 
     document.getElementById('cxoReset').addEventListener('click', function () {
-        ['q', 'cliente', 'rpi_min', 'loi_max', 'ir_min', 'conv_min', 'rem_min', 'rpc_min'].forEach(function (name) {
+        ['q', 'loi_max'].forEach(function (name) {
             form.elements[name].value = '';
         });
         form.elements.stato.value = 'attivi';
+        form.elements.campionabilita.value = 'tutte';
         form.elements.ordina.value = 'rpi';
         form.elements.dir.value = 'desc';
         page = 1;
@@ -350,12 +348,18 @@
             detail.innerHTML = '<p class="is-error">Indica un numero intero di ore tra 0 e 720.</p>';
             return;
         }
+        var maxInput = document.getElementById('cxoMatchMax24');
+        var m = maxInput ? String(maxInput.value).trim() : '';
+        if (maxInput && (m === '' || isNaN(m) || +m < 1 || +m > 50 || Math.floor(+m) !== +m)) {
+            detail.innerHTML = '<p class="is-error">Indica un numero intero di inviti nelle 24 ore tra 1 e 50.</p>';
+            return;
+        }
         var seq = ++matchSeq;
         btn.disabled = true;
         detail.innerHTML = '<p><i class="bi bi-arrow-repeat cxo-spin"></i> Calcolo in corso sugli iscritti attivi…</p>';
         box.querySelectorAll('[data-match]').forEach(function (el) { el.textContent = '…'; el.classList.remove('is-filled'); });
 
-        fetch(box.getAttribute('data-match-url') + '?ore=' + encodeURIComponent(h), {
+        fetch(box.getAttribute('data-match-url') + '?ore=' + encodeURIComponent(h) + (maxInput ? '&max24=' + encodeURIComponent(m) : ''), {
             credentials: 'same-origin',
             headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
         }).then(function (res) {
@@ -373,7 +377,7 @@
                 return;
             }
             var out = r.result || {};
-            ['compatible', 'excluded_by_frequency', 'invitable'].forEach(function (k) {
+            ['compatible', 'excluded_total', 'invitable'].forEach(function (k) {
                 var el = box.querySelector('[data-match="' + k + '"]');
                 el.textContent = out[k] == null ? '—' : fmt(out[k]);
                 el.classList.toggle('is-filled', out[k] != null);
@@ -393,9 +397,20 @@
                 rows.push(['…di cui con geografia non verificabile', out.geo_unverifiable]);
             }
             rows.push(['Compatibili mai invitati', out.never_invited]);
+            // motivi di esclusione per storico inviti: solo quelli presenti
+            var reasons = (out.exclusions || []).filter(function (x) { return x.count > 0; });
+            var reasonsHtml = reasons.length
+                ? '<h5 class="cxo-match-sub">Motivi di esclusione</h5><dl>' + reasons.map(function (x) {
+                    return '<dt>' + esc(x.label) + '</dt><dd>' + esc(fmt(x.count)) + '</dd>';
+                }).join('') + '</dl>'
+                : '<p class="cxo-note cxo-note--mt">Nessun compatibile escluso per storico inviti.</p>';
+            var historyNote = out.history_available === false
+                ? '<p class="cxo-note cxo-note--mt is-error">Storico inviti Cint non disponibile (tabelle non ancora create): applicato solo l\'intervallo su t_user_invites.</p>'
+                : '';
             detail.innerHTML = '<dl>' + rows.map(function (row) {
                 return '<dt>' + esc(row[0]) + '</dt><dd>' + esc(fmt(row[1])) + '</dd>';
-            }).join('') + '</dl><p class="cxo-note cxo-note--mt">Intervallo minimo ' + esc(out.interval_hours) + ' ore · calcolato il ' +
+            }).join('') + '</dl>' + reasonsHtml + historyNote + '<p class="cxo-note cxo-note--mt">Intervallo minimo ' + esc(out.interval_hours) +
+                ' ore · massimo ' + esc(out.max_invites_24h) + ' inviti Cint in 24 ore · calcolato il ' +
                 esc(r.computed_at) + ' in ' + esc(r.duration_ms) + ' ms. Simulazione: nessun campione o invito creato.</p>';
         }).catch(function (e) {
             if (seq === matchSeq) {
@@ -440,6 +455,241 @@
             if (seq === detailSeq) {
                 body.innerHTML = '<div class="cx-result cx-result--error"><i class="bi bi-x-circle-fill"></i><div><strong>Dettagli non disponibili</strong><p>' +
                     esc(e.message || 'Errore imprevisto.') + '</p></div></div>';
+            }
+        });
+    }
+
+    // ---------------- simulazione massiva (sola lettura) ----------------
+    function simulate(mode) {
+        if (sim.running || !cfg.simulateUrl || !sim.body) {
+            return;
+        }
+        var ids = mode === 'selezione' ? Object.keys(selected) : [];
+        if (mode === 'selezione' && !ids.length) {
+            return;
+        }
+        sim.lastMode = mode;   // "Prepara campione" usa la stessa richiesta della simulazione mostrata
+        sim.lastIds = ids;
+        sim.running = true;
+        [sim.auto, sim.selection].forEach(function (b) { if (b) { b.disabled = true; } });
+        var trigger = mode === 'auto' ? sim.auto : sim.selection;
+        if (trigger) {
+            trigger.classList.add('is-loading');
+        }
+        sim.body.innerHTML = '<div class="cxs-loading"><i class="bi bi-arrow-repeat cxo-spin"></i> Simulazione in corso su ' +
+            (mode === 'auto' ? 'tutte le opportunità attive' : esc(fmt(ids.length)) + (ids.length === 1 ? ' opportunità selezionata' : ' opportunità selezionate')) +
+            '… di solito servono pochi secondi.</div>';
+        var modal = sim.modalEl && window.bootstrap && bootstrap.Modal ? bootstrap.Modal.getOrCreateInstance(sim.modalEl) : null;
+        if (modal) {
+            modal.show();
+        }
+        var token = document.querySelector('meta[name="csrf-token"]');
+
+        fetch(cfg.simulateUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Accept': 'application/json',
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-CSRF-TOKEN': token ? token.getAttribute('content') : ''
+            },
+            body: JSON.stringify({ modalita: mode, ids: ids })
+        }).then(function (res) {
+            if (res.status === 419) {
+                throw new Error('La sessione è scaduta: ricarica la pagina e riprova.');
+            }
+            if (res.status === 429) {
+                throw new Error('Troppe simulazioni ravvicinate: attendi un minuto e riprova.');
+            }
+            if (res.redirected) {
+                throw new Error('Sessione non più valida: effettua di nuovo l\'accesso.');
+            }
+            return res.json().catch(function () { return {}; }).then(function (body) {
+                if (!res.ok) {
+                    throw new Error(body.message || ('Il CMS non ha completato la simulazione (HTTP ' + res.status + ').'));
+                }
+                return body;
+            });
+        }).then(function (r) {
+            sim.body.innerHTML = r.html || '';
+        }).catch(function (e) {
+            sim.body.innerHTML = '<div class="cxs-error"><i class="bi bi-exclamation-triangle"></i> ' + esc(e.message || 'Errore imprevisto.') + '</div>';
+        }).then(function () {
+            sim.running = false;
+            if (trigger) {
+                trigger.classList.remove('is-loading');
+            }
+            if (sim.auto) {
+                sim.auto.disabled = false;
+            }
+            if (sim.selection) {
+                sim.selection.disabled = selectedCount === 0;
+            }
+        });
+    }
+
+    [sim.auto, sim.selection].forEach(function (b) {
+        if (b) {
+            b.addEventListener('click', function () { simulate(b.getAttribute('data-cxs-mode')); });
+        }
+    });
+
+    // ---------------- campioni: preparazione, elenco, dettaglio, annullamento ----------------
+    function csrf() {
+        var t = document.querySelector('meta[name="csrf-token"]');
+        return t ? t.getAttribute('content') : '';
+    }
+
+    /** fetch JSON con gestione uniforme degli errori; risolve con {status, body} anche per 409 */
+    function requestJson(url, method, payload, okStatuses) {
+        var opts = { method: method, credentials: 'same-origin', headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } };
+        if (method !== 'GET') {
+            opts.headers['Content-Type'] = 'application/json';
+            opts.headers['X-CSRF-TOKEN'] = csrf();
+            opts.body = JSON.stringify(payload || {});
+        }
+        return fetch(url, opts).then(function (res) {
+            if (res.status === 419) {
+                throw new Error('La sessione è scaduta: ricarica la pagina e riprova.');
+            }
+            if (res.status === 429) {
+                throw new Error('Troppe richieste ravvicinate: attendi un minuto e riprova.');
+            }
+            if (res.redirected) {
+                throw new Error('Sessione non più valida: effettua di nuovo l\'accesso.');
+            }
+            return res.json().catch(function () { return {}; }).then(function (body) {
+                if (!res.ok && (okStatuses || []).indexOf(res.status) === -1) {
+                    throw new Error(body.message || ('Richiesta non completata (HTTP ' + res.status + ').'));
+                }
+                return { status: res.status, body: body };
+            });
+        });
+    }
+
+    var preparing = false;
+    function prepare(btn) {
+        if (preparing || !cfg.prepareUrl) {
+            return;
+        }
+        preparing = true;
+        btn.disabled = true;
+        btn.classList.add('is-loading');
+        var box = document.getElementById('cxsPrepareBox');
+        requestJson(cfg.prepareUrl, 'POST', {
+            modalita: sim.lastMode || btn.getAttribute('data-cxs-mode'),
+            ids: sim.lastIds || [],
+            impronta: btn.getAttribute('data-cxs-fingerprint')
+        }, [409]).then(function (r) {
+            if (r.status === 409) {
+                // risultato cambiato: nessun salvataggio, riepilogo aggiornato da confermare di nuovo
+                sim.body.innerHTML = r.body.html || '';
+                sim.body.scrollTop = 0;
+                return;
+            }
+            if (box) {
+                box.innerHTML = r.body.html || '';
+            }
+        }).catch(function (e) {
+            if (box) {
+                var err = document.createElement('div');
+                err.className = 'cxs-error';
+                err.innerHTML = '<i class="bi bi-exclamation-triangle"></i> ' + esc(e.message || 'Errore imprevisto.');
+                box.appendChild(err);
+            }
+            btn.disabled = false;
+        }).then(function () {
+            preparing = false;
+            btn.classList.remove('is-loading');
+        });
+    }
+
+    if (sim.body) {
+        sim.body.addEventListener('click', function (e) {
+            var btn = e.target.closest('#cxsPrepare');
+            if (btn && !btn.disabled) {
+                prepare(btn);
+            }
+        });
+    }
+
+    var batches = {
+        modalEl: document.getElementById('cxbModal'),
+        body: document.getElementById('cxbBody'),
+        feedback: document.getElementById('cxbFeedback')
+    };
+
+    function batchFeedback(kind, text) {
+        if (!batches.feedback) {
+            return;
+        }
+        batches.feedback.hidden = !text;
+        batches.feedback.className = 'cxb-feedback cxb-feedback--' + kind;
+        batches.feedback.textContent = text || '';
+    }
+
+    function loadBatches() {
+        batches.body.innerHTML = '<div class="cxs-loading"><i class="bi bi-arrow-repeat cxo-spin"></i> Caricamento campioni…</div>';
+        requestJson(cfg.batchesUrl, 'GET').then(function (r) {
+            batches.body.innerHTML = r.body.html || '';
+        }).catch(function (e) {
+            batches.body.innerHTML = '<div class="cxs-error"><i class="bi bi-exclamation-triangle"></i> ' + esc(e.message) + '</div>';
+        });
+    }
+
+    document.addEventListener('click', function (e) {
+        var open = e.target.closest('[data-cxb-open]');
+        if (!open || !batches.modalEl || !cfg.batchesUrl) {
+            return;
+        }
+        var simModal = sim.modalEl && window.bootstrap ? bootstrap.Modal.getInstance(sim.modalEl) : null;
+        if (simModal) {
+            simModal.hide();
+        }
+        batchFeedback('ok', '');
+        loadBatches();
+        if (window.bootstrap && bootstrap.Modal) {
+            bootstrap.Modal.getOrCreateInstance(batches.modalEl).show();
+        }
+    });
+
+    if (batches.body) {
+        batches.body.addEventListener('click', function (e) {
+            var detail = e.target.closest('[data-cxb-detail]');
+            if (detail) {
+                var id = detail.getAttribute('data-cxb-detail');
+                var row = batches.body.querySelector('[data-cxb-detail-row="' + id + '"]');
+                if (!row) {
+                    return;
+                }
+                if (!row.hidden) {
+                    row.hidden = true;
+                    return;
+                }
+                row.hidden = false;
+                row.firstElementChild.innerHTML = '<div class="cxs-loading"><i class="bi bi-arrow-repeat cxo-spin"></i> Caricamento…</div>';
+                requestJson(cfg.batchesUrl + '/' + encodeURIComponent(id), 'GET').then(function (r) {
+                    row.firstElementChild.innerHTML = r.body.html || '';
+                }).catch(function (err) {
+                    row.firstElementChild.innerHTML = '<div class="cxs-error">' + esc(err.message) + '</div>';
+                });
+                return;
+            }
+            var cancel = e.target.closest('[data-cxb-cancel]');
+            if (cancel && !cancel.disabled) {
+                var bid = cancel.getAttribute('data-cxb-cancel');
+                if (!window.confirm('Annullare il campione #' + bid + '? Le prenotazioni degli iscritti verranno liberate; lo storico del campione resta consultabile.')) {
+                    return;
+                }
+                cancel.disabled = true;
+                requestJson(cfg.batchesUrl + '/' + encodeURIComponent(bid) + '/annulla', 'POST', {}).then(function (r) {
+                    batchFeedback('ok', r.body.message);
+                    loadBatches();
+                }).catch(function (err) {
+                    batchFeedback('error', err.message);
+                    cancel.disabled = false;
+                });
             }
         });
     }

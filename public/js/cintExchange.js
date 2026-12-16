@@ -63,3 +63,83 @@
         });
     });
 })();
+
+/* Cint Exchange - Configurazione: parametri dell'incentivo (salvataggio AJAX, nessun reload) */
+(function () {
+    'use strict';
+
+    var form = document.getElementById('cxIncentiveForm');
+    if (!form || !window.CINT_EXCHANGE || !window.CINT_EXCHANGE.incentiveUrl) {
+        return;
+    }
+
+    var btn = document.getElementById('cxIncentiveSave');
+    var feedback = document.getElementById('cxIncentiveFeedback');
+    var meta = document.getElementById('cxIncentiveMeta');
+    var examples = document.getElementById('cxIncentiveExamples');
+    var tokenMeta = document.querySelector('meta[name="csrf-token"]');
+
+    function showFeedback(kind, text) {
+        feedback.hidden = false;
+        feedback.className = 'cx-incentive-feedback cx-incentive-feedback--' + kind;
+        feedback.textContent = text;
+    }
+
+    function clearErrors() {
+        form.querySelectorAll('[data-cx-error]').forEach(function (el) { el.hidden = true; el.textContent = ''; });
+        form.querySelectorAll('.cx-field.is-invalid').forEach(function (el) { el.classList.remove('is-invalid'); });
+    }
+
+    function showErrors(errors) {
+        Object.keys(errors || {}).forEach(function (key) {
+            var field = form.querySelector('[data-cx-field="' + key + '"]');
+            var el = form.querySelector('[data-cx-error="' + key + '"]');
+            if (field) { field.classList.add('is-invalid'); }
+            if (el) { el.textContent = errors[key]; el.hidden = false; }
+        });
+    }
+
+    form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        clearErrors();
+        btn.disabled = true;
+        showFeedback('loading', 'Salvataggio in corso…');
+
+        var body = new URLSearchParams(new FormData(form));
+        fetch(window.CINT_EXCHANGE.incentiveUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                'X-CSRF-TOKEN': tokenMeta ? tokenMeta.getAttribute('content') : ''
+            },
+            body: body
+        }).then(function (res) {
+            if (res.status === 419) { throw new Error('La sessione è scaduta: ricarica la pagina e salva di nuovo.'); }
+            if (res.status === 429) { throw new Error('Troppi salvataggi ravvicinati: attendi un minuto e riprova.'); }
+            if (res.redirected) { throw new Error('Sessione non più valida: effettua di nuovo l\'accesso.'); }
+            return res.json().then(function (data) { return { status: res.status, data: data }; });
+        }).then(function (r) {
+            if (!r.data || !r.data.ok) {
+                showErrors(r.data && r.data.errors);
+                showFeedback('error', (r.data && r.data.message) || ('Salvataggio non riuscito (HTTP ' + r.status + ').'));
+                return;
+            }
+            var inc = r.data.incentive || {};
+            ['percent', 'usd_eur_rate', 'min_bytes', 'max_bytes', 'min_margin_per_1000'].forEach(function (key) {
+                var input = form.querySelector('[name="' + key + '"]');
+                var src = form.querySelector('[data-cx-source="' + key + '"]');
+                if (input && inc[key] != null) { input.value = String(inc[key]).replace('.', ','); }
+                if (src) { src.textContent = 'salvato dal CMS'; }
+            });
+            if (meta && r.data.meta_text) { meta.textContent = r.data.meta_text; }
+            if (examples && r.data.examples_html != null) { examples.innerHTML = r.data.examples_html; }
+            showFeedback('ok', r.data.message);
+        }).catch(function (err) {
+            showFeedback('error', err && err.message ? err.message : 'Errore imprevisto.');
+        }).then(function () {
+            btn.disabled = false;
+        });
+    });
+})();

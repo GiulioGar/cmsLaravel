@@ -53,6 +53,16 @@
                         <span class="cxo-label">RPI</span>
                         <strong class="cxo-rpi">{{ $c['rpi'] !== null ? $num($c['rpi'], 2) : '–' }}</strong>
                         <span class="cxo-currency">{{ $c['currency'] }}</span>
+                        @php $inc = $c['incentive']; @endphp
+                        <small class="cxo-card-bytes" title="{{ $inc['message'] ?: 'Bytes previsti per l\'iscritto e ricavo residuo per complete' }}">
+                            @if($inc['bytes'] === null)
+                                Incentivo n.d.
+                            @elseif($inc['eligible'])
+                                {{ $num($inc['bytes']) }} Bytes · residuo {{ $num($inc['margin_eur'], 2) }} €
+                            @else
+                                <span class="cxo-econ-ko">{{ $num($inc['bytes']) }} Bytes · non idonea</span>
+                            @endif
+                        </small>
                     </div>
                     <div class="cxo-loi">
                         <span class="cxo-label">Durata</span>
@@ -81,7 +91,7 @@
 
                 <footer class="cxo-card-foot">
                     <span class="cxo-updated">
-                        @if($c['updated_at'])<i class="bi bi-clock"></i> {{ $c['updated_at']->format('d/m H:i') }}@endif
+                        @if($c['updated_at'])<i class="bi bi-clock"></i> {{ \App\Services\CintExchange\CintClock::display($c['updated_at'], 'd/m H:i') }}@endif
                     </span>
                     <button type="button" class="cxo-btn-detail" data-cxo-detail="{{ $c['id'] }}" data-cxo-account="{{ $c['account'] }}">
                         <i class="bi bi-layout-text-sidebar-reverse"></i> Dettagli e campione

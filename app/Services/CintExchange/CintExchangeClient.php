@@ -239,7 +239,7 @@ class CintExchangeClient
             'message'     => $message,
             'http_status' => $http,
             'duration_ms' => $start !== null ? (int) round((microtime(true) - $start) * 1000) : null,
-            'checked_at'  => now()->format('d/m/Y H:i:s'),
+            'checked_at'  => CintClock::display(time(), 'd/m/Y H:i:s'),
         ];
     }
 
