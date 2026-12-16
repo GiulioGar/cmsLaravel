@@ -91,7 +91,7 @@ Ultimo aggiornamento: 16/12/2026 (consolidamento di fine giornata). Documento pe
   webhook di produzione: in un nuovo ambiente locale vanno copiati dal DB, non sono in Git).
 
 ### SQL delle quattro tabelle
-- Migration `database/migrations/2026_12_16_000001_create_cint_sample_tables.php`: **eseguita solo in locale** (batch 10).
+- Migration `database/migrations/2026_12_16_000001_create_cint_sample_tables.php`: eseguita in locale (batch 10). **Produzione: SQL eseguito il 16/12/2026** su `millebytesdb` (collation `latin1_swedish_ci` verificata, tabelle e migration verificate). Codice del commit `1da910f3` NON ancora distribuito in produzione.
 - Produzione: `tests/cintExchange/create_cint_sample_tables_2026_12_16.sql` (MySQL 5.7, InnoDB, idempotente, registra la
   migration in `migrations` se assente, nessuna modifica alle tabelle esistenti). Procedura:
   1. sola lettura: `SELECT CHARACTER_SET_NAME, COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
@@ -99,7 +99,7 @@ Ultimo aggiornamento: 16/12/2026 (consolidamento di fine giornata). Documento pe
   2. eseguire lo script (phpMyAdmin o `mysql nome_db < create_cint_sample_tables_2026_12_16.sql`);
   3. verificare con i `SHOW CREATE TABLE` in fondo allo script e `php artisan migrate:status`.
   Prima dello SQL la pagina in produzione funziona: simulazione con il solo intervallo su `t_user_invites`, preparazione disabilitata.
-- Schema: vedi [Campioni multipli: schema](#campioni-multipli-schema-16122026-eseguito-solo-in-locale-non-in-produzione).
+- Schema: vedi [Campioni multipli: schema](#campioni-multipli-schema-16122026-eseguito-in-locale-e-in-produzione).
 
 ### Prossimo sviluppo
 1. **Link personalizzati**: entry link Cint con Hash Key e PID per invito (definire il formato del PID e dove salvarlo senza
@@ -108,7 +108,7 @@ Ultimo aggiornamento: 16/12/2026 (consolidamento di fine giornata). Documento pe
 3. Esiti (Respondent Outcomes) e accredito Bytes idempotente solo per le complete.
 
 ### Criticità ancora aperte
-- SQL delle quattro tabelle **non eseguito in produzione**; collation di `t_user_info.user_id` da verificare prima.
+- Tabelle create in produzione, ma **deploy del codice non ancora fatto**: dopo il deploy servono `CINT_EXCHANGE_RATE_USD_EUR` nel `.env` e `storage/app` scrivibile.
 - Ambiguità su eventuali altri scrittori di `t_user_invites.updated_at` in produzione (vedi convenzione temporale).
 - Dopo annullamento o scadenza il numero di iscritti per sondaggio di quel campione non è più disponibile (le prenotazioni
   vengono cancellate e `cint_sample_batch_surveys` non ha una colonna di conteggio).
@@ -239,7 +239,7 @@ Verificato su Lookup (`AllQuestionOptions/13/{12429,12425}`) e sui dati locali. 
 - Prima versione del matching limitata a età, sesso, macroarea, regione, provincia; requisiti sconosciuti mai considerati soddisfatti.
 - `t_user_info.actions` e i dati anagrafici non vanno modificati dal modulo Cint.
 
-## Campioni multipli: schema (16/12/2026: eseguito SOLO in locale, NON in produzione)
+## Campioni multipli: schema (16/12/2026: eseguito in locale e in produzione)
 
 Migration `2026_12_16_000001_create_cint_sample_tables.php` + SQL di produzione idempotente
 `tests/cintExchange/create_cint_sample_tables_2026_12_16.sql` (verificati identici dai test su schemi usa e getta).
@@ -470,8 +470,8 @@ le sole opportunità con fabbisogno → profili in streaming (`SurveyMatcher::pr
 - Non ancora: esportazione CSV/Copia (stato 2), link personalizzati, conferma invio (stato 3), esiti, accredito Bytes.
 
 ## Prossimi step
-1. ~~Persistenza degli inviti Cint~~: schema a quattro tabelle eseguito in locale; in produzione va eseguito lo SQL
-   `tests/cintExchange/create_cint_sample_tables_2026_12_16.sql` dopo la verifica della collation di `t_user_info.user_id`.
+1. ~~Persistenza degli inviti Cint~~: schema a quattro tabelle eseguito in locale e in produzione (16/12/2026, SQL
+   `tests/cintExchange/create_cint_sample_tables_2026_12_16.sql`).
 2. ~~**Service dei campioni**~~: preparazione, annullamento e scadenza fatti e collaudati (`CintSampleBatchService`); restano link, esportazione/copia del CSV e conferma dell'invio (vedi [Prossimo sviluppo](#prossimo-sviluppo)).
 3. ~~**Distribuzione massiva**~~ (simulazione pronta: `SampleDistributor`, vedi sopra; resta da collegare a campioni persistenti e UI) tra più opportunità (per esempio per RPC, conversione o disponibilità). **Non interrogare
    l'intero panel per ogni sondaggio**: caricare una volta i profili, già con la geografia Cint (`CintGeoMap`), e
