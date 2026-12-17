@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (230 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (244 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -126,6 +126,15 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
   (2xx con ApiResult/ApiResultCode ≠ 0), `invalid_response` (JSON non Cint o link non valido), `connection_error`.
   Il risultato riporta `redirect_hosts`: il chiamante può rifiutare i redirect legacy. Nessuna credenziale né AccountCode nel risultato o nei log.
 - Test: `tests/Feature/CintExchangeEntryLinkTest.php` (26 test, solo risposte simulate). Il PUT Update **non è mai stato provato dal vivo**.
+
+### Firma degli Entry Link (17/12/2026, `CintEntryLinkSigner`)
+- Esempio ufficiale https://hash.lucidhq.engineering/: HMAC-SHA1 dell'intero URL UTF-8 **compreso il & finale** (aggiunto se manca),
+  Base64 URL-safe senza padding (`+`→`-`, `/`→`_`, `=` rimosso), `hash=` come ultimo parametro.
+- Chiave da `config('cint_exchange.hash_key')` (`CINT_EXCHANGE_HASH_KEY`); mai argomento di metodo, mai nelle eccezioni, nascosta a var_dump.
+- Rifiuta: chiave mancante, URL non https / relativi / senza parametri / con frammento, spazi o controlli, UTF-8 non valido,
+  parametri vuoti, URL già firmati (parametro `hash` in qualunque maiuscola o codifica), URL firmato oltre 2048 caratteri.
+- Test: `tests/Unit/CintEntryLinkSignerTest.php` (14 test); valori attesi calcolati con .NET HMACSHA1 e openssl, non con PHP.
+- Da fare: verifica dei redirect di ritorno, PID/MID per invito.
 
 ### Prossimo sviluppo
 1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash
