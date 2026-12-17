@@ -20,6 +20,10 @@ return [
     // Chiave per firmare/verificare gli entry link (uso futuro)
     'hash_key' => env('CINT_EXCHANGE_HASH_KEY'),
 
+    // Chiave dedicata per il PID pseudonimo degli iscritti (CintInviteIdentity): diversa dalla Hash Key,
+    // permanente (cambiarla cambia tutti i PID), almeno 32 caratteri
+    'pid_key' => env('CINT_EXCHANGE_PID_KEY'),
+
     // 13 = Italia
     'country_language_id' => (int) env('CINT_EXCHANGE_COUNTRY_LANGUAGE_ID', 13),
 

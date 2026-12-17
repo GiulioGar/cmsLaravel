@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (269 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (287 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -154,6 +154,16 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
   accredito, saldi NULL/negativi, rifiuti senza scritture, chiamate ripetute, 8 processi paralleli sullo stesso invito
   e su 16 inviti dello stesso utente (catena prev/new esatta), guasti reali con trigger SIGNAL e tabelle rinominate.
   Le mutazioni "acquisizione non esclusiva" e "saldo letto e riscritto" fanno fallire i test di concorrenza.
+
+### PID e MID (17/12/2026, `CintInviteIdentity`, non ancora usati nei link)
+- PID = `MB1_` + HMAC-SHA256 esadecimale minuscolo di `user_id` (68 caratteri), chiave dedicata `CINT_EXCHANGE_PID_KEY`
+  (`config('cint_exchange.pid_key')`, almeno 32 caratteri, rifiutata se uguale alla Hash Key). **Permanente**: cambiarla cambia tutti i PID.
+  `user_id` normalizzato in maiuscolo (latin1_swedish_ci lo tratta così); spazi, controlli e non ASCII rifiutati.
+  Non reversibile: `verifyPid()` a tempo costante. `t_user_info.pid` (token push) non usato.
+- MID = `CX1_` + `cint_exchange_invites.id` decimale (max 24 caratteri); `inviteIdFromMid()` restituisce l'ID come **stringa**
+  (BIGINT UNSIGNED fino a 18446744073709551615, nessun int/float), null per zeri iniziali, segni, spazi, prefisso diverso, oltre il massimo.
+- Solo `[A-Za-z0-9_]`, entro i 128 caratteri Cint. Il MID non è firmato: l'autenticità dei ritorni va verificata con la firma Cint.
+- Test: `tests/Unit/CintInviteIdentityTest.php` (18 test; PID attesi calcolati con .NET HMACSHA256).
 
 ### Prossimo sviluppo
 1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash
