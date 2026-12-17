@@ -109,6 +109,20 @@ class CintRedirectVerifierTest extends TestCase
         $this->assertSame('3', $r['data']['marketplace_status']);
     }
 
+    public function test_stato_meno_uno_accettato()
+    {
+        // client_status -1 = "Never reached client" (documentazione Cint): normale per gli esiti del pre-screener
+        $query = str_replace(['marketplace_status=1', 'client_status=2'], ['marketplace_status=23', 'client_status=-1'], self::QUERY);
+        $r = $this->verifier()->verify($this->valid('screenout_it.php', $query));
+
+        $this->assertTrue($r['ok']);
+        $this->assertSame('-1', $r['data']['client_status']);
+        $this->assertSame('23', $r['data']['marketplace_status']);
+
+        $query = str_replace('marketplace_status=1', 'marketplace_status=-1', self::QUERY);
+        $this->assertSame('-1', $this->verifier()->verify($this->valid('complete_it.php', $query))['data']['marketplace_status']);
+    }
+
     public function test_mid_bigint_conservato_come_stringa()
     {
         $query = str_replace('CX1_987654', 'CX1_18446744073709551615', self::QUERY);
@@ -310,8 +324,8 @@ class CintRedirectVerifierTest extends TestCase
             'pid'                => ['MB1_abc', 'MB1_' . strtoupper(substr(self::PID, 4)), 'MB1_' . str_repeat('0', 63) . '%30', '[%PID%]', ''],
             'mid'                => ['CX1_0', 'CX1_01', 'CX1_18446744073709551616', 'cx1_5', '5', '[%MID%]', 'CX1_%35', ''],
             'survey_id'          => ['0', '012', 'abc', '[%RSFN%]', '1.5', '-1', ''],
-            'marketplace_status' => ['', 'abc', '[%InitialStatus%]', '-1', '1234567'],
-            'client_status'      => ['', '[%ClientStatus%]', 'x1'],
+            'marketplace_status' => ['', 'abc', '[%InitialStatus%]', '-2', '-0', '--1', '-01', '+1', '1234567'],
+            'client_status'      => ['', '[%ClientStatus%]', 'x1', '-2', '-10', '%2D1'],
         ];
         foreach ($cases as $name => $values) {
             foreach ($values as $value) {

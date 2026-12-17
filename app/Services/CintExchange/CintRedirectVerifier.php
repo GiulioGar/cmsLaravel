@@ -8,9 +8,12 @@ use Illuminate\Support\Facades\Log;
  * Verifica dei redirect di ritorno Cint Exchange verso cint.millebytes.com.
  *
  * ATTENZIONE - SCHEMA DI FIRMA NON CONFERMATO (17/12/2026)
- * La procedura di firma dei redirect IN INGRESSO non e' descritta nella documentazione pubblica Cint
- * (la specifica sta nel Supplier Portal, con login) e i redirect configurati sull'account non contengono
- * alcun parametro hash: non e' noto se Cint lo aggiunga, ne' su quale stringa lo calcoli.
+ * Documentato (help.cint.com/v1/docs/collecting-data-from-redirects): "All redirects returned to our Supplier
+ * Partners will include a hash signature appended to the URL, generated using the Suppliers secret key";
+ * l'esempio ufficiale lo mostra come ultimo parametro "hash" di 27 caratteri Base64url. Per questo i redirect
+ * configurati sull'account non lo contengono: lo aggiunge Cint.
+ * NON documentato pubblicamente: la stringa esatta firmata e l'algoritmo (rimandati alla Partner Security
+ * Guide / articolo SHA-1 Hashing del Supplier Portal, con login).
  * Questo servizio applica uno schema PRESUNTO, simmetrico a quello degli Entry Link (CintEntryLinkSigner):
  *   hash = Base64url(HMAC-SHA1(Hash Key, URL ricevuto fino al "&" che precede hash= compreso)),
  *   hash ultimo parametro. Finche' SIGNATURE_SCHEME_CONFIRMED e' false ogni risultato riporta
@@ -160,8 +163,9 @@ class CintRedirectVerifier
             'pid'                => CintInviteIdentity::isValidPid($found['pid']),
             'mid'                => $inviteId !== null,
             'survey_id'          => preg_match('/^[1-9][0-9]{0,19}\z/', $found['survey_id']) === 1,
-            'marketplace_status' => preg_match('/^[0-9]{1,6}\z/', $found['marketplace_status']) === 1,
-            'client_status'      => preg_match('/^[0-9]{1,6}\z/', $found['client_status']) === 1,
+            // codici di stato Cint: numeri non negativi oppure esattamente -1 (documentato)
+            'marketplace_status' => preg_match('/^(-1|[0-9]{1,6})\z/', $found['marketplace_status']) === 1,
+            'client_status'      => preg_match('/^(-1|[0-9]{1,6})\z/', $found['client_status']) === 1,
         ];
         foreach ($checks as $name => $valid) {
             if (!$valid) {
