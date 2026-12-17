@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (244 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (269 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -135,6 +135,25 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
   parametri vuoti, URL già firmati (parametro `hash` in qualunque maiuscola o codifica), URL firmato oltre 2048 caratteri.
 - Test: `tests/Unit/CintEntryLinkSignerTest.php` (14 test); valori attesi calcolati con .NET HMACSHA1 e openssl, non con PHP.
 - Da fare: verifica dei redirect di ritorno, PID/MID per invito.
+
+### Accredito Bytes (17/12/2026, `CintRewardService`, non collegato a redirect o webhook)
+- Colonne su `cint_exchange_invites` (in produzione aggiunte a mano il 17/12; in locale e nei test con
+  `2026_12_17_000002_add_credit_columns_to_cint_exchange_invites`, che non fa nulla se le colonne ci sono già):
+  `credit_status` (0 non accreditato, 1 in elaborazione, 2 accreditato, 3 da verificare), `credit_started_at`, `credited_at`,
+  `history_id` UNIQUE, indice `cx_invites_credit_status (credit_status, credit_started_at)`.
+  Verifica in produzione, sola lettura: `tests/cintExchange/check_credit_columns_2026_12_17.sql`.
+- Si accredita solo un invito inviato con `outcome = 2` (completa già verificata da chi registra l'esito), con i Bytes di
+  `cint_sample_batch_surveys.incentive_bytes` del suo batch. Mai `t_respint`, mai le tabelle Cint legacy.
+- Sequenza (t_user_info e t_user_history sono MyISAM, nessun rollback): acquisizione 0→1 con UPDATE condizionale in
+  autocommit (rifiutata dentro una transazione aperta) → `points = (@prev := COALESCE(points,0)) + bytes` in una sola istruzione
+  → riga `t_user_history` (`interview_complete_cint`, `event_info` "Interview Complete Cint Exchange", `prev_level`/`new_level`,
+  `codice` `CINTX_SURVEY_<survey>`, `codice2` `CINTX_INVITE_<id invito>`) → 1→2 con `credited_at` e `history_id`.
+- Qualsiasi errore dopo l'acquisizione: stato 3 + `Log::error` con livelli, history_id e chiave invito; mai riaccreditato in automatico.
+  Processo interrotto: resta 1, `markStaleAsReview(15)` lo porta a 3. `pendingReview()` elenca gli inviti da verificare.
+- Test: `tests/Feature/CintExchangeRewardTest.php` (25 test, schema isolato InnoDB + MyISAM con la struttura reale di `t_user_history`):
+  accredito, saldi NULL/negativi, rifiuti senza scritture, chiamate ripetute, 8 processi paralleli sullo stesso invito
+  e su 16 inviti dello stesso utente (catena prev/new esatta), guasti reali con trigger SIGNAL e tabelle rinominate.
+  Le mutazioni "acquisizione non esclusiva" e "saldo letto e riscritto" fanno fallire i test di concorrenza.
 
 ### Prossimo sviluppo
 1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash

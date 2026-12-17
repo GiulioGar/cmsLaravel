@@ -51,6 +51,8 @@ class CintExchangeSampleBatchTest extends TestCase
         require_once base_path('database/migrations/2026_12_16_000001_create_cint_sample_tables.php');
         (new \CreateCintExchangeSurveysTable())->up();
         (new \CreateCintSampleTables())->up();
+        require_once base_path('database/migrations/2026_12_17_000002_add_credit_columns_to_cint_exchange_invites.php');
+        (new \AddCreditColumnsToCintExchangeInvites())->up();
 
         DB::statement('CREATE TABLE t_user_info (user_id VARCHAR(10) CHARACTER SET latin1 COLLATE latin1_swedish_ci PRIMARY KEY, gender SMALLINT NULL,
             province_id SMALLINT NULL, birth_date VARCHAR(20) NULL, active TINYINT NOT NULL DEFAULT 1, confirm TINYINT NOT NULL DEFAULT 1,
@@ -155,7 +157,9 @@ class CintExchangeSampleBatchTest extends TestCase
         $this->assertNull($invites->whereNotNull('sent_at')->first(), 'sent_at sempre NULL');
         $this->assertNotContains('UOMO1', $invites->pluck('user_id')->all());
         // nessun dato anagrafico duplicato: solo chiavi e date
-        $this->assertSame(['id', 'batch_id', 'survey_id', 'user_id', 'created_at', 'sent_at', 'outcome', 'outcome_at'], array_keys((array) $invites->first()));
+        $this->assertSame(['id', 'batch_id', 'survey_id', 'user_id', 'created_at', 'sent_at', 'outcome', 'outcome_at',
+            'credit_status', 'credit_started_at', 'credited_at', 'history_id'], array_keys((array) $invites->first()));
+        $this->assertSame([0], $invites->pluck('credit_status')->map(function ($v) { return (int) $v; })->unique()->values()->all(), 'nessun accredito alla preparazione');
         $this->assertStringNotContainsString('DONNA', $r->getContent(), 'nessun UID nella risposta');
     }
 

@@ -786,6 +786,8 @@ class CintExchangeOpportunitiesTest extends TestCase
 
         require_once base_path('database/migrations/2026_12_16_000001_create_cint_sample_tables.php');
         (new \CreateCintSampleTables())->up();
+        require_once base_path('database/migrations/2026_12_17_000002_add_credit_columns_to_cint_exchange_invites.php');
+        (new \AddCreditColumnsToCintExchangeInvites())->up();
         $batch = function ($status, $expires) {
             return DB::table('cint_sample_batches')->insertGetId(['status' => $status, 'expires_at' => $expires, 'created_at' => now()->subHour()]);
         };
