@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (310 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (332 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -176,6 +176,20 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 - Rifiuta LiveLink con PID valorizzato, MID, cint_email, MAID, hash o qualificazioni già presenti (anche il TestLink); link firmato oltre **1999** caratteri.
 - Non gestiti: MAID (la doc lo dice obbligatorio ma da omettere se non disponibile), domande "dummy"/SEL non calcolate.
 - Test: `tests/Unit/CintEntryLinkBuilderTest.php` (23 test; hash e firme attesi calcolati con .NET).
+
+### Verifica dei redirect di ritorno (17/12/2026, `CintRedirectVerifier`, NON collegato, schema di firma NON confermato)
+- **Da confermare con Cint prima di qualsiasi uso per gli accrediti:** la firma dei redirect in ingresso non è nella documentazione
+  pubblica (solo Supplier Portal) e i redirect dell'account **non contengono un parametro hash**. Lo schema applicato è presunto,
+  simmetrico agli Entry Link: HMAC-SHA1 con la Hash Key dell'URL ricevuto fino al `&` prima di `hash=` compreso, Base64url, hash ultimo.
+  `SIGNATURE_SCHEME_CONFIRMED = false` e ogni risultato riporta `signature_scheme_confirmed = false`.
+- Solo `https://cint.millebytes.com/{complete_it,screenout_it,quotafull_it}.php` (host, schema e path esatti); URL verificato così
+  come ricevuto, senza decodifica né riordino. Rifiuti: firma mancante, duplicata (anche `HASH`, `%68ash`), non ultima, malformata
+  o diversa; `pid`, `mid`, `survey_id`, `marketplace_status`, `client_status` mancanti, duplicati o non validi (valori senza codifica %).
+  Dati restituiti solo dopo la verifica; `verifyPidForUser()` confronta il PID con lo user_id dell'invito. Log: motivo, endpoint, lunghezza.
+- screenout_it.php riceve Default, Failure e QualityTermination: l'endpoint da solo non distingue questi esiti.
+- Test: `tests/Unit/CintRedirectVerifierTest.php` (22 test).
+- Gli script legacy in `tests/cintExchange/redirections/` (non versionati) non verificano firme, leggono `user_id`/`prj`
+  e contengono le credenziali del database in chiaro: non vanno committati.
 
 ### Prossimo sviluppo
 1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash
