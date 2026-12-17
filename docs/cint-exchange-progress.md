@@ -1,10 +1,16 @@
 # Cint Exchange — stato di avanzamento
 
-Ultimo aggiornamento: 16/12/2026 (consolidamento di fine giornata). Documento per riprendere il lavoro senza ripetere le analisi.
+Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_invites`, nuovo SQL di produzione). Documento per riprendere il lavoro senza ripetere le analisi.
 
 > **Stato.** I campioni si **preparano e si prenotano** (tabelle Cint, solo in locale), ma **nessun invito parte**:
 > non esistono ancora link personalizzati, CSV/Copia, conferma d'invio, esiti o accredito Bytes. Non si scrive nulla sugli
 > utenti né sulle tabelle del Campionamento tradizionale.
+>
+> **17/12/2026 — conflitto di nome risolto.** In `millebytesdb` il nome `cint_invites` appartiene alla **vecchia integrazione
+> Cint** (MyISAM, `id` varchar(999), `member_id`, `project_id`, `survey_url`, 1,2 milioni di righe 2023-2024), da non toccare.
+> La tabella inviti di Cint Exchange si chiama ora **`cint_exchange_invites`**. In produzione nessuna delle quattro tabelle
+> esiste (verificato dall'utente il 17/12): va eseguito il nuovo
+> `tests/cintExchange/create_cint_exchange_tables_2026_12_17.sql`. Anche `t_user_info.pid` NON è un PID Cint (token push).
 
 ## Riepilogo al 16/12/2026
 
@@ -74,9 +80,10 @@ Ultimo aggiornamento: 16/12/2026 (consolidamento di fine giornata). Documento pe
 ### Riprendere da un altro PC
 1. `git pull` su `main`; PHP 7.4 (in locale `C:\php74\php.exe`), `composer install`.
 2. Ripristinare le configurazioni locali escluse da Git (sotto).
-3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001` e `2026_12_16_000001`);
+3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
+   `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (193 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (204 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -91,13 +98,18 @@ Ultimo aggiornamento: 16/12/2026 (consolidamento di fine giornata). Documento pe
   webhook di produzione: in un nuovo ambiente locale vanno copiati dal DB, non sono in Git).
 
 ### SQL delle quattro tabelle
-- Migration `database/migrations/2026_12_16_000001_create_cint_sample_tables.php`: eseguita in locale (batch 10). **Produzione: SQL eseguito il 16/12/2026** su `millebytesdb` (collation `latin1_swedish_ci` verificata, tabelle e migration verificate). Codice del commit `1da910f3` NON ancora distribuito in produzione.
-- Produzione: `tests/cintExchange/create_cint_sample_tables_2026_12_16.sql` (MySQL 5.7, InnoDB, idempotente, registra la
-  migration in `migrations` se assente, nessuna modifica alle tabelle esistenti). Procedura:
-  1. sola lettura: `SELECT CHARACTER_SET_NAME, COLLATION_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
-     AND TABLE_NAME = 't_user_info' AND COLUMN_NAME = 'user_id';` → atteso `latin1` / `latin1_swedish_ci` (altrimenti NON eseguire);
-  2. eseguire lo script (phpMyAdmin o `mysql nome_db < create_cint_sample_tables_2026_12_16.sql`);
-  3. verificare con i `SHOW CREATE TABLE` in fondo allo script e `php artisan migrate:status`.
+- Migration `database/migrations/2026_12_16_000001_create_cint_sample_tables.php` (crea `cint_exchange_invites`) +
+  `2026_12_17_000001_rename_cint_invites_to_cint_exchange_invites.php` (schemi locali della prima versione: RENAME solo se
+  `cint_invites` ha la struttura Exchange; legacy ignorata; schemi ambigui = eccezione; `down()` vuota).
+- **Produzione: tabelle NON ancora create** (verificato il 17/12; lo SQL del 16/12 è stato eliminato). Codice del commit
+  `1da910f3` NON ancora distribuito in produzione.
+- Produzione: `tests/cintExchange/create_cint_exchange_tables_2026_12_17.sql` (MySQL 5.7, InnoDB, NON idempotente di proposito:
+  CREATE senza `IF NOT EXISTS`; registra le due migration). Procedura:
+  1. aprire `millebytesdb` in phpMyAdmin (non la vista information_schema) ed eseguire lo script una sola volta;
+  2. i controlli iniziali fermano tutto PRIMA di creare tabelle con `#1062 Duplicate entry 'STOP_...'` se: database
+     sbagliato, `t_user_info.user_id` non `latin1_swedish_ci`, una delle 4 tabelle già presente, `cint_invites` senza
+     `member_id` (non legacy), tabella `migrations` assente;
+  3. verificare con la SELECT finale (4 tabelle InnoDB + `cint_invites` MyISAM invariata) e `php artisan migrate:status`.
   Prima dello SQL la pagina in produzione funziona: simulazione con il solo intervallo su `t_user_invites`, preparazione disabilitata.
 - Schema: vedi [Campioni multipli: schema](#campioni-multipli-schema-16122026-eseguito-in-locale-e-in-produzione).
 
@@ -190,7 +202,7 @@ Verificato su Lookup (`AllQuestionOptions/13/{12429,12425}`) e sui dati locali. 
   2. **stessa survey** (invito confermato o prenotazione attiva);
   3. **stesso survey group**: gruppi storici di `cint_survey_groups` + `survey_group_ids` attuali del Feed, survey in più gruppi gestite;
   4. **limite 24 ore**: almeno `max_invites_24h` inviti Cint confermati (`sent_at`) nelle ultime 24 ore (default 2, da 1 a 50);
-  5. **intervallo**: ultimo contatto = data più recente tra `t_user_invites.updated_at` e `MAX(cint_invites.sent_at)`, più vicino
+  5. **intervallo**: ultimo contatto = data più recente tra `t_user_invites.updated_at` e `MAX(cint_exchange_invites.sent_at)`, più vicino
      dell'intervallo (default **4 h**, da 0 a 720).
   Chi non ha storico è ammesso. user_id confrontati senza distinzione di maiuscole (collation di t_user_info).
   Parametri predefiniti: `config cint_exchange.sampling` (`CINT_EXCHANGE_INTERVAL_HOURS`, `CINT_EXCHANGE_MAX_INVITES_24H`);
@@ -239,17 +251,17 @@ Verificato su Lookup (`AllQuestionOptions/13/{12429,12425}`) e sui dati locali. 
 - Prima versione del matching limitata a età, sesso, macroarea, regione, provincia; requisiti sconosciuti mai considerati soddisfatti.
 - `t_user_info.actions` e i dati anagrafici non vanno modificati dal modulo Cint.
 
-## Campioni multipli: schema (16/12/2026: eseguito in locale e in produzione)
+## Campioni multipli: schema (16/12/2026; tabella inviti rinominata il 17/12/2026; produzione da creare)
 
-Migration `2026_12_16_000001_create_cint_sample_tables.php` + SQL di produzione idempotente
-`tests/cintExchange/create_cint_sample_tables_2026_12_16.sql` (verificati identici dai test su schemi usa e getta).
+Migration `2026_12_16_000001_create_cint_sample_tables.php` (+ rinomina `2026_12_17_000001`) e SQL di produzione
+`tests/cintExchange/create_cint_exchange_tables_2026_12_17.sql` (verificati identici dai test su schemi usa e getta).
 Nessuna modifica alle tabelle esistenti; `t_user_invites` resta in sola lettura.
 
 | Tabella | Contenuto |
 |---|---|
 | `cint_sample_batches` | Un campione con più opportunità. `status` 1 preparato, 2 esportato, 3 inviato, 8 annullato, 9 scaduto; parametri `interval_hours` (4), `max_invites_24h` (2); `expires_at` (prenotazione 60 min, solo stato 1); date distinte `created_at` (preparazione), `exported_at`, `sent_at`, `closed_at`; `export_count`, `invites_count`, `surveys_count`, `created_by` (t_users.id, senza FK) |
 | `cint_sample_batch_surveys` | Una riga per `(batch_id, survey_id)` (PK composta, FK RESTRICT verso il campione, indice `survey_id`): valori originali al momento della preparazione `revenue_per_interview` e `revenue_per_click` DECIMAL(16,9) (RPC NULL = n.d.), `currency_code`, `length_of_interview` DECIMAL(8,2), `conversion` DECIMAL(8,6) (frazione come nel Feed); incentivo concordato `eur_exchange_rate` DECIMAL(12,6) (euro = valuta × cambio), `incentive_percent` DECIMAL(5,2), `incentive_bytes` SMALLINT UNSIGNED |
-| `cint_invites` | `batch_id` INT UNSIGNED (FK RESTRICT), `survey_id` BIGINT UNSIGNED, `user_id` VARCHAR(10) **latin1_swedish_ci come `t_user_info.user_id`**, `created_at`, `sent_at` (NULL = prenotato), `outcome`, `outcome_at`. UNIQUE `(survey_id,user_id)` e `(batch_id,user_id)`; indici `(sent_at,user_id)` e `(user_id,sent_at)` |
+| `cint_exchange_invites` (indici e FK `cx_invites_*`) | `batch_id` INT UNSIGNED (FK RESTRICT), `survey_id` BIGINT UNSIGNED, `user_id` VARCHAR(10) **latin1_swedish_ci come `t_user_info.user_id`**, `created_at`, `sent_at` (NULL = prenotato), `outcome`, `outcome_at`. UNIQUE `(survey_id,user_id)` e `(batch_id,user_id)`; indici `(sent_at,user_id)` e `(user_id,sent_at)` |
 | `cint_survey_groups` | PK `(survey_group_id, survey_id)`, indice `survey_id`. Solo aggiunte (INSERT IGNORE), mai cancellate: storico per l'anti-duplicato per gruppo |
 
 Flusso previsto (da implementare):
@@ -451,7 +463,7 @@ le sole opportunità con fabbisogno → profili in streaming (`SurveyMatcher::pr
   diversa = **409** con il riepilogo aggiornato e nessun salvataggio. Poi una transazione: `cint_sample_batches` (status 1,
   `expires_at` = +60 min da `config cint_exchange.sampling.reservation_minutes`, `created_by` = t_users.id dalla sessione),
   `cint_sample_batch_surveys` (snapshot: RPI originale, RPC, valuta, LOI dichiarata, conversione, cambio, percentuale, Bytes),
-  `cint_survey_groups` (INSERT IGNORE), `cint_invites` (INSERT normali a blocchi da 1.000, `sent_at` NULL). Qualunque errore,
+  `cint_survey_groups` (INSERT IGNORE), `cint_exchange_invites` (INSERT normali a blocchi da 1.000, `sent_at` NULL). Qualunque errore,
   compreso un duplicato sui vincoli UNIQUE, annulla tutto (500 "nessun dato salvato"). Tabelle assenti: preparazione impedita.
 - Il browser invia solo modalità, ID selezionati e impronta: i conteggi non vengono mai presi dal browser.
 - Gestione: pulsante "Campioni" nella testata della pagina Opportunità → modale con gli ultimi 20 (ID, creazione, stato con
@@ -470,8 +482,8 @@ le sole opportunità con fabbisogno → profili in streaming (`SurveyMatcher::pr
 - Non ancora: esportazione CSV/Copia (stato 2), link personalizzati, conferma invio (stato 3), esiti, accredito Bytes.
 
 ## Prossimi step
-1. ~~Persistenza degli inviti Cint~~: schema a quattro tabelle eseguito in locale e in produzione (16/12/2026, SQL
-   `tests/cintExchange/create_cint_sample_tables_2026_12_16.sql`).
+1. ~~Persistenza degli inviti Cint~~: schema a quattro tabelle pronto (locale); produzione da creare con
+   `tests/cintExchange/create_cint_exchange_tables_2026_12_17.sql`.
 2. ~~**Service dei campioni**~~: preparazione, annullamento e scadenza fatti e collaudati (`CintSampleBatchService`); restano link, esportazione/copia del CSV e conferma dell'invio (vedi [Prossimo sviluppo](#prossimo-sviluppo)).
 3. ~~**Distribuzione massiva**~~ (simulazione pronta: `SampleDistributor`, vedi sopra; resta da collegare a campioni persistenti e UI) tra più opportunità (per esempio per RPC, conversione o disponibilità). **Non interrogare
    l'intero panel per ogni sondaggio**: caricare una volta i profili, già con la geografia Cint (`CintGeoMap`), e

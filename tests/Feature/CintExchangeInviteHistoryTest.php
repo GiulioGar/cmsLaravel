@@ -59,7 +59,7 @@ class CintExchangeInviteHistoryTest extends TestCase
 
     private function invite(int $batch, int $survey, string $uid, $sentAt = null): void
     {
-        DB::table('cint_invites')->insert(['batch_id' => $batch, 'survey_id' => $survey, 'user_id' => $uid, 'created_at' => $this->hoursAgo(3), 'sent_at' => $sentAt]);
+        DB::table('cint_exchange_invites')->insert(['batch_id' => $batch, 'survey_id' => $survey, 'user_id' => $uid, 'created_at' => $this->hoursAgo(3), 'sent_at' => $sentAt]);
     }
 
     private function seedHistory(): void
@@ -151,11 +151,11 @@ class CintExchangeInviteHistoryTest extends TestCase
     {
         $this->seedHistory();
         // un esito complete registrato: non e' piu' pendente
-        DB::table('cint_invites')->where('survey_id', 200)->where('user_id', 'SENT1H')->update(['outcome' => 2, 'outcome_at' => $this->hoursAgo(1)]);
+        DB::table('cint_exchange_invites')->where('survey_id', 200)->where('user_id', 'SENT1H')->update(['outcome' => 2, 'outcome_at' => $this->hoursAgo(1)]);
 
         DB::enableQueryLog();
         $stats = (new InviteHistoryLoader())->surveyStats([100, 200, 300, 500, 600, 999], 24, self::NOW);
-        $data = array_filter(DB::getQueryLog(), function ($q) { return stripos($q['query'], 'from `cint_invites`') !== false; });
+        $data = array_filter(DB::getQueryLog(), function ($q) { return stripos($q['query'], 'from `cint_exchange_invites`') !== false; });
         $this->assertCount(1, $data, 'una query sui dati per tutte le survey (le altre sono i controlli di esistenza delle tabelle)');
         DB::disableQueryLog();
 
@@ -183,13 +183,13 @@ class CintExchangeInviteHistoryTest extends TestCase
     public function test_nessuna_scrittura()
     {
         $this->seedHistory();
-        $before = [DB::table('cint_invites')->count(), DB::table('cint_sample_batches')->count(), DB::table('cint_survey_groups')->count()];
+        $before = [DB::table('cint_exchange_invites')->count(), DB::table('cint_sample_batches')->count(), DB::table('cint_survey_groups')->count()];
         DB::enableQueryLog();
         (new InviteHistoryLoader())->load([100 => [7], 500 => []], 4, 2, self::NOW);
         foreach (DB::getQueryLog() as $q) {
             $this->assertMatchesRegularExpression('/^\s*select/i', $q['query']);
         }
         DB::disableQueryLog();
-        $this->assertSame($before, [DB::table('cint_invites')->count(), DB::table('cint_sample_batches')->count(), DB::table('cint_survey_groups')->count()]);
+        $this->assertSame($before, [DB::table('cint_exchange_invites')->count(), DB::table('cint_sample_batches')->count(), DB::table('cint_survey_groups')->count()]);
     }
 }

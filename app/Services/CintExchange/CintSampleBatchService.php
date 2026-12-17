@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Schema;
  */
 class CintSampleBatchService
 {
-    const TABLES = ['cint_sample_batches', 'cint_sample_batch_surveys', 'cint_invites', 'cint_survey_groups'];
+    const TABLES = ['cint_sample_batches', 'cint_sample_batch_surveys', 'cint_exchange_invites', 'cint_survey_groups'];
     const LOCK = 'cint_exchange_prepare';
     const LOCK_WAIT = 5;
     const CHUNK = 1000;
@@ -157,12 +157,12 @@ class CintSampleBatchService
             foreach ($out['assignments'] as $uid => $sid) {
                 $rows[] = ['batch_id' => $batchId, 'survey_id' => $sid, 'user_id' => (string) $uid, 'created_at' => $now];
                 if (count($rows) === self::CHUNK) {
-                    DB::table('cint_invites')->insert($rows);
+                    DB::table('cint_exchange_invites')->insert($rows);
                     $rows = [];
                 }
             }
             if ($rows) {
-                DB::table('cint_invites')->insert($rows);
+                DB::table('cint_exchange_invites')->insert($rows);
             }
 
             return $this->find($batchId);
@@ -188,7 +188,7 @@ class CintSampleBatchService
                 $changed = DB::table('cint_sample_batches')->where('id', $id)->where('status', self::PREPARED)->where('expires_at', '<=', $now)
                     ->update(['status' => self::EXPIRED, 'closed_at' => $now, 'updated_at' => $now]);
                 if ($changed) {
-                    DB::table('cint_invites')->where('batch_id', $id)->whereNull('sent_at')->delete();
+                    DB::table('cint_exchange_invites')->where('batch_id', $id)->whereNull('sent_at')->delete();
                     $count++;
                 }
             });
@@ -216,7 +216,7 @@ class CintSampleBatchService
             $now = CintClock::sql();
             DB::table('cint_sample_batches')->where('id', $batchId)->whereIn('status', [self::PREPARED, self::EXPORTED])
                 ->update(['status' => self::CANCELLED, 'closed_at' => $now, 'updated_at' => $now]);
-            $released = DB::table('cint_invites')->where('batch_id', $batchId)->whereNull('sent_at')->delete();
+            $released = DB::table('cint_exchange_invites')->where('batch_id', $batchId)->whereNull('sent_at')->delete();
 
             return ['status' => 'cancelled', 'released' => $released, 'batch' => $this->find($batchId)];
         });
@@ -253,7 +253,7 @@ class CintSampleBatchService
         if (!$batch) {
             return null;
         }
-        $counts = DB::table('cint_invites')->where('batch_id', $batchId)->groupBy('survey_id')
+        $counts = DB::table('cint_exchange_invites')->where('batch_id', $batchId)->groupBy('survey_id')
             ->selectRaw('survey_id, COUNT(*) AS n')->pluck('n', 'survey_id');
         $names = DB::table(OpportunityStore::TABLE)->whereIn('survey_id', DB::table('cint_sample_batch_surveys')->where('batch_id', $batchId)->select('survey_id'))
             ->get(['survey_id', 'survey_name', 'account_name', 'is_live'])->keyBy('survey_id');
@@ -306,7 +306,7 @@ class CintSampleBatchService
             'surveys_count' => (int) $b->surveys_count,
             'invites_count' => (int) $b->invites_count,
             'reserved'      => in_array($status, [self::PREPARED, self::EXPORTED], true)
-                ? (int) DB::table('cint_invites')->where('batch_id', $b->id)->whereNull('sent_at')->count() : 0,
+                ? (int) DB::table('cint_exchange_invites')->where('batch_id', $b->id)->whereNull('sent_at')->count() : 0,
             'interval_hours'  => (int) $b->interval_hours,
             'max_invites_24h' => (int) $b->max_invites_24h,
         ];

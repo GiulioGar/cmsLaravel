@@ -8,7 +8,7 @@ use DateTimeZone;
 /**
  * Convenzione temporale di Cint Exchange.
  *
- * - Le colonne DATETIME Cint (cint_sample_batches, cint_invites) e i confronti sullo storico usano UTC, come
+ * - Le colonne DATETIME Cint (cint_sample_batches, cint_exchange_invites) e i confronti sullo storico usano UTC, come
  *   Laravel (config app.timezone = UTC), indipendentemente dal fuso di PHP o della sessione MySQL: nelle query
  *   non si usa mai NOW() (in locale MySQL e' in ora italiana), ma valori calcolati qui e passati come parametri.
  * - t_user_invites.updated_at (DATETIME) e' scritto dal Campionamento tradizionale con now() di Laravel:

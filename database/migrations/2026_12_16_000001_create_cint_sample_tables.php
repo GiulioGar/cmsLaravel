@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Schema;
  *   8 annullato, 9 scaduto. Date distinte: created_at (preparazione), exported_at, sent_at.
  * - cint_sample_batch_surveys: una riga per (batch, survey) con i valori economici originali
  *   (RPI, RPC, valuta, LOI, conversione) e l'incentivo concordato (cambio, percentuale, Bytes).
- * - cint_invites: un iscritto assegnato a una survey dentro un batch. sent_at NULL = prenotato.
+ * - cint_exchange_invites: un iscritto assegnato a una survey dentro un batch. sent_at NULL = prenotato.
  *   Le prenotazioni annullate o scadute si cancellano; gli inviti inviati non si cancellano.
  *   UNIQUE (survey_id, user_id): nessun reinvito alla stessa survey.
  *   UNIQUE (batch_id, user_id): un solo sondaggio per iscritto nello stesso batch.
@@ -21,6 +21,11 @@ use Illuminate\Support\Facades\Schema;
  *
  * user_id con lo stesso charset/collation di t_user_info.user_id (latin1_swedish_ci) per i JOIN
  * sull'anagrafica. Nessuna FK verso tabelle esistenti; nessuna modifica alle tabelle esistenti.
+ *
+ * 17/12/2026: la tabella degli inviti si chiama cint_exchange_invites. Il nome cint_invites e' gia'
+ * occupato in millebytesdb dalla vecchia integrazione Cint (MyISAM, id varchar(999)), da non toccare.
+ * Gli schemi locali creati con la versione precedente di questa migration vengono allineati da
+ * 2026_12_17_000001_rename_cint_invites_to_cint_exchange_invites.
  */
 class CreateCintSampleTables extends Migration
 {
@@ -75,7 +80,7 @@ class CreateCintSampleTables extends Migration
                 ->onDelete('restrict')->onUpdate('restrict');
         });
 
-        Schema::create('cint_invites', function (Blueprint $table) {
+        Schema::create('cint_exchange_invites', function (Blueprint $table) {
             $table->engine = 'InnoDB';
             $table->charset = 'utf8mb4';
             $table->collation = 'utf8mb4_unicode_ci';
@@ -115,7 +120,7 @@ class CreateCintSampleTables extends Migration
     public function down()
     {
         Schema::dropIfExists('cint_survey_groups');
-        Schema::dropIfExists('cint_invites');
+        Schema::dropIfExists('cint_exchange_invites');
         Schema::dropIfExists('cint_sample_batch_surveys');
         Schema::dropIfExists('cint_sample_batches');
     }

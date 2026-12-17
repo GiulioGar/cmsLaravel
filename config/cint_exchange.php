@@ -36,7 +36,7 @@ return [
 
     // Esclusioni per frequenza degli inviti (SurveyMatcher / InviteExclusions)
     'sampling' => [
-        // ore minime dall'ultimo contatto (t_user_invites.updated_at o cint_invites.sent_at), 0-720
+        // ore minime dall'ultimo contatto (t_user_invites.updated_at o cint_exchange_invites.sent_at), 0-720
         'interval_hours'  => (int) env('CINT_EXCHANGE_INTERVAL_HOURS', 4),
         // inviti Cint confermati ammessi nelle ultime 24 ore, almeno 1
         'max_invites_24h' => (int) env('CINT_EXCHANGE_MAX_INVITES_24H', 2),

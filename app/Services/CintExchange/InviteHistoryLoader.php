@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Carica lo storico inviti Cint (cint_invites, cint_sample_batches, cint_survey_groups) in un
+ * Carica lo storico inviti Cint (cint_exchange_invites, cint_sample_batches, cint_survey_groups) in un
  * InviteExclusions, con un numero FISSO di query indipendente dal numero di iscritti e di sondaggi:
  * nella distribuzione massiva si chiama una sola volta con tutte le opportunita' selezionate.
  * Solo lettura.
@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\Schema;
  */
 class InviteHistoryLoader
 {
-    const TABLES = ['cint_invites', 'cint_sample_batches', 'cint_survey_groups'];
+    const TABLES = ['cint_exchange_invites', 'cint_sample_batches', 'cint_survey_groups'];
 
     /**
      * @param array $surveys survey_id => survey_group_ids attuali del Feed (array, anche vuoto)
@@ -32,14 +32,14 @@ class InviteHistoryLoader
 
         // 1. ultimo invito Cint confermato per iscritto (indice user_id, sent_at)
         $lastSent = [];
-        foreach (DB::table('cint_invites')->whereNotNull('sent_at')->groupBy('user_id')
+        foreach (DB::table('cint_exchange_invites')->whereNotNull('sent_at')->groupBy('user_id')
                      ->selectRaw('user_id, MAX(sent_at) AS last_sent')->cursor() as $r) {
             $lastSent[$r->user_id] = CintClock::timestamp($r->last_sent);
         }
 
         // 2. inviti confermati nelle ultime 24 ore (indice sent_at, user_id)
         $sent24 = [];
-        foreach (DB::table('cint_invites')->where('sent_at', '>=', CintClock::sql($now - 86400))
+        foreach (DB::table('cint_exchange_invites')->where('sent_at', '>=', CintClock::sql($now - 86400))
                      ->groupBy('user_id')->selectRaw('user_id, COUNT(*) AS n')->cursor() as $r) {
             $sent24[$r->user_id] = (int) $r->n;
         }
@@ -86,7 +86,7 @@ class InviteHistoryLoader
         $surveyUsers = [];
         $related = array_values(array_unique($related));
         foreach (array_chunk($related, 1000) as $chunk) {
-            $rows = DB::table('cint_invites as i')
+            $rows = DB::table('cint_exchange_invites as i')
                 ->join('cint_sample_batches as b', 'b.id', '=', 'i.batch_id')
                 ->whereIn('i.survey_id', $chunk)
                 ->where(function ($q) use ($nowSql) {
@@ -123,7 +123,7 @@ class InviteHistoryLoader
         $pendingFrom = CintClock::sql($now - max(0, $pendingHours) * 3600);
         $out = [];
         foreach (array_chunk(array_values(array_unique(array_map('intval', $surveyIds))), 1000) as $chunk) {
-            $rows = DB::table('cint_invites as i')
+            $rows = DB::table('cint_exchange_invites as i')
                 ->join('cint_sample_batches as b', 'b.id', '=', 'i.batch_id')
                 ->whereIn('i.survey_id', $chunk)
                 ->groupBy('i.survey_id')
@@ -150,7 +150,7 @@ class InviteHistoryLoader
 
     private function activeReservations(string $nowSql)
     {
-        return DB::table('cint_invites as i')
+        return DB::table('cint_exchange_invites as i')
             ->join('cint_sample_batches as b', 'b.id', '=', 'i.batch_id')
             ->whereNull('i.sent_at')
             ->where(function ($q) use ($nowSql) {

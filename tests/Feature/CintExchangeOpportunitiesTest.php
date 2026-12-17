@@ -793,7 +793,7 @@ class CintExchangeOpportunitiesTest extends TestCase
         $sentA = $batch(3, now()->subDays(3));
         $sentB = $batch(3, now()->subDays(3));
         $invite = function ($b, $sid, $uid, $sent = null) {
-            DB::table('cint_invites')->insert(['batch_id' => $b, 'survey_id' => $sid, 'user_id' => $uid, 'created_at' => now()->subHours(30), 'sent_at' => $sent]);
+            DB::table('cint_exchange_invites')->insert(['batch_id' => $b, 'survey_id' => $sid, 'user_id' => $uid, 'created_at' => now()->subHours(30), 'sent_at' => $sent]);
         };
         $invite($open, 555, 'RISERVATO');                                  // prenotazione attiva su un'altra survey
         $invite($sentA, 90000001, 'STESSA', now()->subDays(2));            // stessa survey
@@ -821,7 +821,7 @@ class CintExchangeOpportunitiesTest extends TestCase
         $this->asUser()->getJson('/cintExchange/opportunita/90000001/campione?max24=1.5')->assertStatus(422);
 
         // solo lettura: nessuna prenotazione o invito creato
-        $this->assertSame(5, DB::table('cint_invites')->count());
+        $this->assertSame(5, DB::table('cint_exchange_invites')->count());
         $this->assertSame(3, DB::table('cint_sample_batches')->count());
     }
 

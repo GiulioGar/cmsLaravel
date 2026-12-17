@@ -112,7 +112,7 @@ class CintExchangeSampleBatchTest extends TestCase
 
     private function counts(): array
     {
-        return [DB::table('cint_sample_batches')->count(), DB::table('cint_sample_batch_surveys')->count(), DB::table('cint_invites')->count(), DB::table('cint_survey_groups')->count()];
+        return [DB::table('cint_sample_batches')->count(), DB::table('cint_sample_batch_surveys')->count(), DB::table('cint_exchange_invites')->count(), DB::table('cint_survey_groups')->count()];
     }
 
     // ------------------------------------------------------------------ test
@@ -149,7 +149,7 @@ class CintExchangeSampleBatchTest extends TestCase
              $snap->conversion, $snap->eur_exchange_rate, $snap->incentive_percent, (int) $snap->incentive_bytes]);
         $this->assertSame([['survey_group_id' => 7001, 'survey_id' => 101]], array_map(function ($g) { return ['survey_group_id' => (int) $g->survey_group_id, 'survey_id' => (int) $g->survey_id]; }, DB::table('cint_survey_groups')->get()->all()));
 
-        $invites = DB::table('cint_invites')->get();
+        $invites = DB::table('cint_exchange_invites')->get();
         $this->assertCount(5, $invites);
         $this->assertSame(5, $invites->pluck('user_id')->unique()->count(), 'nessuna assegnazione duplicata');
         $this->assertNull($invites->whereNotNull('sent_at')->first(), 'sent_at sempre NULL');
@@ -164,7 +164,7 @@ class CintExchangeSampleBatchTest extends TestCase
         $this->seedPanel([$this->survey(101), $this->survey(102, ['survey_group_ids' => []])]);
         $first = $this->simulate();
         $this->prepare($first->json('summary.fingerprint'))->assertStatus(201);
-        $this->assertSame(5, DB::table('cint_invites')->count(), 'ognuno su una sola opportunita\'');
+        $this->assertSame(5, DB::table('cint_exchange_invites')->count(), 'ognuno su una sola opportunita\'');
 
         // nuova simulazione: le 5 donne sono prenotate, nessun altro iscritto compatibile
         $again = $this->simulate();
@@ -195,7 +195,7 @@ class CintExchangeSampleBatchTest extends TestCase
 
         config(['cint_exchange.incentive.percent' => '25']);
         $this->prepare($fresh)->assertStatus(201);
-        $this->assertSame(6, DB::table('cint_invites')->count());
+        $this->assertSame(6, DB::table('cint_exchange_invites')->count());
     }
 
     public function test_preparazione_concorrente_bloccata()
@@ -223,7 +223,7 @@ class CintExchangeSampleBatchTest extends TestCase
 
         // riga incoerente invisibile alle esclusioni (campione inviato ma sent_at NULL) che occupa il vincolo UNIQUE
         $ghost = DB::table('cint_sample_batches')->insertGetId(['status' => CintSampleBatchService::SENT, 'expires_at' => now(), 'created_at' => now()]);
-        DB::table('cint_invites')->insert(['batch_id' => $ghost, 'survey_id' => 101, 'user_id' => 'DONNA3', 'created_at' => now()]);
+        DB::table('cint_exchange_invites')->insert(['batch_id' => $ghost, 'survey_id' => 101, 'user_id' => 'DONNA3', 'created_at' => now()]);
         $before = $this->counts();
 
         $this->prepare($fp)->assertStatus(500)->assertJsonPath('message', 'Preparazione non riuscita: nessun dato salvato. Riprova; se il problema persiste verifica il log del CMS.');
@@ -250,7 +250,7 @@ class CintExchangeSampleBatchTest extends TestCase
         $batch = DB::table('cint_sample_batches')->find($id);
         $this->assertSame(CintSampleBatchService::CANCELLED, (int) $batch->status);
         $this->assertNotNull($batch->closed_at);
-        $this->assertSame(0, DB::table('cint_invites')->count());
+        $this->assertSame(0, DB::table('cint_exchange_invites')->count());
         $this->assertSame(1, DB::table('cint_sample_batch_surveys')->count(), 'snapshot conservato');
         $this->assertSame(1, DB::table('cint_survey_groups')->count(), 'storico survey group conservato');
         $this->asUser()->postJson('/cintExchange/campioni/' . $id . '/annulla')->assertStatus(422);
@@ -270,17 +270,17 @@ class CintExchangeSampleBatchTest extends TestCase
         // una prenotazione scaduta non blocca gli iscritti nemmeno prima della pulizia
         $sim = $this->simulate();
         $this->assertSame(5, $sim->json('summary.users.assigned'));
-        $this->assertSame(5, DB::table('cint_invites')->count(), 'la simulazione non scrive');
+        $this->assertSame(5, DB::table('cint_exchange_invites')->count(), 'la simulazione non scrive');
 
         // la pulizia avviene nelle operazioni pertinenti (qui l'elenco dei campioni)
         $this->assertStringContainsString('Scaduto', $this->asUser()->getJson('/cintExchange/campioni')->json('html'));
         $this->assertSame(CintSampleBatchService::EXPIRED, (int) DB::table('cint_sample_batches')->where('id', $id)->value('status'));
-        $this->assertSame(0, DB::table('cint_invites')->count());
+        $this->assertSame(0, DB::table('cint_exchange_invites')->count());
         $this->asUser()->postJson('/cintExchange/campioni/' . $id . '/annulla')->assertStatus(422);
 
         // nuova preparazione possibile sugli stessi iscritti (vincoli UNIQUE liberati)
         $this->prepare($sim->json('summary.fingerprint'))->assertStatus(201);
-        $this->assertSame(5, DB::table('cint_invites')->count());
+        $this->assertSame(5, DB::table('cint_exchange_invites')->count());
     }
 
     public function test_autenticazione_csrf_e_richieste_non_valide()

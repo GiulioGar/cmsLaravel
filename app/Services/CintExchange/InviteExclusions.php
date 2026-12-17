@@ -11,7 +11,7 @@ namespace App\Services\CintExchange;
  *  same_survey   gia' invitato (o riservato) alla stessa survey
  *  survey_group  gia' invitato (o riservato) a una survey dello stesso survey group, anche storico
  *  daily_limit   almeno max_invites_24h inviti Cint confermati nelle ultime 24 ore
- *  interval      ultimo contatto (piu' recente tra t_user_invites.updated_at e cint_invites.sent_at)
+ *  interval      ultimo contatto (piu' recente tra t_user_invites.updated_at e cint_exchange_invites.sent_at)
  *                piu' vicino dell'intervallo minimo
  * Chi non ha storico e' sempre ammesso. Gli user_id si confrontano senza distinzione tra maiuscole
  * e minuscole, come la collation di t_user_info.
