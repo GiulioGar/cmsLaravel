@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (332 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (354 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -190,6 +190,21 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 - Test: `tests/Unit/CintRedirectVerifierTest.php` (22 test).
 - Gli script legacy in `tests/cintExchange/redirections/` (non versionati) non verificano firme, leggono `user_id`/`prj`
   e contengono le credenziali del database in chiaro: non vanno committati.
+
+### Classificazione degli esiti (17/12/2026, `CintOutcomeClassifier`, non collegato)
+- Fonti: cint-exchange-response-codes, client-response-codes-2, collecting-data-from-redirects (colonna **Standalone**, integrazione Feed).
+- `marketplace_status` ([%InitialStatus%]) = 3 → esito da `client_status` ([%ClientStatus%]); altrimenti esito del pre-screener e
+  `client_status` deve essere `-1` (Never reached client). Ogni codice ha il suo redirect Standalone, e l'endpoint deve corrispondere:
+  Success → complete_it, Over quota → quotafull_it, Failure / Quality termination / Default → screenout_it.
+- Completa **solo** con 3 + 10 + complete_it (mai il solo endpoint). Proof complete (70) = altro. Adjusted to complete (11), codici
+  non finali, None/N/A, Financial termination (50), codici sconosciuti, endpoint incoerente o survey diversa dall'invito → sconosciuto, nessun accredito.
+- Outcome interni: **2 = completa** (già in uso); proposti 1 screenout, 3 quota piena, 4 terminazione per qualità, 5 altro; sconosciuto = NULL.
+- `credit_authorized` sempre false finché `CintRedirectVerifier::SIGNATURE_SCHEME_CONFIRMED` è false.
+- Il verificatore ora accetta `-1` negli stati (documentato). La doc conferma che Cint aggiunge `hash` a tutti i redirect con la secret key;
+  la stringa firmata resta non documentata pubblicamente.
+- **Segnalazione:** i redirect dell'account usano `survey_id=[%RSFN%]`, la documentazione attuale indica `[%TSFN%]` (Targeted Survey
+  Fielding Number = numero della survey). Finché non è chiarito, `survey_id` va confrontato con la survey dell'invito (`classifyVerified`).
+- Test: `tests/Unit/CintOutcomeClassifierTest.php` (21 test, tutte le combinazioni: solo complete/3/10 accreditabile).
 
 ### Prossimo sviluppo
 1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash
