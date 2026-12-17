@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (204 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (230 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -113,9 +113,23 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
   Prima dello SQL la pagina in produzione funziona: simulazione con il solo intervallo su `t_user_invites`, preparazione disabilitata.
 - Schema: vedi [Campioni multipli: schema](#campioni-multipli-schema-16122026-eseguito-in-locale-e-in-produzione).
 
+### Entry Link per survey (17/12/2026, `CintEntryLinkService`, nessuna UI)
+- Prova reale autorizzata: **un solo POST** Create Link (OWS / tracking NONE, senza redirect) sulla survey 86470326, riuscito.
+  LiveLink `https://www.samplicio.us/s/default.aspx?SID={GUID}&PID=`; TestLink con un **SID diverso** più FIRID, SUMSTAT, PID; RPI in USD.
+  Senza redirect Cint applica quelli predefiniti dell'account, che puntano agli **script della vecchia integrazione**
+  (`cint.millebytes.com/complete_it.php`, `quotafull_it.php`, `screenout_it.php`): **non invitare nessuno su quella survey** finché i redirect non sono decisi.
+- `app/Services/CintExchange/CintEntryLinkService.php` (riusa `CintExchangeClient`):
+  `getLink` (found / absent), `createLink` (redirect facoltativi), `ensureLink` (crea solo se la GET dice "does not exist"),
+  `updateRedirects` (GET poi PUT `Supply/v1/SupplierLinks/Update`, conserva tipo e tracking, segnala `redirects_match`),
+  `normalizeRedirects` (tutti e cinque, solo https assoluti), `parseEntryLink` (host samplicio.us, `/s/default.aspx`, un SID GUID).
+- Esiti distinti: `absent` solo con 404 + risposta Cint "does not exist" sulla lettura; `http_error` (non 2xx), `api_error`
+  (2xx con ApiResult/ApiResultCode ≠ 0), `invalid_response` (JSON non Cint o link non valido), `connection_error`.
+  Il risultato riporta `redirect_hosts`: il chiamante può rifiutare i redirect legacy. Nessuna credenziale né AccountCode nel risultato o nei log.
+- Test: `tests/Feature/CintExchangeEntryLinkTest.php` (26 test, solo risposte simulate). Il PUT Update **non è mai stato provato dal vivo**.
+
 ### Prossimo sviluppo
-1. **Link personalizzati**: entry link Cint con Hash Key e PID per invito (definire il formato del PID e dove salvarlo senza
-   nuove colonne, oppure proporre la migration).
+1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash
+   (Supplier Portal), poi PID/MID per invito sul LiveLink.
 2. **Esportazione CSV / Copia** (stato 1 → 2, ripetibile, formato di Gestione Campioni), poi conferma d'invio (2 → 3, `sent_at`).
 3. Esiti (Respondent Outcomes) e accredito Bytes idempotente solo per le complete.
 
