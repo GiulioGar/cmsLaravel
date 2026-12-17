@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (287 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (310 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -164,6 +164,18 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
   (BIGINT UNSIGNED fino a 18446744073709551615, nessun int/float), null per zeri iniziali, segni, spazi, prefisso diverso, oltre il massimo.
 - Solo `[A-Za-z0-9_]`, entro i 128 caratteri Cint. Il MID non è firmato: l'autenticità dei ritorni va verificata con la firma Cint.
 - Test: `tests/Unit/CintInviteIdentityTest.php` (18 test; PID attesi calcolati con .NET HMACSHA256).
+
+### Entry Link individuale (17/12/2026, `CintEntryLinkBuilder`, non collegato a CSV né redirect)
+- Dal LiveLink (validato con `CintEntryLinkService::parseEntryLink`, PID vuoto sostituito) compone
+  `SID … &PID=MB1_… &MID=CX1_<invito> &cint_email=<sha256> [&<question_id>=<precode>…] &hash=…` e lo firma con `CintEntryLinkSigner`.
+- `cint_email` (doc Cint generating-api-entry-links): trim degli spazi, minuscolo; per **gmail.com e googlemail.com** tolti i punti e il
+  `+suffisso` della parte locale (googlemail.com **non** diventa gmail.com: la doc non lo dice); UTF-8, SHA-256 esadecimale minuscolo.
+  Email in chiaro mai nel link. Esempio ufficiale `example@cint.com` → `a4bb8623…` verificato.
+- Qualificazioni facoltative: solo `SurveyMatcher::SUPPORTED` (42, 43, 12423, 12425, 12429) con precode numerici, nella forma di
+  `SurveyMatcher::profileValues()`; null/vuoti omessi (mai inventati), una risposta multipla = un parametro per opzione, ordine per question_id.
+- Rifiuta LiveLink con PID valorizzato, MID, cint_email, MAID, hash o qualificazioni già presenti (anche il TestLink); link firmato oltre **1999** caratteri.
+- Non gestiti: MAID (la doc lo dice obbligatorio ma da omettere se non disponibile), domande "dummy"/SEL non calcolate.
+- Test: `tests/Unit/CintEntryLinkBuilderTest.php` (23 test; hash e firme attesi calcolati con .NET).
 
 ### Prossimo sviluppo
 1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash
