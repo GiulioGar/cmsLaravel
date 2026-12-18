@@ -370,6 +370,39 @@ class CintExchangeRewardTest extends TestCase
     |--------------------------------------------------------------------------
     */
 
+    public function test_utente_bannato_a_verifica_senza_bytes()
+    {
+        DB::table('t_user_info')->insert(['user_id' => 'B1', 'points' => 500, 'active' => CintRewardService::USER_BANNED]);
+        $this->surveyIncentive(501, 260);
+        $id = $this->invite('B1', 501);
+        $this->readyInvite('U1', 502, 300, 1000);   // un altro utente, non bannato, non toccato
+
+        foreach ([1, 2, 3] as $attempt) {
+            $r = $this->service()->credit($id);
+            $this->assertFalse($r['ok']);
+            $this->assertSame(CintRewardService::RESULT_NEEDS_REVIEW, $r['result']);
+            $this->assertSame($attempt === 1 ? 'user_banned' : 'marked_for_review', $r['reason']);
+        }
+        $row = $this->inviteRow($id);
+        $this->assertSame(CintRewardService::STATUS_REVIEW, (int) $row->credit_status);
+        $this->assertNotNull($row->credit_started_at);
+        $this->assertNull($row->history_id);
+        $this->assertNull($row->credited_at);
+        $this->assertSame(500, $this->points('B1'));
+        $this->assertSame(1000, $this->points('U1'));
+        $this->assertSame(0, $this->historyCount());
+        Log::shouldHaveReceived('warning')->with('Cint Exchange: completa di utente bannato destinata a verifica manuale', \Mockery::type('array'))->once();
+    }
+
+    public function test_altri_valori_di_active_accreditati()
+    {
+        foreach ([0, 1, 9] as $i => $active) {
+            DB::table('t_user_info')->insert(['user_id' => 'A' . $i, 'points' => 0, 'active' => $active]);
+            $this->surveyIncentive(600 + $i, 100);
+            $this->assertSame(CintRewardService::RESULT_CREDITED, $this->service()->credit($this->invite('A' . $i, 600 + $i))['result'], "active $active");
+        }
+    }
+
     public function test_chiamate_ripetute_accreditano_una_sola_volta()
     {
         $id = $this->readyInvite();

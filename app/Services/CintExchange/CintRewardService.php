@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Log;
  *   (outcome = 2): la verifica della completa (redirect firmato o Respondent Outcomes) spetta a chi
  *   registra l'esito, non a questo servizio;
  * - i Bytes sono quelli concordati in cint_sample_batch_surveys.incentive_bytes per (batch, survey);
+ * - utente bannato (t_user_info.active = 8): nessun Byte, l'invito passa direttamente a 3 (da verificare);
  * - non si usano t_respint ne' le tabelle della vecchia integrazione Cint.
  *
  * t_user_info e t_user_history sono MyISAM: nessuna transazione le annulla. Per questo:
@@ -39,6 +40,9 @@ class CintRewardService
 
     /** cint_exchange_invites.outcome della completa (come InviteHistoryLoader) */
     const OUTCOME_COMPLETE = 2;
+
+    /** t_user_info.active degli utenti bannati: completa registrata, accredito a verifica manuale */
+    const USER_BANNED = 8;
 
     const EVENT_TYPE = 'interview_complete_cint';
     const EVENT_INFO = 'Interview Complete Cint Exchange';
@@ -117,8 +121,31 @@ class CintRewardService
         if ($bytes <= 0) {
             return $this->refuse($out, 'incentive_zero');
         }
-        if (!$db->table('t_user_info')->where('user_id', $invite->user_id)->exists()) {
+        $user = $db->table('t_user_info')->where('user_id', $invite->user_id)->first(['active']);
+        if (!$user) {
             return $this->refuse($out, 'user_not_found');
+        }
+        if ((int) $user->active === self::USER_BANNED) {
+            // completa valida, ma utente bannato: nessun Byte, accredito a verifica manuale (0 -> 3, condizionale)
+            $marked = $db->update(
+                'UPDATE cint_exchange_invites SET credit_status = ?, credit_started_at = ?
+                  WHERE id = ? AND credit_status = ? AND history_id IS NULL AND credited_at IS NULL
+                    AND sent_at IS NOT NULL AND outcome = ?',
+                [self::STATUS_REVIEW, CintClock::sql(), $inviteId, self::STATUS_NONE, self::OUTCOME_COMPLETE]
+            );
+            if ($marked !== 1) {
+                $now = $db->table('cint_exchange_invites')->where('id', $inviteId)->first();
+                $state = $now ? $this->stateResult($now, $out) : null;
+
+                return $state !== null ? $state : $this->refuse($out, 'invite_changed');
+            }
+            $out['result'] = self::RESULT_NEEDS_REVIEW;
+            $out['reason'] = 'user_banned';
+            Log::warning('Cint Exchange: completa di utente bannato destinata a verifica manuale', [
+                'invite_id' => $inviteId, 'survey_id' => $out['survey_id'], 'bytes' => $bytes,
+            ]);
+
+            return $out;
         }
 
         // ---- 1. acquisizione esclusiva e persistente (InnoDB, autocommit)
