@@ -32,11 +32,15 @@ use Illuminate\Support\Facades\DB;
  *   completa o client 11. Il passaggio da "in corso" a completa e' una normale progressione;
  * - completa ricevuta solo dal webhook: verifica manuale programmata dopo 10 minuti, da aprire solo se nel frattempo
  *   l'accredito tramite redirect non e' avvenuto (deferredCompleteStatus);
- * - esiti senza identificazione certa: solo statistiche, nessuna associazione forzata (invite_id solo se certo;
- *   claimed_invite_id = invito indicato dal MID, a solo scopo di indagine);
+ * - associazione certa SOLO tramite MID, con PID e survey corrispondenti (confermato il 18/12/2026); il solo PID non
+ *   determina associazioni. Esiti senza identificazione certa: solo statistiche (invite_id NULL; claimed_invite_id =
+ *   invito indicato dal MID, a solo scopo di indagine);
+ * - un nuovo messaggio non chiude, non sostituisce e non modifica mai un caso di verifica gia' aperto: ogni caso resta
+ *   finche' un operatore non lo risolve; l'unica transizione automatica e' quella della completa programmata
+ *   (dueReviewStatus: programmato -> chiuso se accreditata da redirect, altrimenti da verificare);
+ * - payload conservato: solo PAYLOAD_FIELDS (nessun PID, user_id, email o altro dato dell'iscritto);
  * - nessun accredito o storno automatico tramite Respondent Outcomes;
- * - identificazione dal MID (CintInviteIdentity) con verifica di PID, survey e invio; senza MID ma con PID e survey,
- *   ricerca tra gli inviti inviati di quella survey (UNIQUE survey + utente: risultato univoco). Mai dal solo respondent_id.
+ * - identificazione dal MID (CintInviteIdentity) con verifica di PID, survey e invio. Mai dal solo PID o dal solo respondent_id.
  *
  * Dati sensibili: nei risultati il PID non compare (solo pid_present); user_id solo nella riga dell'invito letta
  * dal chiamante. La chiave PID non entra mai nei risultati.
@@ -47,14 +51,13 @@ class CintRespondentOutcomeService
     const MAX_MESSAGES = 5000;
     const MAX_ID_LENGTH = 128;
     const MAX_REASON_LENGTH = 500;
-    const MAX_PID_SCAN = 5000;
 
     /** marketplace_status con PID/MID vuoti documentati (consenso / eta' minima). */
     const ANONYMOUS_MARKETPLACE_CODES = [236, 237];
 
     // identificazione
     const ID_MATCHED = 'matched';
-    const ID_MATCHED_BY_PID = 'matched_by_pid';
+    const ID_PID_ONLY = 'pid_only';             // PID senza MID: nessuna associazione automatica
     const ID_ANONYMOUS_DOCUMENTED = 'anonymous_documented';
     const ID_ANONYMOUS_UNEXPECTED = 'anonymous_unexpected';
     const ID_FOREIGN = 'foreign';                 // PID/MID non generati da Millebytes Cint Exchange (es. vecchia integrazione)
@@ -105,7 +108,11 @@ class CintRespondentOutcomeService
     const REVIEW_OPEN = 2;           // da verificare
     const REVIEW_RESOLVED = 3;       // verificata da un operatore
     const REVIEW_AUTO_CLOSED = 4;    // completa gia' accreditata tramite redirect allo scadere dell'attesa
-    const REVIEW_SUPERSEDED = 5;     // sostituita da un caso piu' recente della stessa sessione
+
+    /** Campi del messaggio conservati nel payload (cint_exchange_outcome_events.payload). */
+    const PAYLOAD_FIELDS = ['respondent_id', 'parent_session_id', 'session_id', 'marketplace_status', 'client_status', 'entry_date',
+        'last_date', 'survey_id', 'revenue_per_interview', 'study_type', 'buyer_id', 'proof_cost_per_interview',
+        'reconciliation_reason_description'];
 
     const FIELDS = ['respondent_id', 'parent_session_id', 'panelist_id', 'session_id', 'marketplace_status', 'client_status',
         'entry_date', 'last_date', 'survey_id', 'revenue_per_interview', 'study_type', 'buyer_id', 'proof_cost_per_interview',
@@ -254,7 +261,7 @@ class CintRespondentOutcomeService
         $delay = self::REVIEW_DECISIONS[$decision];
 
         return ['type' => $decision, 'status' => $delay > 0 ? self::REVIEW_SCHEDULED : self::REVIEW_OPEN,
-            'due_at' => CintClock::sql($now + $delay)];
+            'due_at' => self::micro(CintClock::sql($now + $delay))];
     }
 
     /**
@@ -270,6 +277,35 @@ class CintRespondentOutcomeService
             && (int) ($invite->credit_status ?? 0) === CintRewardService::STATUS_CREDITED;
 
         return $credited ? self::REVIEW_AUTO_CLOSED : self::REVIEW_OPEN;
+    }
+
+    /**
+     * Variazione di cint_exchange_sessions.unresolved_review_count per un cambio di review_status, da applicare
+     * nella stessa transazione dell'UPDATE dell'evento (irrisolti = programmato o da verificare).
+     */
+    public static function unresolvedDelta(int $from, int $to): int
+    {
+        $unresolved = [self::REVIEW_SCHEDULED, self::REVIEW_OPEN];
+
+        return (int) in_array($to, $unresolved, true) - (int) in_array($from, $unresolved, true);
+    }
+
+    /**
+     * Unica transizione automatica di un caso di verifica: una completa programmata (REVIEW_SCHEDULED) scaduta diventa
+     * chiusa o da verificare. Qualsiasi altro caso (da verificare, verificato, chiuso) resta com'e': nessun messaggio
+     * successivo puo' far scomparire una segnalazione ancora irrisolta.
+     *
+     * @param object|null $invite riga attuale di cint_exchange_invites
+     * @return int stato del caso dopo il controllo
+     */
+    public static function dueReviewStatus(int $reviewStatus, string $reviewType = null, string $dueAt = null, $invite = null, int $now = null): int
+    {
+        if ($reviewStatus !== self::REVIEW_SCHEDULED || $reviewType !== self::D_COMPLETE_REVIEW || $dueAt === null
+            || strcmp(self::micro($dueAt), self::micro(CintClock::sql($now !== null ? $now : time()))) > 0) {
+            return $reviewStatus;
+        }
+
+        return self::deferredCompleteStatus($invite);
     }
 
     /*
@@ -421,21 +457,8 @@ class CintRespondentOutcomeService
             return $out;
         }
 
-        // solo PID: serve la survey; ricerca tra gli inviti inviati di quella survey (UNIQUE survey, utente)
-        if ($data['survey_id'] === null) {
-            return $out;
-        }
-        $candidates = DB::table('cint_exchange_invites')->where('survey_id', $data['survey_id'])->whereNotNull('sent_at')
-            ->orderBy('id')->limit(self::MAX_PID_SCAN)->get();
-        foreach ($candidates as $invite) {
-            if ($this->identity->verifyPid($invite->user_id, $pid)) {
-                $out['status'] = self::ID_MATCHED_BY_PID;
-                $out['invite_id'] = (string) $invite->id;
-                $out['invite'] = $invite;
-
-                return $out;
-            }
-        }
+        // solo PID: nessuna ricerca e nessuna associazione automatica (confermato il 18/12/2026)
+        $out['status'] = self::ID_PID_ONLY;
 
         return $out;
     }
@@ -495,7 +518,7 @@ class CintRespondentOutcomeService
             return ['decision' => self::D_IGNORE, 'outcome' => null];
         }
         $outcome = $classification['outcome'];
-        $matched = is_array($identity) && in_array($identity['status'], [self::ID_MATCHED, self::ID_MATCHED_BY_PID], true);
+        $matched = is_array($identity) && $identity['status'] === self::ID_MATCHED && isset($identity['invite']);
         if (!$matched) {
             return ['decision' => self::D_STATS_ONLY, 'outcome' => $outcome];
         }
@@ -542,12 +565,27 @@ class CintRespondentOutcomeService
     |--------------------------------------------------------------------------
     */
 
-    /** Dati normalizzati senza il PID (solo l'informazione che c'era). */
+    /** Dati normalizzati da conservare: solo PAYLOAD_FIELDS, del PID resta solo la presenza. */
     private static function publicData(array $d): array
     {
-        $d['panelist_id'] = $d['panelist_id'] !== null ? '***' : null;
+        $out = [];
+        foreach (self::PAYLOAD_FIELDS as $k) {
+            $out[$k] = $d[$k] ?? null;
+        }
+        $out['pid_present'] = $d['panelist_id'] !== null;
 
-        return $d;
+        return $out;
+    }
+
+    /** JSON del payload da conservare (cint_exchange_outcome_events.payload), da un risultato di process(). */
+    public static function payload(array $result): ?string
+    {
+        if (empty($result['ok']) || !is_array($result['data'])) {
+            return null;
+        }
+
+        return json_encode(array_intersect_key($result['data'], array_flip(array_merge(self::PAYLOAD_FIELDS, ['pid_present']))),
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
     private static function id($v)
@@ -571,19 +609,30 @@ class CintRespondentOutcomeService
         return is_int($v) && $v >= $min ? $v : null;
     }
 
-    /** ISO-8601 -> DATETIME UTC (CintClock::SQL); null se non valido. */
+    /**
+     * ISO-8601 -> DATETIME(6) UTC 'Y-m-d H:i:s.uuuuuu' (sempre 26 caratteri: l'ordine delle stringhe e' quello
+     * temporale); frazioni oltre i microsecondi troncate, senza arrotondamenti. null se non valido.
+     */
     private static function date($v)
     {
-        if (!is_string($v) || !preg_match('/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:?\d{2})?\z/', $v)) {
+        if (!is_string($v) || !preg_match('/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:?\d{2})?\z/', $v, $m)) {
             return null;
         }
-        try {
-            $dt = new \DateTime($v, new \DateTimeZone('UTC'));
-        } catch (\Exception $e) {
-            return null;
+        $zone = isset($m[4]) && $m[4] !== '' && $m[4] !== 'Z' ? $m[4] : '+00:00';
+        $dt = \DateTime::createFromFormat('!Y-m-d H:i:sP', $m[1] . ' ' . $m[2] . $zone);
+        $errors = \DateTime::getLastErrors();
+        if (!$dt || ($errors && ($errors['warning_count'] > 0 || $errors['error_count'] > 0))) {
+            return null;   // data inesistente (es. 31/02) o fuso non valido
         }
+        $micro = substr(str_pad(isset($m[3]) ? $m[3] : '', 6, '0'), 0, 6);
 
-        return gmdate(CintClock::SQL, $dt->getTimestamp());
+        return gmdate(CintClock::SQL, $dt->getTimestamp()) . '.' . $micro;
+    }
+
+    /** Data SQL con microsecondi (26 caratteri) da una data SQL con o senza frazione. */
+    public static function micro(string $sql): string
+    {
+        return strlen($sql) === 19 ? $sql . '.000000' : $sql;
     }
 
     /** Importo come stringa decimale (fino a 9 decimali), senza passare da float se arriva come stringa. */

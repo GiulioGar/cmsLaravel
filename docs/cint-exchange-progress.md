@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (485 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (491 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -328,11 +328,11 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
   completa = 3 + 10 o 3 + 11 (Adjusted to complete), `reconciliation_code` per client 11/26/28/38, `credit_authorized` sempre falso.
 - `CintRespondentOutcomeService`: `parse` (oggetto o lista, max 5.000), `normalize` (tipi, date ISO → UTC, RPI come stringa decimale,
   PID/MID vuoti → null, campi ignoti segnalati, impronta SHA-256 del contenuto normalizzato), `identify` (MID → invito, verifica PID con
-  `CintInviteIdentity`, survey, invio; senza MID ricerca per PID tra gli inviti inviati della survey; PID/MID estranei = `foreign`;
+  `CintInviteIdentity`, survey, invio; il solo PID non associa; PID/MID estranei = `foreign`;
   236/237 senza PID/MID = `anonymous_documented`), `compare` (nuovo / aggiornamento / duplicato / fuori ordine segnalato;
   riconciliazione positiva o negativa), `decide` (solo PROPOSTA: `record_outcome`, `confirmed`, `credit_review`, `reversal_review`,
   `complete_review`, `outcome_conflict`, `order_review`, `pending`, `stats_only`, `ignore`, `invalid`). Nessun accredito, storno o modifica di `cint_exchange_invites`.
-- Fixture simulata `tests/cintExchange/respondent_outcomes/respondent_v2.json`; test `tests/Feature/CintRespondentOutcomeTest.php` (15).
+- Fixture simulata `tests/cintExchange/respondent_outcomes/respondent_v2.json`; test `tests/Feature/CintRespondentOutcomeTest.php` (21).
 
 **Regole definitive (confermate il 18/12/2026)**, applicate in `CintRespondentOutcomeService`:
 - storico di tutti i messaggi e stato più recente comunicato (ultimo ricevuto);
@@ -341,17 +341,25 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 - riconciliazioni positive (`credit_review`) e negative (`reversal_review`) sempre in verifica manuale, anche senza storico locale;
 - completa ricevuta solo dal webhook: `complete_review` programmata a ricezione + 10 minuti; allo scadere `deferredCompleteStatus()` la chiude
   se nel frattempo il redirect ha accreditato (outcome 2 + credit_status 2), altrimenti la apre;
+- associazione certa SOLO tramite MID con PID e survey corrispondenti; il solo PID (`pid_only`) non associa e non viene cercato tra gli inviti;
 - esiti senza identificazione certa: `stats_only`, esito conservato per le statistiche, `invite_id` NULL (`claimed_invite_id` = invito indicato dal MID, solo indagine);
+- un nuovo messaggio non fa mai scomparire un caso irrisolto: niente stato "sostituito"; unica transizione automatica `dueReviewStatus()` (completa programmata scaduta → chiusa o da verificare);
+- payload: solo `PAYLOAD_FIELDS` + `pid_present` (nessun PID, user_id, email, campi ignoti);
 - nessun accredito o storno automatico; `record_outcome` resta una proposta (outcome scrivibile solo se NULL).
 
-**Struttura SQL proposta (NON eseguita)**: `docs/sql/cint_exchange_respondent_outcomes.sql` (MySQL 5.7, InnoDB, nessuna FK, nessuna modifica alle tabelle esistenti).
+**Struttura SQL APPROVATA (18/12/2026), da eseguire solo a mano**: `docs/sql/cint_exchange_respondent_outcomes.sql` (MySQL 5.7, InnoDB, nessuna FK,
+nessuna modifica alle tabelle esistenti; tabelle qualificate `millebytesdb.`; verifiche preventive 0.1-0.4 e controlli 3.1-3.2 in sola lettura;
+tutte le date DATETIME(6), normalizzate dal servizio come 'Y-m-d H:i:s.uuuuuu' UTC con troncamento oltre i microsecondi).
+- Impronta: SHA-256 del messaggio normalizzato con il PID incluso (PID diversi = messaggi distinti); il PID non è in payload, risultati o log.
+- `unresolved_review_count` mantenuto: aggiornato nella stessa transazione del registro con `unresolvedDelta(da, a)` dopo UPDATE condizionati; query di controllo 3.2.
+- I test usano solo lo schema isolato `cms_cintx_ro_test`; lo script è verificato staticamente (qualificazione, assenza di DROP/ALTER/DML, DATETIME(6)), mai eseguito.
 1. `cint_exchange_outcome_events` — registro: UNIQUE (`respondent_id`, `fingerprint`) con `receive_count`; identificazione (`invite_id` certo,
    `claimed_invite_id`), esito, RPI, `event` / `out_of_order` / `reconciliation` / `decision`; caso di verifica persistente
-   (`review_type`, `review_status` 0 nessuno / 1 programmato / 2 da verificare / 3 verificato / 4 chiuso da redirect / 5 sostituito,
-   `review_due_at`, `reviewed_at`, `reviewed_by`, `review_resolution`, `review_note`); `payload` senza PID.
-2. `cint_exchange_sessions` — stato corrente per `respondent_id`: ultimo ricevuto, `max_last_date`, contatori, `open_review_event_id`
-   (un caso aperto per sessione: il precedente passa a "sostituito").
-- Coda di verifica: `review_status = 1 AND review_due_at <= now` → `deferredCompleteStatus()` → 4 oppure 2; elenco operatore su `review_status = 2`.
+   (`review_type`, `review_status` 0 nessuno / 1 programmato / 2 da verificare / 3 verificato / 4 chiuso da redirect,
+   `review_due_at`, `reviewed_at`, `reviewed_by` INT senza FK = `t_users.id` INT(11), `review_resolution`, `review_note`); `payload` con i soli campi necessari.
+2. `cint_exchange_sessions` — stato corrente per `respondent_id`: ultimo ricevuto, `max_last_date`, contatori, `unresolved_review_count`
+   e `last_review_event_id` (i casi precedenti restano aperti nel registro).
+- Coda di verifica: `review_status = 1 AND review_due_at <= now` → `dueReviewStatus()` → 4 oppure 2; elenco operatore su `review_status = 2`.
 - Fase successiva (dopo approvazione): store transazionale (INSERT ... ON DUPLICATE KEY UPDATE + sessione FOR UPDATE), endpoint webhook dedicato
   con firma `X-Lucid-Signature` e chiave propria, risposta 2xx immediata; sottoscrizione `POST /supply/respondent-outcomes/v2/subscriptions/{supplier-code}`
   solo a mano, filtro con client 26, 28, 38; quella delle Opportunities invariata.

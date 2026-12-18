@@ -8,6 +8,7 @@ use App\Services\CintExchange\CintOutcomeClassifier;
 use App\Services\CintExchange\CintRespondentOutcomeService as S;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Tests\TestCase;
 
 /**
@@ -166,8 +167,8 @@ class CintRespondentOutcomeTest extends TestCase
         $this->assertSame('8F2C1A7E-0B44-4D2B-9A61-3C5E7D9F1B20', $d['respondent_id']);
         $this->assertSame('CX1_42', $d['session_id']);
         $this->assertSame([3, 10, self::SURVEY, 109, 'adhoc'], [$d['marketplace_status'], $d['client_status'], $d['survey_id'], $d['buyer_id'], $d['study_type']]);
-        $this->assertSame('2026-12-18 09:12:31', $d['entry_date']);
-        $this->assertSame('2026-12-18 09:27:05', $d['last_date']);
+        $this->assertSame('2026-12-18 09:12:31.418000', $d['entry_date']);
+        $this->assertSame('2026-12-18 09:27:05.002000', $d['last_date']);
         $this->assertSame(['value' => '1.25', 'currency_code' => 'USD'], $d['revenue_per_interview']);
         $this->assertNull($d['reconciliation_reason_description']);
         $this->assertSame([], $n['warnings']);
@@ -182,7 +183,7 @@ class CintRespondentOutcomeTest extends TestCase
         // fuso orario convertito in UTC; RPI numerico; motivo pulito; campi ignoti segnalati
         $n = $s->normalize(array_merge($base, ['last_date' => '2026-12-18T10:27:05+01:00', 'revenue_per_interview' => ['value' => 1.25, 'currency_code' => 'USD'],
             'reconciliation_reason_description' => "  Speeder\n\t", 'nuovo_campo' => 1]));
-        $this->assertSame('2026-12-18 09:27:05', $n['data']['last_date']);
+        $this->assertSame('2026-12-18 09:27:05.000000', $n['data']['last_date']);
         $this->assertSame('1.25', $n['data']['revenue_per_interview']['value']);
         $this->assertSame('Speeder', $n['data']['reconciliation_reason_description']);
         $this->assertSame(['unknown_fields:nuovo_campo'], $n['warnings']);
@@ -277,12 +278,13 @@ class CintRespondentOutcomeTest extends TestCase
                 'marketplace_status' => $ms, 'client_status' => -1, 'last_date' => '2026-12-18T09:00:00Z']), (string) $ms);
         }
         $this->assertSame(S::ID_ANONYMOUS_UNEXPECTED, $status(['respondent_id' => 'R1', 'marketplace_status' => 23, 'client_status' => -1]));
-        // MID mancante ma PID e survey presenti: ricerca tra gli inviti inviati della survey
-        $this->invite('U0');
-        $r = $s->identify($s->normalize($this->message(null))['data']);
-        $this->assertSame([S::ID_MATCHED_BY_PID, $id], [$r['status'], $r['invite_id']]);
-        $this->assertSame(S::ID_NO_MATCH, $status($this->message(null, ['survey_id' => null])), 'solo PID senza survey: non attribuibile');
-        $this->assertSame(S::ID_NO_MATCH, $status($this->message(null, [], 'NESSUNO')));
+        // MID mancante: il solo PID (anche valido, con survey e invito corrispondenti) non associa
+        foreach ([$this->message(null), $this->message(null, ['survey_id' => null]), $this->message(null, [], 'NESSUNO')] as $m) {
+            $r = $s->identify($s->normalize($m)['data']);
+            $this->assertSame([S::ID_PID_ONLY, null, null, null], [$r['status'], $r['invite_id'], $r['claimed_invite_id'], $r['invite']]);
+        }
+        $r = $s->process($this->message(null));
+        $this->assertSame([S::D_STATS_ONLY, 2, null], [$r['decision'], $r['proposed_outcome'], $r['review']]);
 
         $r = $s->process(['respondent_id' => 'R236', 'panelist_id' => '', 'session_id' => '', 'marketplace_status' => 236, 'client_status' => -1]);
         $this->assertSame([true, S::D_STATS_ONLY, 'quality_termination', 4, null], [$r['ok'], $r['decision'], $r['classification']['category'],
@@ -316,7 +318,8 @@ class CintRespondentOutcomeTest extends TestCase
         $this->assertSame([S::D_PENDING, S::D_PENDING, S::D_COMPLETE_REVIEW, S::D_IGNORE, S::D_IGNORE], array_column($r, 'decision'));
         $this->assertSame([null, null, null, null, null], array_column($r, 'reconciliation'), 'da in corso a completa: progressione normale');
         $this->assertSame([true, true, true, false, false], array_column($r, 'applied'));
-        $this->assertSame('***', $r[2]['data']['panelist_id'], 'PID mai nei risultati');
+        $this->assertArrayNotHasKey('panelist_id', $r[2]['data'], 'PID mai nei risultati');
+        $this->assertTrue($r[2]['data']['pid_present']);
         $this->assertSame($before, $this->snapshot(), 'nessuna scrittura');
         Http::assertNothingSent();
     }
@@ -328,7 +331,7 @@ class CintRespondentOutcomeTest extends TestCase
         $open = $this->invite('U1');
         $r = $s->process($this->message($open), null, $now);
         $this->assertSame([S::D_COMPLETE_REVIEW, 2, false], [$r['decision'], $r['proposed_outcome'], $r['classification']['credit_authorized']]);
-        $this->assertSame(['type' => S::D_COMPLETE_REVIEW, 'status' => S::REVIEW_SCHEDULED, 'due_at' => CintClock::sql($now + 600)], $r['review']);
+        $this->assertSame(['type' => S::D_COMPLETE_REVIEW, 'status' => S::REVIEW_SCHEDULED, 'due_at' => CintClock::sql($now + 600) . '.000000'], $r['review']);
 
         // allo scadere: chiusa se il redirect ha accreditato nel frattempo, altrimenti aperta
         $row = function ($id) {
@@ -372,7 +375,7 @@ class CintRespondentOutcomeTest extends TestCase
         foreach ($r as $x) {
             $session = S::advance($session, $x);
         }
-        $this->assertSame([20, '2026-12-18 09:30:00', 4], [$session['last']['classification']['client_status'], $session['max_last_date'], count($session['fingerprints'])]);
+        $this->assertSame([20, '2026-12-18 09:30:00.000000', 4], [$session['last']['classification']['client_status'], $session['max_last_date'], count($session['fingerprints'])]);
     }
 
     public function test_ultimo_ricevuto_vince_a_parita_di_data()
@@ -470,5 +473,140 @@ class CintRespondentOutcomeTest extends TestCase
         $this->assertStringNotContainsString((new CintInviteIdentity())->pid('U1'), json_encode(array_map(function ($x) {
             return array_diff_key($x, ['identity' => 1]);
         }, $r)));
+    }
+    public function test_payload_solo_con_i_campi_necessari()
+    {
+        $id = $this->invite('U1');
+        $r = $this->service()->process($this->message($id, ['reconciliation_reason_description' => 'Speeder', 'email' => 'x@example.com',
+            'proof_cost_per_interview' => '0.5']));
+        $payload = json_decode(S::payload($r), true);
+
+        $this->assertSame(array_merge(S::PAYLOAD_FIELDS, ['pid_present']), array_keys($payload));
+        $this->assertSame(['CX1_' . $id, 3, 10, 'Speeder', true, '0.5'], [$payload['session_id'], $payload['marketplace_status'], $payload['client_status'],
+            $payload['reconciliation_reason_description'], $payload['pid_present'], $payload['proof_cost_per_interview']]);
+        $json = S::payload($r);
+        foreach (['panelist_id', 'user_id', 'email', 'x@example.com', 'U1', (new CintInviteIdentity())->pid('U1')] as $forbidden) {
+            $this->assertStringNotContainsString($forbidden, $json, $forbidden);
+        }
+        $this->assertContains('unknown_fields:email', $r['warnings'], 'campo ignoto segnalato ma non conservato');
+        $this->assertNull(S::payload($this->service()->process(['respondent_id' => 'R1'])));
+    }
+
+    public function test_segnalazioni_irrisolte_non_scompaiono()
+    {
+        $now = 1766050000;
+        $credited = (object) ['outcome' => 2, 'credit_status' => 2];
+        $plain = (object) ['outcome' => null, 'credit_status' => 0];
+        $due = CintClock::sql($now - 1);
+
+        // solo la completa programmata e scaduta cambia stato
+        $this->assertSame(S::REVIEW_AUTO_CLOSED, S::dueReviewStatus(S::REVIEW_SCHEDULED, S::D_COMPLETE_REVIEW, $due, $credited, $now));
+        $this->assertSame(S::REVIEW_OPEN, S::dueReviewStatus(S::REVIEW_SCHEDULED, S::D_COMPLETE_REVIEW, $due, $plain, $now));
+        $this->assertSame(S::REVIEW_SCHEDULED, S::dueReviewStatus(S::REVIEW_SCHEDULED, S::D_COMPLETE_REVIEW, CintClock::sql($now + 60), $credited, $now), 'non ancora scaduta');
+        // casi aperti o risolti: invariati anche se nel frattempo l'invito e' stato accreditato
+        foreach ([S::REVIEW_OPEN, S::REVIEW_RESOLVED, S::REVIEW_AUTO_CLOSED, S::REVIEW_NONE] as $status) {
+            foreach ([S::D_COMPLETE_REVIEW, S::D_REVERSAL_REVIEW, S::D_CREDIT_REVIEW, S::D_ORDER_REVIEW] as $type) {
+                $this->assertSame($status, S::dueReviewStatus($status, $type, $due, $credited, $now), "$status $type");
+            }
+        }
+        $this->assertSame(S::REVIEW_SCHEDULED, S::dueReviewStatus(S::REVIEW_SCHEDULED, S::D_REVERSAL_REVIEW, $due, $credited, $now));
+        $this->assertFalse(defined(S::class . '::REVIEW_SUPERSEDED'), 'nessuno stato "sostituito"');
+
+        // un messaggio successivo apre un proprio caso: il risultato non contiene istruzioni sui casi precedenti
+        $id = $this->invite('U1', ['outcome' => 2, 'outcome_at' => CintClock::sql(), 'credit_status' => 2]);
+        $s = $this->service();
+        $first = $s->process($this->message($id, ['client_status' => 26, 'last_date' => '2026-12-20T08:00:00.000Z']), null, $now);
+        $second = $s->process($this->message($id, ['client_status' => 10, 'last_date' => '2026-12-21T08:00:00.000Z']), S::advance(null, $first), $now);
+        $this->assertSame([S::D_REVERSAL_REVIEW, S::D_CREDIT_REVIEW], [$first['decision'], $second['decision']]);
+        $this->assertSame(['type', 'status', 'due_at'], array_keys($second['review']));
+    }
+    public function test_date_con_microsecondi()
+    {
+        $s = $this->service();
+        $base = $this->message('42');
+        $date = function ($v) use ($s, $base) {
+            $n = $s->normalize(array_merge($base, ['last_date' => $v]));
+
+            return $n['ok'] ? $n['data']['last_date'] : null;
+        };
+        $this->assertSame('2026-12-18 09:27:05.002000', $date('2026-12-18T09:27:05.002Z'));
+        $this->assertSame('2026-12-18 09:27:05.123456', $date('2026-12-18T09:27:05.123456789Z'), 'troncata, non arrotondata');
+        $this->assertSame('2026-12-18 09:27:05.999999', $date('2026-12-18T09:27:05.9999999Z'));
+        $this->assertSame('2026-12-18 08:27:05.500000', $date('2026-12-18T10:27:05.5+02:00'));
+        $this->assertSame('2026-12-18 09:27:05.000000', $date('2026-12-18 09:27:05'));
+        $this->assertSame('2026-12-31 23:30:00.250000', $date('2027-01-01T00:30:00.25+01:00'), 'cambio di giorno e anno');
+        foreach (['2026-02-31T09:00:00Z', '2026-12-18T25:00:00Z', '2026-12-18T09:27:05.Z', '2026-12-18T09:27:05.0000000000Z'] as $bad) {
+            $this->assertNull($date($bad), $bad);
+        }
+        // ordine al microsecondo: due messaggi nello stesso secondo
+        $id = $this->invite('U1');
+        $r = $s->processBody(json_encode([
+            $this->message($id, ['client_status' => 20, 'last_date' => '2026-12-18T09:27:05.500Z']),
+            $this->message($id, ['last_date' => '2026-12-18T09:27:05.499Z']),
+        ]))['results'];
+        $this->assertSame([S::EV_NEW, S::EV_OUT_OF_ORDER], array_column($r, 'event'));
+        $this->assertSame('2026-12-18 09:00:00.000000', S::micro('2026-12-18 09:00:00'));
+        $this->assertSame(S::REVIEW_OPEN, S::dueReviewStatus(S::REVIEW_SCHEDULED, S::D_COMPLETE_REVIEW, '2026-12-18 09:00:00.000000',
+            null, (int) gmmktime(9, 0, 0, 12, 18, 2026)), 'scadenza esatta al secondo');
+    }
+
+    public function test_impronta_distingue_pid_diversi_senza_conservarli()
+    {
+        Log::spy();
+        $s = $this->service();
+        $pidA = (new CintInviteIdentity())->pid('U1');
+        $pidB = (new CintInviteIdentity())->pid('U2');
+        $a = $s->process($this->message('42', [], 'U1'));
+        $b = $s->process($this->message('42', [], 'U2'));
+        $none = $s->process($this->message('42', ['panelist_id' => '']));
+
+        $this->assertNotSame($a['fingerprint'], $b['fingerprint']);
+        $this->assertNotSame($a['fingerprint'], $none['fingerprint']);
+        $this->assertSame(S::payload($a), S::payload($b), 'payload identico: il PID non vi compare');
+        $this->assertSame(S::EV_UPDATE, $s->compare($s->normalize($this->message('42', [], 'U2'))['data'], $b['fingerprint'],
+            $b['classification'], S::advance(null, $a))['event'], 'PID diverso: non e\' un duplicato');
+        foreach ([$a, $b] as $r) {
+            $json = json_encode(array_diff_key($r, ['identity' => 1])) . S::payload($r);
+            $this->assertStringNotContainsString($pidA, $json);
+            $this->assertStringNotContainsString($pidB, $json);
+        }
+        foreach (['emergency', 'alert', 'critical', 'error', 'warning', 'notice', 'info', 'debug', 'log'] as $level) {
+            Log::shouldNotHaveReceived($level);
+        }
+    }
+
+    public function test_contatore_dei_casi_irrisolti()
+    {
+        $cases = [
+            [S::REVIEW_NONE, S::REVIEW_SCHEDULED, 1], [S::REVIEW_NONE, S::REVIEW_OPEN, 1], [S::REVIEW_SCHEDULED, S::REVIEW_OPEN, 0],
+            [S::REVIEW_SCHEDULED, S::REVIEW_AUTO_CLOSED, -1], [S::REVIEW_OPEN, S::REVIEW_RESOLVED, -1], [S::REVIEW_RESOLVED, S::REVIEW_OPEN, 1],
+            [S::REVIEW_OPEN, S::REVIEW_OPEN, 0], [S::REVIEW_NONE, S::REVIEW_NONE, 0],
+        ];
+        foreach ($cases as list($from, $to, $delta)) {
+            $this->assertSame($delta, S::unresolvedDelta($from, $to), "$from -> $to");
+        }
+    }
+
+    public function test_script_sql_di_produzione()
+    {
+        $sql = file_get_contents(base_path('docs/sql/cint_exchange_respondent_outcomes.sql'));
+
+        // tabelle qualificate con lo schema di produzione; nessun riferimento allo schema isolato dei test
+        $this->assertSame(1, substr_count($sql, 'CREATE TABLE `millebytesdb`.`cint_exchange_outcome_events`'));
+        $this->assertSame(1, substr_count($sql, 'CREATE TABLE `millebytesdb`.`cint_exchange_sessions`'));
+        $this->assertSame(0, preg_match('/^\s*CREATE\s+TABLE\s+(?!`millebytesdb`\.)/mi', $sql), 'ogni CREATE TABLE qualificata');
+        $this->assertSame(2, preg_match_all('/^\s*CREATE\s+TABLE\b/mi', $sql));
+        $this->assertStringNotContainsString(self::SCHEMA, $sql);
+        $this->assertDoesNotMatchRegularExpression('/^\s*CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS/mi', $sql);
+        $this->assertDoesNotMatchRegularExpression('/^\s*(DROP|ALTER|INSERT|UPDATE|DELETE|TRUNCATE)\b/mi', $sql);
+        // verifiche preventive di esistenza
+        $this->assertStringContainsString("TABLE_SCHEMA = 'millebytesdb'", $sql);
+        $this->assertStringContainsString("TABLE_NAME IN ('cint_exchange_outcome_events', 'cint_exchange_sessions')", $sql);
+        // date sempre con microsecondi
+        preg_match_all('/`\w+`\s+DATETIME(\(\d\))?/', $sql, $m);
+        $this->assertCount(11, $m[0]);   // 6 nel registro, 5 nelle sessioni
+        $this->assertSame(array_fill(0, 11, '(6)'), $m[1]);
+        // i test usano solo lo schema isolato
+        $this->assertSame(self::SCHEMA, DB::connection()->getDatabaseName());
     }
 }
