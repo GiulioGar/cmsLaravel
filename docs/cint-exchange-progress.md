@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (375 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (396 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -144,7 +144,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
   Verifica in produzione, sola lettura: `tests/cintExchange/check_credit_columns_2026_12_17.sql`.
 - Si accredita solo un invito inviato con `outcome = 2` (completa già verificata da chi registra l'esito), con i Bytes di
   `cint_sample_batch_surveys.incentive_bytes` del suo batch. Mai `t_respint`, mai le tabelle Cint legacy.
-- Utente bannato (`t_user_info.active = 8`, 18/12): nessun Byte, l'invito passa da 0 a 3 (da verificare) con un UPDATE condizionale.
+- Utente bannato (`t_user_info.active = 8`) o incentivo non configurato per (batch, survey), 18/12: nessun Byte, l'invito passa da 0 a 3 (da verificare) con un UPDATE condizionale. Incentivo configurato a 0: nessuna scrittura.
 - Un nuovo tentativo di accredito parte solo con `credit_status = 0`: 1, 2 e 3 non incrementano mai il saldo.
 - Sequenza (t_user_info e t_user_history sono MyISAM, nessun rollback): acquisizione 0→1 con UPDATE condizionale in
   autocommit (rifiutata dentro una transazione aperta) → `points = (@prev := COALESCE(points,0)) + bytes` in una sola istruzione
@@ -220,6 +220,29 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
   Nessun interruttore da config, .env o richiesta; i test aprono il blocco solo con una sottoclasse di test.
 - Log senza URL, PID, user_id o chiavi. Rifiutato dentro una transazione aperta.
 - Test: `tests/Feature/CintExchangeOutcomeTest.php` (19 test, schema usa e getta, concorrenza con `tests/cintExchange/outcome_worker.php`).
+
+### Ponte dei redirect (18/12/2026, `POST /api/cint-exchange/redirect`, non pubblicato)
+- Gli script pubblici su cint.millebytes.com (complete_it / screenout_it / quotafull_it) inoltreranno al CMS, server to server,
+  l'URL originale del redirect. Script legacy **non ancora modificati**.
+- `CintExchangeRedirectController` → `RedirectBridgeAuthenticator` → `CintOutcomeService::handleRedirect()` (nessuna logica duplicata).
+- Disattivato (404) senza `CINT_EXCHANGE_REDIRECT_BRIDGE_KEY` (≥ 32 caratteri, diversa da Hash Key, chiave PID e API Key),
+  per metodi diversi da POST e per richieste non HTTPS. Limite `cint_redirect`: 600/minuto per IP. Body massimo 8 KB.
+- Protocollo v1: body = URL del redirect byte per byte (`text/plain`);
+  `X-Cint-Bridge-Timestamp` = secondi Unix; `X-Cint-Bridge-Signature` = `v1=` + hex di
+  `HMAC-SHA256(chiave, "v1\n" . timestamp . "\n" . body)`. Finestra ±300 s. Un replay nella finestra è un duplicato (nessun doppio accredito).
+- Risposta `{"status": ...}`: `credited` (+ `bytes`, `balance`), `already_processed`, `no_incentive`, `review`, `blocked`, `error`.
+  HTTP: 200 esiti; 401 autenticazione/scadenza/integrità; 413 body troppo grande; 422 redirect non valido o esito non riconosciuto;
+  404 se manca la chiave del ponte (endpoint non attivo); 503 se, con richiesta autentica, manca Hash Key o chiave PID; 500 errore interno. Gli errori non hanno dettagli; i log (canale cint_exchange) solo codici e ID.
+- Finché la firma Cint non è confermata la risposta a un redirect valido è sempre `blocked`.
+- Client di riferimento (da adattare negli script, URL ricostruito con host fisso e `REQUEST_URI` grezzo, mai rielaborato):
+  ```php
+  $url  = 'https://cint.millebytes.com' . $_SERVER['REQUEST_URI'];
+  $ts   = (string) time();
+  $sig  = 'v1=' . hash_hmac('sha256', "v1\n" . $ts . "\n" . $url, $bridgeKey);
+  // POST HTTPS a <CMS>/api/cint-exchange/redirect, body $url, Content-Type text/plain,
+  // header X-Cint-Bridge-Timestamp: $ts e X-Cint-Bridge-Signature: $sig, verifica del certificato attiva
+  ```
+- Test: `tests/Feature/CintExchangeRedirectBridgeTest.php` (21 test).
 
 ### Prossimo sviluppo
 1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash

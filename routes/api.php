@@ -27,3 +27,11 @@ Route::any('/cint-exchange/opportunities', [\App\Http\Controllers\CintExchangeWe
     ->withoutMiddleware('throttle:api')
     ->middleware(['cint.bridge', 'throttle:cint_webhook'])
     ->name('cintExchange.webhook.opportunities');
+
+// Cint Exchange - ponte dei redirect: gli script pubblici su cint.millebytes.com inoltrano, server to server
+// in POST HTTPS firmato HMAC-SHA256, l'URL originale del redirect (CintExchangeRedirectController).
+// Disattivato (404) senza CINT_EXCHANGE_REDIRECT_BRIDGE_KEY; any: anche gli altri metodi ricevono 404.
+Route::any('/cint-exchange/redirect', [\App\Http\Controllers\CintExchangeRedirectController::class, 'receive'])
+    ->withoutMiddleware('throttle:api')
+    ->middleware('throttle:cint_redirect')
+    ->name('cintExchange.redirect.bridge');

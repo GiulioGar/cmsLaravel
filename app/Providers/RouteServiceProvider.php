@@ -65,5 +65,10 @@ class RouteServiceProvider extends ServiceProvider
         RateLimiter::for('cint_webhook', function (Request $request) {
             return Limit::perMinute(120)->by('cint_webhook|' . $request->ip());
         });
+
+        // Ponte dei redirect Cint: un solo client (il server di cint.millebytes.com), un redirect per intervista.
+        RateLimiter::for('cint_redirect', function (Request $request) {
+            return Limit::perMinute(600)->by('cint_redirect|' . $request->ip());
+        });
     }
 }

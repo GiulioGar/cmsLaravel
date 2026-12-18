@@ -15,7 +15,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register()
     {
-        //
+        // Cint Exchange: costruttori con default espliciti (chiavi lette solo quando servono)
+        $this->app->bind(\App\Services\CintExchange\CintOutcomeService::class, function () {
+            return new \App\Services\CintExchange\CintOutcomeService();
+        });
+        $this->app->bind(\App\Services\CintExchange\RedirectBridgeAuthenticator::class, function () {
+            return new \App\Services\CintExchange\RedirectBridgeAuthenticator();
+        });
     }
 
     /**

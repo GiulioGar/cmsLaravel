@@ -124,6 +124,18 @@ return [
     ],
 
     /*
+    | Ponte dei redirect: gli script pubblici su cint.millebytes.com inoltrano al CMS, in POST HTTPS,
+    | l'URL originale del redirect firmato con HMAC-SHA256 (RedirectBridgeAuthenticator).
+    | Chiave dedicata, almeno 32 caratteri, diversa da Hash Key e chiave PID. Senza chiave l'endpoint
+    | risponde 404 (disattivato).
+    */
+    'redirect_bridge' => [
+        'key' => env('CINT_EXCHANGE_REDIRECT_BRIDGE_KEY'),
+        // scarto massimo (secondi) tra il timestamp della richiesta e l'ora del CMS
+        'max_skew' => 300,
+    ],
+
+    /*
     | Sottoscrizione Feed Opportunities (creata solo a mano: php artisan cint-exchange:subscription).
     */
     'subscription' => [
