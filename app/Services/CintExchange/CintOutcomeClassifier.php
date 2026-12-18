@@ -23,7 +23,7 @@ namespace App\Services\CintExchange;
  *   nessun accredito.
  *
  * Outcome interni (cint_exchange_invites.outcome): 2 = completa e' gia' in uso (CintRewardService,
- * InviteHistoryLoader); gli altri valori sono una PROPOSTA introdotta qui, nessuno ancora scritto nel database.
+ * InviteHistoryLoader); 1 screenout, 3 quota piena, 4 terminazione per qualita', 5 altro: confermati il 18/12/2026.
  * Esito sconosciuto = null (da non registrare come esito).
  *
  * Accredito da redirect: credit_authorized resta false finche' lo schema di firma dei redirect non e'
@@ -39,7 +39,7 @@ class CintOutcomeClassifier
     const OTHER = 'other';
     const UNKNOWN = 'unknown';
 
-    // outcome interni: 2 gia' definito, gli altri proposti
+    // outcome interni (numerazione confermata il 18/12/2026)
     const OUTCOME_SCREENOUT = 1;
     const OUTCOME_COMPLETE = 2;
     const OUTCOME_QUOTA_FULL = 3;

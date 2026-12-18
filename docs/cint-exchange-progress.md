@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (354 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (375 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -144,6 +144,8 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
   Verifica in produzione, sola lettura: `tests/cintExchange/check_credit_columns_2026_12_17.sql`.
 - Si accredita solo un invito inviato con `outcome = 2` (completa già verificata da chi registra l'esito), con i Bytes di
   `cint_sample_batch_surveys.incentive_bytes` del suo batch. Mai `t_respint`, mai le tabelle Cint legacy.
+- Utente bannato (`t_user_info.active = 8`, 18/12): nessun Byte, l'invito passa da 0 a 3 (da verificare) con un UPDATE condizionale.
+- Un nuovo tentativo di accredito parte solo con `credit_status = 0`: 1, 2 e 3 non incrementano mai il saldo.
 - Sequenza (t_user_info e t_user_history sono MyISAM, nessun rollback): acquisizione 0→1 con UPDATE condizionale in
   autocommit (rifiutata dentro una transazione aperta) → `points = (@prev := COALESCE(points,0)) + bytes` in una sola istruzione
   → riga `t_user_history` (`interview_complete_cint`, `event_info` "Interview Complete Cint Exchange", `prev_level`/`new_level`,
@@ -198,13 +200,26 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
   Success → complete_it, Over quota → quotafull_it, Failure / Quality termination / Default → screenout_it.
 - Completa **solo** con 3 + 10 + complete_it (mai il solo endpoint). Proof complete (70) = altro. Adjusted to complete (11), codici
   non finali, None/N/A, Financial termination (50), codici sconosciuti, endpoint incoerente o survey diversa dall'invito → sconosciuto, nessun accredito.
-- Outcome interni: **2 = completa** (già in uso); proposti 1 screenout, 3 quota piena, 4 terminazione per qualità, 5 altro; sconosciuto = NULL.
+- Outcome interni: **2 = completa** (già in uso); confermati (18/12) 1 screenout, 3 quota piena, 4 terminazione per qualità, 5 altro; sconosciuto = NULL.
 - `credit_authorized` sempre false finché `CintRedirectVerifier::SIGNATURE_SCHEME_CONFIRMED` è false.
 - Il verificatore ora accetta `-1` negli stati (documentato). La doc conferma che Cint aggiunge `hash` a tutti i redirect con la secret key;
   la stringa firmata resta non documentata pubblicamente.
 - **Segnalazione:** i redirect dell'account usano `survey_id=[%RSFN%]`, la documentazione attuale indica `[%TSFN%]` (Targeted Survey
   Fielding Number = numero della survey). Finché non è chiarito, `survey_id` va confrontato con la survey dell'invito (`classifyVerified`).
 - Test: `tests/Unit/CintOutcomeClassifierTest.php` (21 test, tutte le combinazioni: solo complete/3/10 accreditabile).
+
+### Registrazione degli esiti (18/12/2026, `CintOutcomeService`, non collegato)
+- Numerazione outcome **confermata**: 1 screenout, 2 completa, 3 quota piena, 4 terminazione per qualità, 5 altro; sconosciuto non si registra.
+- URL dei tre redirect su cint.millebytes.com confermati (complete_it, screenout_it, quotafull_it).
+- `handleRedirect($url)`: verifica (CintRedirectVerifier) → invito dal MID: esiste, inviato, stessa survey, PID dell'utente
+  dell'invito (CintInviteIdentity) → classificazione (CintOutcomeClassifier) → **blocco** → `UPDATE … WHERE outcome IS NULL`
+  → per una completa autorizzata `CintRewardService::credit()` (idempotente; riprende anche un accredito mancato).
+- Stati: recorded, duplicate, conflict, blocked, unrecognized, rejected, error. Esiti contrastanti: mai sovrascritti, nessuno storno,
+  solo warning a log (nessuna colonna per segnalarli in modo persistente).
+- **Blocco:** finché `CintRedirectVerifier::SIGNATURE_SCHEME_CONFIRMED` è false il servizio risponde `blocked` senza scrivere né accreditare.
+  Nessun interruttore da config, .env o richiesta; i test aprono il blocco solo con una sottoclasse di test.
+- Log senza URL, PID, user_id o chiavi. Rifiutato dentro una transazione aperta.
+- Test: `tests/Feature/CintExchangeOutcomeTest.php` (19 test, schema usa e getta, concorrenza con `tests/cintExchange/outcome_worker.php`).
 
 ### Prossimo sviluppo
 1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash
