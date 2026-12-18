@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\CintExchange\CintExchangeClient;
 use App\Services\CintExchange\CintClock;
 use App\Services\CintExchange\CintSampleBatchService;
+use App\Services\CintExchange\CintSampleExportService;
 use App\Services\CintExchange\IncentiveCalculator;
 use App\Services\CintExchange\IncentiveSettings;
 use App\Services\CintExchange\OpportunityBrowser;
@@ -218,7 +219,7 @@ class CintExchangeController extends Controller
 
     /*
     |--------------------------------------------------------------------------
-    | Campioni (prenotazione degli iscritti; nessun invio, link o CSV)
+    | Campioni (prenotazione degli iscritti, esportazione CSV / Copia; nessun invio)
     |--------------------------------------------------------------------------
     */
 
@@ -306,6 +307,34 @@ class CintExchangeController extends Controller
             'message'  => 'Campione #' . $batchId . ' annullato: ' . number_format($result['released'], 0, ',', '.') . ' prenotazioni liberate.',
             'released' => $result['released'],
         ]);
+    }
+
+    /**
+     * POST AJAX: CSV e Copia di un campione (stesso contenuto). Verifica prima i Supplier Link e i redirect di ogni
+     * survey; con un problema nessun file e nessun cambio di stato. Nessuna email, nessun sent_at.
+     */
+    public function campioneEsporta(int $batchId, CintSampleExportService $export)
+    {
+        try {
+            $result = $export->export($batchId);
+        } catch (\Throwable $e) {
+            Log::warning('cintExchange: esportazione campione non riuscita - ' . get_class($e));
+
+            return response()->json(['message' => 'Esportazione non riuscita: nessun file prodotto. Riprova; se il problema persiste verifica il log del CMS.'], 500);
+        }
+        if ($result['status'] !== 'exported') {
+            return response()->json(['message' => $result['message']], $result['status'] === 'not_found' ? 404 : 422);
+        }
+
+        return response()->json([
+            'message'    => 'Campione #' . $batchId . ' esportato: ' . number_format($result['rows'], 0, ',', '.') . ' iscritti su '
+                . $result['surveys'] . ($result['surveys'] === 1 ? ' sondaggio' : ' sondaggi') . '. Nessuna email inviata.',
+            'rows'       => $result['rows'],
+            'filename'   => $result['filename'],
+            'csv_text'   => $result['csv_text'],
+            'csv_base64' => base64_encode($result['csv_text']),
+            'batch'      => $result['batch'],
+        ], 200, ['Cache-Control' => 'no-store']);
     }
 
     /** ID dell'operatore (t_users.id) dalla sessione del CMS. */

@@ -194,6 +194,9 @@ Route::middleware(['auth.custom'])->group(function () {
             ->where('batchId', '[0-9]{1,10}')->name('cintExchange.campioni.dettaglio');
         Route::post('/cintExchange/campioni/{batchId}/annulla', [\App\Http\Controllers\CintExchangeController::class, 'campioneAnnulla'])
             ->where('batchId', '[0-9]{1,10}')->middleware('throttle:20,1')->name('cintExchange.campioni.annulla');
+        // CSV / Copia: stessa chiamata (stato 1 -> 2, ripetibile); verifica i Supplier Link su Cint, nessun invio
+        Route::post('/cintExchange/campioni/{batchId}/esporta', [\App\Http\Controllers\CintExchangeController::class, 'campioneEsporta'])
+            ->where('batchId', '[0-9]{1,10}')->middleware('throttle:10,1')->name('cintExchange.campioni.esporta');
         Route::get('/cintExchange/opportunita/{surveyId}', [\App\Http\Controllers\CintExchangeController::class, 'opportunitaDettaglio'])
             ->where('surveyId', '[0-9]{1,18}')->name('cintExchange.opportunita.dettaglio');
         // simulazione del campione: solo lettura, calcolata su richiesta (max 20 al minuto)

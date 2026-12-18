@@ -677,6 +677,31 @@
                 });
                 return;
             }
+            var exp = e.target.closest('[data-cxb-export]');
+            if (exp && !exp.disabled) {
+                var eid = exp.getAttribute('data-cxb-export');
+                var erow = batches.body.querySelector('[data-cxb-export-row="' + eid + '"]');
+                exp.disabled = true;
+                batchFeedback('ok', '');
+                if (erow) {
+                    erow.hidden = false;
+                    erow.firstElementChild.innerHTML = '<div class="cxs-loading"><i class="bi bi-arrow-repeat cxo-spin"></i> Verifica dei Supplier Link su Cint e preparazione del file…</div>';
+                }
+                requestJson(cfg.batchesUrl + '/' + encodeURIComponent(eid) + '/esporta', 'POST', {}).then(function (r) {
+                    batchFeedback('ok', r.body.message);
+                    if (erow && window.CsvExportResult) {
+                        window.CsvExportResult.render(erow.firstElementChild, r.body, 'Iscritti esportati');
+                    }
+                }).catch(function (err) {
+                    batchFeedback('error', err.message);
+                    if (erow) {
+                        erow.firstElementChild.innerHTML = '<div class="cxs-error"><i class="bi bi-exclamation-triangle"></i> ' + esc(err.message) + '</div>';
+                    }
+                }).then(function () {
+                    exp.disabled = false;
+                });
+                return;
+            }
             var cancel = e.target.closest('[data-cxb-cancel]');
             if (cancel && !cancel.disabled) {
                 var bid = cancel.getAttribute('data-cxb-cancel');

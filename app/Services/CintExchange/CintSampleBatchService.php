@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Schema;
 
 /**
  * Campioni Cint persistenti: preparazione, elenco, dettaglio e annullamento.
- * Nessun invio, link, CSV o accredito: solo prenotazione degli iscritti.
+ * Nessun invio o accredito: solo prenotazione degli iscritti (CSV / Copia in CintSampleExportService).
  *
  * Preparazione (sotto GET_LOCK, quindi mai due preparazioni contemporanee):
  *  1. pulizia lazy delle prenotazioni scadute (libera anche i vincoli UNIQUE);
@@ -307,6 +307,8 @@ class CintSampleBatchService
             'invites_count' => (int) $b->invites_count,
             'reserved'      => in_array($status, [self::PREPARED, self::EXPORTED], true)
                 ? (int) DB::table('cint_exchange_invites')->where('batch_id', $b->id)->whereNull('sent_at')->count() : 0,
+            'exported_at'   => $b->exported_at,
+            'export_count'  => (int) $b->export_count,
             'interval_hours'  => (int) $b->interval_hours,
             'max_invites_24h' => (int) $b->max_invites_24h,
         ];

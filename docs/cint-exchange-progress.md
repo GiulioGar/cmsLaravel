@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (461 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (470 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -277,10 +277,10 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
   Un ID riassegnato a un altro invito non rende valido il vecchio link. Cambiare la chiave invalida tutti i link emessi.
 - `url()`, `token()`, `urlFor()`, `urlsFor()` (una query, per le esportazioni), `validate()`, `validateUrl()` (solo la forma esatta),
   `parse()`. Sola lettura: nessuna modifica allo stato di invio. La validazione non decide se l'invito è ancora utilizzabile.
-- `start.php`: vedi sezione successiva. Collegamento al CSV non ancora fatto.
+- `start.php` e collegamento al CSV: vedi sezioni successive.
 - Test: `tests/Feature/CintInviteAccessLinkTest.php` (15 test).
 
-### Accesso al sondaggio da start.php (18/12/2026, non pubblicato, CSV non collegato)
+### Accesso al sondaggio da start.php (18/12/2026, non pubblicato)
 - `CintInviteStartService`: `check()` in sola lettura (nessuna chiamata a Cint) e `start()`. Verifiche: token valido;
   invito inviato (sent_at e campione in stato 3); nessun esito (`used`); entro `CINT_EXCHANGE_INVITE_VALID_HOURS`
   dall'invio (predefinito 168, `expired`); iscritto attivo, confermato, maggiorenne, con email utilizzabile; survey nel Feed
@@ -296,6 +296,24 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
   verificato. Messaggi: invito non valido, scaduto, già utilizzato, sondaggio non disponibile, errore temporaneo (anche `blocked`).
   Configurazione del ponte riusata: endpoint `.../cint-exchange/start` ricavato da quello dei redirect (o `start_endpoint` facoltativo).
 - Test: `tests/Feature/CintInviteStartTest.php` (17), `tests/Feature/CintStartPublicPageTest.php` (11).
+
+### Esportazione CSV / Copia dei campioni (18/12/2026, `CintSampleExportService`)
+- `POST /cintExchange/campioni/{id}/esporta` (pulsante "Esporta CSV / Copia" nell'elenco campioni, stati 1 e 2): CSV e Copia
+  sono la stessa chiamata e hanno lo stesso contenuto; stato 1 → 2, `exported_at` e `export_count` aggiornati, ripetibile.
+  **Nessuna email, nessun `sent_at`** (né sugli inviti né sul campione): la conferma d'invio resta un passo separato.
+- Formato di Gestione Campioni con la colonna `link` in coda (scelta 18/12): `uid;email;firstName;genderSuffix;sid;prj;argo;bytes;loi;token;link`.
+  `sid` = survey Cint, `prj` = `CX<survey>`, `argo` = "Sondaggio di opinione" (il nome Cint può contenere dati del cliente),
+  `bytes` = incentivo memorizzato nel campione (mai ricalcolato), `loi` = durata memorizzata (minuti per eccesso),
+  `token` = `t_user_info.token`, `link` = start.php da `CintInviteAccessLink::urlsFor()` (stabile tra esportazioni).
+  Il template del mailer va aggiornato per usare `{link}` nel pulsante del sondaggio.
+- Prima di qualsiasi riga: controlli locali (iscritti con profilo ed email, incentivo, chiave dei link), poi per ogni survey distinta
+  `CintEntryLinkService::ensureLink()` (crea il Supplier Link solo se assente, senza redirect personalizzati) e confronto dei
+  cinque redirect con quelli dell'account (`redirectProblems`: https://cint.millebytes.com, script per tipo, `pid=[%PID%]`,
+  `mid=[%MID%]`, `survey_id=[%RSFN%]|[%TSFN%]`, `marketplace_status=[%InitialStatus%]`, `client_status=[%ClientStatus%]`, niente `hash`).
+  Mai modificati. Un problema qualsiasi: nessun file, nessun cambio di stato, messaggio per l'operatore con la survey.
+- Uso reale ancora bloccato: inviti esportati non inviati → start.php "invito non valido"; poi il blocco della firma dei redirect.
+- Helper condiviso `public/js/csv-export-result.js` (Download CSV / Copia contenuto come Gestione Campioni, che resta invariata).
+- Test: `tests/Feature/CintExchangeSampleExportTest.php` (9).
 
 ### Prossimo sviluppo
 1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash

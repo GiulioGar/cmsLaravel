@@ -32,6 +32,7 @@
                         <td>
                             <span class="cx-pill cx-pill--{{ $tone[$b['status']] ?? 'muted' }} cxo-pill-xs">{{ $b['status_label'] }}</span>
                             @if($b['expires_at'])<small class="cxs-muted">scade alle {{ \App\Services\CintExchange\CintClock::display($b['expires_at'], 'H:i') }}</small>@endif
+                            @if($b['export_count'] > 0)<small class="cxs-muted">esportato {{ $b['export_count'] === 1 ? '1 volta' : $b['export_count'] . ' volte' }}, l'ultima il {{ \App\Services\CintExchange\CintClock::display($b['exported_at'], 'd/m H:i') }}</small>@endif
                             @if(!$b['open'] && $b['closed_at'])<small class="cxs-muted">il {{ \App\Services\CintExchange\CintClock::display($b['closed_at'], 'd/m H:i') }}</small>@endif
                         </td>
                         <td class="text-end cxo-num">{{ $num($b['surveys_count']) }}</td>
@@ -40,15 +41,19 @@
                         </td>
                         <td class="text-end cxb-actions">
                             <button type="button" class="cxo-link-btn" data-cxb-detail="{{ $b['id'] }}"><i class="bi bi-list-ul"></i> Dettaglio</button>
+                            @if($b['open'])
+                                <button type="button" class="cxo-link-btn" data-cxb-export="{{ $b['id'] }}"><i class="bi bi-filetype-csv"></i> {{ $b['export_count'] > 0 ? 'Esporta di nuovo' : 'Esporta CSV / Copia' }}</button>
+                            @endif
                             @if($b['status'] === 1)
                                 <button type="button" class="cxo-link-btn cxb-cancel" data-cxb-cancel="{{ $b['id'] }}"><i class="bi bi-x-circle"></i> Annulla</button>
                             @endif
                         </td>
                     </tr>
                     <tr class="cxb-detail-row" data-cxb-detail-row="{{ $b['id'] }}" hidden><td colspan="6"></td></tr>
+                    <tr class="cxb-export-row" data-cxb-export-row="{{ $b['id'] }}" hidden><td colspan="6"></td></tr>
                 @endforeach
             </tbody>
         </table>
     </div>
-    <p class="cxs-small cxs-muted cxb-note">Ultimi 20 campioni. Le prenotazioni scadute vengono liberate automaticamente quando si consulta o si prepara un campione.</p>
+    <p class="cxs-small cxs-muted cxb-note">CSV e Copia hanno lo stesso contenuto e link individuali stabili: esportare di nuovo non cambia i link e non invia email. Ultimi 20 campioni. Le prenotazioni scadute vengono liberate automaticamente quando si consulta o si prepara un campione.</p>
 @endif

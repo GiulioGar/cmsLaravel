@@ -222,5 +222,6 @@
         pageUrl: @json(route('cintExchange.opportunita'))
     };
 </script>
+<script src="{{ asset('js/csv-export-result.js') }}?v={{ @filemtime(public_path('js/csv-export-result.js')) }}"></script>
 <script src="{{ asset('js/cintExchangeOpportunita.js') }}?v={{ @filemtime(public_path('js/cintExchangeOpportunita.js')) }}"></script>
 @endsection
