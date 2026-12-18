@@ -24,6 +24,11 @@ return [
     // permanente (cambiarla cambia tutti i PID), almeno 32 caratteri
     'pid_key' => env('CINT_EXCHANGE_PID_KEY'),
 
+    // Chiave dedicata per firmare i link pubblici individuali degli inviti (CintInviteAccessLink,
+    // https://cint.millebytes.com/start.php?token=...): almeno 32 caratteri, diversa da Hash Key, chiave PID,
+    // chiave del ponte e API Key. Cambiarla invalida tutti i link gia' esportati.
+    'access_link_key' => env('CINT_EXCHANGE_ACCESS_LINK_KEY'),
+
     // 13 = Italia
     'country_language_id' => (int) env('CINT_EXCHANGE_COUNTRY_LANGUAGE_ID', 13),
 

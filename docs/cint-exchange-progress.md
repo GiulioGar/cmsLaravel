@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (418 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (433 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -268,6 +268,17 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 - Coerenza: lo stesso `analyze()` alimenta filtro "Campionabilità", dettaglio, simulazione del singolo sondaggio, simulazione automatica
   (`InviteDemandPlanner`) e generazione del campione (`SampleDistributor`). Nel dettaglio il criterio è marcato "non supportato (SEL)";
   la simulazione del singolo sondaggio mostra il motivo.
+
+### Link pubblici individuali degli inviti (18/12/2026, `CintInviteAccessLink`, non collegato)
+- `https://cint.millebytes.com/start.php?token=cxa1.<id invito>.<firma>`; firma = Base64url di HMAC-SHA256 con
+  `CINT_EXCHANGE_ACCESS_LINK_KEY` (≥ 32 caratteri, diversa da Hash Key, chiave PID, chiave del ponte e API Key) su
+  `cxa1|id|batch_id|survey_id|user_id|created_at`. Nel token solo l'ID dell'invito: nessun user_id, email o altro dato personale.
+- Deterministico: stesso invito → stesso link a ogni esportazione (nessuna colonna o tabella nuova); invio, esito e accredito non lo cambiano.
+  Un ID riassegnato a un altro invito non rende valido il vecchio link. Cambiare la chiave invalida tutti i link emessi.
+- `url()`, `token()`, `urlFor()`, `urlsFor()` (una query, per le esportazioni), `validate()`, `validateUrl()` (solo la forma esatta),
+  `parse()`. Sola lettura: nessuna modifica allo stato di invio. La validazione non decide se l'invito è ancora utilizzabile.
+- Non ancora realizzati: `start.php`, collegamento al CSV.
+- Test: `tests/Feature/CintInviteAccessLinkTest.php` (15 test).
 
 ### Prossimo sviluppo
 1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash
