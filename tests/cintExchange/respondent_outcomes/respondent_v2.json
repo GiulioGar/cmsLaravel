@@ -1,0 +1,17 @@
+{
+    "respondent_id": "8F2C1A7E-0B44-4D2B-9A61-3C5E7D9F1B20",
+    "parent_session_id": "8F2C1A7E-0B44-4D2B-9A61-3C5E7D9F1B20",
+    "panelist_id": "{{PID}}",
+    "session_id": "{{MID}}",
+    "marketplace_status": 3,
+    "client_status": 10,
+    "entry_date": "2026-12-18T09:12:31.418Z",
+    "last_date": "2026-12-18T09:27:05.002Z",
+    "survey_id": 86470326,
+    "revenue_per_interview": {
+        "value": "1.250000000",
+        "currency_code": "USD"
+    },
+    "study_type": "adhoc",
+    "buyer_id": 109
+}

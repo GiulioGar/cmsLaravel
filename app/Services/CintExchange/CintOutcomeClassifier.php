@@ -164,6 +164,10 @@ class CintOutcomeClassifier
     const W_UNKNOWN_ENDPOINT = 'unknown_endpoint';
     const W_SURVEY_MISMATCH = 'survey_mismatch';
     const W_SIGNATURE_UNCONFIRMED = 'signature_scheme_unconfirmed';
+    const W_NOT_FINAL = 'status_not_final';
+
+    /** Codici client che il Feed usa per le riconciliazioni (FAQ Cint: la sottoscrizione deve ricevere 26, 28, 38). */
+    const FEED_RECONCILIATION_CLIENT_CODES = [11, 26, 28, 38];
 
     /**
      * Classifica un redirect gia' verificato da CintRedirectVerifier.
@@ -246,6 +250,55 @@ class CintOutcomeClassifier
             'credit_eligible'   => $eligible,
             'credit_authorized' => $eligible && CintRedirectVerifier::SIGNATURE_SCHEME_CONFIRMED,
         ];
+    }
+
+    /**
+     * Classificazione dai soli codici di stato, senza redirect (Feed Respondent Outcomes v2). Stesse tabelle di
+     * classify(); in piu':
+     * - final = false per i codici non finali (1 "In screener", client 1 "In client survey"): sessione in corso;
+     * - completa = marketplace 3 con client 10 (Completed) o 11 (Adjusted to complete, riconciliazione positiva);
+     * - reconciliation_code = client 11 / 26 / 28 / 38 (codici di riconciliazione del Feed, FAQ Cint).
+     * credit_authorized sempre false: dal Feed non parte nessun accredito automatico.
+     *
+     * @param string|int $marketplaceStatus
+     * @param string|int $clientStatus
+     */
+    public function classifyStatus($marketplaceStatus, $clientStatus): array
+    {
+        $ms = self::code($marketplaceStatus);
+        $cs = self::code($clientStatus);
+        $out = ['category' => self::UNKNOWN, 'outcome' => null, 'final' => false, 'reason' => null, 'source' => null,
+            'marketplace_status' => $ms, 'client_status' => $cs, 'reconciliation_code' => false,
+            'credit_eligible' => false, 'credit_authorized' => false];
+        if ($ms === null || $cs === null) {
+            return ['reason' => self::W_INVALID_STATUS, 'marketplace_status' => $marketplaceStatus, 'client_status' => $clientStatus] + $out;
+        }
+        if ($ms === self::MARKETPLACE_IN_CLIENT_SURVEY) {
+            $out['source'] = 'client';
+            if (!isset(self::CLIENT_CODES[$cs])) {
+                return ['reason' => self::W_UNKNOWN_CLIENT] + $out;
+            }
+            $category = self::CLIENT_CODES[$cs][0];
+            $out['reconciliation_code'] = in_array($cs, self::FEED_RECONCILIATION_CLIENT_CODES, true);
+            if ($cs === self::CLIENT_NEVER_REACHED) {
+                return ['reason' => self::W_INVALID_STATUS] + $out;
+            }
+        } else {
+            $out['source'] = 'marketplace';
+            if (!isset(self::MARKETPLACE_CODES[$ms])) {
+                return ['reason' => self::W_UNKNOWN_MARKETPLACE] + $out;
+            }
+            if ($cs !== self::CLIENT_NEVER_REACHED) {
+                return ['reason' => self::W_CLIENT_WITHOUT_SURVEY] + $out;
+            }
+            $category = self::MARKETPLACE_CODES[$ms][0];
+        }
+        if ($category === self::UNKNOWN) {
+            return ['reason' => self::W_NOT_FINAL] + $out;   // -1, 1 (screener), client 1: in corso o errore di caricamento
+        }
+
+        return ['category' => $category, 'outcome' => self::OUTCOMES[$category], 'final' => true,
+            'credit_eligible' => $category === self::COMPLETE] + $out;
     }
 
     /** Codice di stato come intero: cifre senza zeri iniziali oppure -1; null altrimenti. */
