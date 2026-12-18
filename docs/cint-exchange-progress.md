@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (396 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (411 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -243,6 +243,21 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
   // header X-Cint-Bridge-Timestamp: $ts e X-Cint-Bridge-Signature: $sig, verifica del certificato attiva
   ```
 - Test: `tests/Feature/CintExchangeRedirectBridgeTest.php` (21 test).
+
+### Pagine pubbliche sostitutive (18/12/2026, `tests/cintExchange/redirect_public/`, non pubblicate)
+- `complete_it.php`, `screenout_it.php`, `quotafull_it.php`: tre righe ciascuna, logica in `_bridge/MillebytesCintBridge.php`
+  (cartella con `.htaccess` "Require all denied"). PHP 7.4, nessun database, niente t_respint né vecchia integrazione.
+- URL originale = `https://cint.millebytes.com` + `REQUEST_URI` grezzo (host mai preso dalla richiesta); inoltro solo per GET.
+- cURL: TLS verificato (peer + host), solo HTTPS, nessun redirect seguito, timeout di connessione 3 s e totale 8 s (configurabili).
+- Configurazione protetta fuori dalla document root: `MILLEBYTES_CINT_BRIDGE_CONFIG` oppure `cint_bridge.config.php` nella cartella
+  che contiene la document root; modello senza valori reali in `config.example.php` (rifiutato se usato così com'è).
+- Bytes e saldo mostrati solo con HTTP 200 + `credited` + interi validi. Duplicato, in verifica, bloccato, errore del CMS, risposta
+  inattesa o errore di rete: nessun accredito dichiarato.
+- Stile Club Millebytes (marchio arancio a gradiente, pulsante a pillola, Lato/Open Sans dalla cartella `fonts/` esistente), responsive,
+  CSS in linea: nessuno script, immagine o font esterno; `no-referrer` e CSP restrittiva, link solo a https://millebytes.com/.
+- Log (error_log) solo codici brevi. I file legacy non sono stati toccati.
+- Test: `tests/Feature/CintRedirectPublicPagesTest.php` (15 test; uno passa la richiesta del client nel vero endpoint Laravel,
+  uno esegue gli script con un errore di rete reale verso una porta chiusa locale).
 
 ### Prossimo sviluppo
 1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash
