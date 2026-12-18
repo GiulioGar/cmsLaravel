@@ -493,6 +493,50 @@ class CintExchangeOpportunitiesTest extends TestCase
         $this->assertSame([102, 101, 103], $this->idsIn($this->table(['ordina' => 'ir', 'dir' => 'zzz'])->json('html'))); // direzione ignota => predefinita
     }
 
+    public function test_sel_motivo_in_interfaccia_coerente_tra_filtro_simulazione_e_campione()
+    {
+        $sel = $this->survey(105, [
+            'total_client_entrants' => 100, 'overall_completes' => 30,
+            'survey_qualifications' => [
+                ['question_id' => 43, 'logical_operator' => 'OR', 'precodes' => ['2']],
+                ['question_id' => 199411, 'logical_operator' => 'OR', 'precodes' => ['1', '2']],
+            ],
+        ]);
+        $quotaSel = $this->survey(106, ['total_client_entrants' => 100, 'overall_completes' => 30]);
+        $quotaSel['survey_quotas'][] = ['survey_quota_id' => 7, 'survey_quota_type' => 'Client', 'number_of_respondents' => 40,
+            'questions' => [['question_id' => 200730, 'logical_operator' => 'OR', 'precodes' => ['3']]]];
+        $this->seedSurveys([$this->survey(101, ['total_client_entrants' => 100, 'overall_completes' => 30]), $sel, $quotaSel]);
+        $users = [];
+        foreach (['DONNA1', 'DONNA2', 'DONNA3'] as $uid) {
+            $users[] = ['user_id' => $uid, 'gender' => 2, 'province_id' => 79, 'birth_date' => $this->born(25)];
+        }
+        $this->createPanelTables($users);
+
+        // dettaglio: motivo dedicato e criterio marcato SEL
+        $html = $this->asUser()->getJson('/cintExchange/opportunita/105')->assertOk()->json('html');
+        $this->assertStringContainsString('Sondaggio non campionabile in automatico', $html);
+        $this->assertStringContainsString('Richiede qualificazioni SEL (livello socio-economico) non supportate: QuestionID 199411', $html);
+        $this->assertStringContainsString('non supportato (SEL)', $html);
+        $this->assertStringNotContainsString('Qualificazione #199411: non supportata', $html);
+        $html = $this->asUser()->getJson('/cintExchange/opportunita/106')->assertOk()->json('html');
+        $this->assertStringContainsString('QuestionID 200730', $html, 'anche da una sola quota aperta');
+
+        // filtro della lista: stesse regole
+        $this->assertSame([101], $this->idsIn($this->table(['campionabilita' => 'campionabili', 'ordina' => 'id'])->json('html')));
+        $this->assertSame([106, 105], $this->idsIn($this->table(['campionabilita' => 'non_campionabili', 'ordina' => 'id'])->json('html')));
+
+        // simulazione sugli iscritti del singolo sondaggio: nessun calcolo, motivo restituito
+        $m = $this->asUser()->getJson('/cintExchange/opportunita/105/campione')->assertOk()->json();
+        $this->assertFalse($m['analysis']['sampleable']);
+        $this->assertSame([199411], $m['analysis']['sel_questions']);
+        $this->assertNull($m['result']['compatible']);
+
+        // simulazione automatica (stessa pipeline della generazione del campione): solo 101 usata, le SEL escluse col motivo
+        $r = $this->asUser()->postJson('/cintExchange/opportunita/simula', ['modalita' => 'auto'])->assertOk();
+        $this->assertSame(1, $r->json('summary.used'));
+        $this->assertSame(3, $r->json('summary.users.assigned'));
+        $this->assertStringContainsString('qualificazioni SEL', $r->json('html'));
+    }
     public function test_filtro_campionabilita_con_le_regole_esistenti()
     {
         $this->seedSurveys([

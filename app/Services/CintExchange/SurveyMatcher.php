@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
  *  - ogni qualificazione deve essere soddisfatta (AND tra domande, OR tra i precodes della stessa);
  *  - quota Total aperta; l'iscritto non deve ricadere in nessuna quota chiusa (ricade in una quota
  *    se soddisfa tutte le sue condizioni).
+ * Domande SEL (SEL_QUESTIONS) in qualificazioni o quote: sondaggio non campionabile, con motivo dedicato.
  * Requisiti sconosciuti o non supportati non sono mai considerati soddisfatti: una qualificazione non
  * supportata o un operatore non gestito rendono il sondaggio non campionabile; un dato mancante
  * dell'iscritto (es. geografia non verificabile) fa fallire la condizione che lo richiede.
@@ -28,6 +29,17 @@ class SurveyMatcher
         CintGeoMap::QUESTION_MACROAREA  => 'Macroarea',
         CintGeoMap::QUESTION_REGION     => 'Regione',
         CintGeoMap::QUESTION_PROVINCE   => 'Provincia',
+    ];
+
+    /**
+     * Domande SEL (livello socio-economico): domande "dummy" che Cint NON calcola. Profiling Guide Cint: vanno passate
+     * nell'Entry Link, altrimenti il rispondente viene terminato. Non le gestiamo: un sondaggio che le usa, nelle
+     * qualificazioni o in qualunque quota (anche aperta), non e' campionabile.
+     */
+    const SEL_QUESTIONS = [
+        199411, 199412, 199413, 199414,
+        200721, 200722, 200723, 200724, 200725, 200726, 200727, 200728, 200729,
+        200730, 200731, 200732, 200733, 200734, 200735, 200736, 200737,
     ];
 
     const MIN_AGE = 18;
@@ -70,6 +82,12 @@ class SurveyMatcher
         $blockers = [];
         $warnings = [];
 
+        $sel = self::selQuestions($data);
+        if ($sel) {
+            $blockers[] = 'Richiede qualificazioni SEL (livello socio-economico) non supportate: QuestionID ' . implode(', ', $sel)
+                . '. Cint termina i rispondenti senza dati SEL nell\'Entry Link.';
+        }
+
         if (empty($data['is_live'])) {
             $blockers[] = 'Il sondaggio non è attivo (is_live = false).';
         }
@@ -88,7 +106,7 @@ class SurveyMatcher
         foreach ($this->listOf($data['survey_qualifications'] ?? null) as $raw) {
             $condition = $this->condition($raw);
             $qualifications[] = $condition;
-            if ($condition['problem'] !== null) {
+            if ($condition['problem'] !== null && !self::isSelQuestion($condition['question_id'])) {
                 $blockers[] = 'Qualificazione ' . $this->label($condition['question_id']) . ': ' . $condition['problem'];
             }
             $unmapped = $condition['question_id'] !== null ? CintGeoMap::unmappedPrecodes($condition['question_id'], $condition['precodes']) : [];
@@ -108,8 +126,11 @@ class SurveyMatcher
                 continue;
             }
             $conditions = array_map([$this, 'condition'], $this->listOf($quota['questions'] ?? null));
-            $problems = array_filter($conditions, function ($c) { return $c['problem'] !== null; });
+            $problems = array_filter($conditions, function ($c) { return $c['problem'] !== null && !self::isSelQuestion($c['question_id']); });
             $id = $quota['survey_quota_id'] ?? '?';
+            if ($sel && !$problems && self::conditionsUseSel($conditions)) {
+                continue;   // quota con sole condizioni SEL: motivo dedicato gia' presente
+            }
             if ($remaining !== null && $remaining > 0) {
                 if ($problems) {
                     $unverifiable[] = ['id' => $id, 'remaining' => $remaining];
@@ -150,7 +171,50 @@ class SurveyMatcher
             'qualifications'      => $qualifications,
             'closed_quotas'       => $closed,
             'supported_questions' => self::SUPPORTED,
+            'sel_questions'       => $sel,
         ];
+    }
+
+    public static function isSelQuestion($questionId): bool
+    {
+        return is_numeric($questionId) && in_array((int) $questionId, self::SEL_QUESTIONS, true);
+    }
+
+    /**
+     * QuestionID SEL presenti nelle qualificazioni generali o nelle condizioni di qualunque quota, ordinati.
+     *
+     * @return int[]
+     */
+    public static function selQuestions(array $data): array
+    {
+        $found = [];
+        $collect = function ($list) use (&$found) {
+            foreach (is_array($list) ? $list : [] as $raw) {
+                $id = is_array($raw) && isset($raw['question_id']) ? $raw['question_id'] : null;
+                if (self::isSelQuestion($id)) {
+                    $found[(int) $id] = true;
+                }
+            }
+        };
+        $collect($data['survey_qualifications'] ?? null);
+        foreach (is_array($data['survey_quotas'] ?? null) ? $data['survey_quotas'] : [] as $quota) {
+            $collect(is_array($quota) ? ($quota['questions'] ?? null) : null);
+        }
+        $ids = array_keys($found);
+        sort($ids);
+
+        return $ids;
+    }
+
+    private static function conditionsUseSel(array $conditions): bool
+    {
+        foreach ($conditions as $c) {
+            if (self::isSelQuestion($c['question_id'])) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -531,6 +595,9 @@ class SurveyMatcher
         }
         if (isset(self::SUPPORTED[$questionId])) {
             return self::SUPPORTED[$questionId] . ' (' . $questionId . ')';
+        }
+        if (self::isSelQuestion($questionId)) {
+            return 'SEL #' . $questionId;
         }
         $q = $this->lookup ? $this->lookup->question((int) $questionId) : null;
 

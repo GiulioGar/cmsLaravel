@@ -236,6 +236,8 @@
                                 </span>
                                 @if($ok)
                                     <span class="cxo-criteria-state is-ok"><i class="bi bi-check2"></i> supportato</span>
+                                @elseif(\App\Services\CintExchange\SurveyMatcher::isSelQuestion($q['question_id']))
+                                    <span class="cxo-criteria-state is-ko" title="Domanda SEL (livello socio-economico): Cint termina chi non la riceve nell'Entry Link"><i class="bi bi-x"></i> non supportato (SEL)</span>
                                 @else
                                     <span class="cxo-criteria-state is-ko"><i class="bi bi-x"></i> non supportato</span>
                                 @endif

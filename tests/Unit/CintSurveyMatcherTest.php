@@ -115,6 +115,86 @@ class CintSurveyMatcherTest extends TestCase
         }
     }
 
+    // ---------------- domande SEL (livello socio-economico) ----------------
+
+    public function test_elenco_domande_sel()
+    {
+        $expected = array_merge(range(199411, 199414), range(200721, 200737));
+        $this->assertSame($expected, SurveyMatcher::SEL_QUESTIONS);
+        foreach ($expected as $id) {
+            $this->assertTrue(SurveyMatcher::isSelQuestion($id), (string) $id);
+            $this->assertTrue(SurveyMatcher::isSelQuestion((string) $id));
+        }
+        foreach ([199410, 199415, 200720, 200738, 42, 43, 12423, 12425, 12429, 61076, null, '', 'abc'] as $id) {
+            $this->assertFalse(SurveyMatcher::isSelQuestion($id), var_export($id, true));
+        }
+    }
+
+    public function test_sel_esclude_con_motivo_dedicato_ovunque_compaia()
+    {
+        $cases = [
+            'qualificazione'               => $this->survey([$this->q(42, [30]), $this->q(199411, [1, 2])]),
+            'quota aperta non limitante'   => $this->survey([], [$this->quota(7, 50, [$this->q(200725, [3])])]),
+            'quota aperta limitante'       => $this->survey([], [$this->quota(7, 10, [$this->q(200737, [3])])]),
+            'quota chiusa'                 => $this->survey([], [$this->quota(8, 0, [$this->q(43, [1]), $this->q(199414, [2])])]),
+            'question_id come stringa'     => $this->survey([['question_id' => '200721', 'logical_operator' => 'OR', 'precodes' => [1]]]),
+        ];
+        foreach ($cases as $name => $survey) {
+            $a = $this->matcher()->analyze($survey);
+            $this->assertFalse($a['sampleable'], $name);
+            $this->assertStringStartsWith('Richiede qualificazioni SEL (livello socio-economico) non supportate: QuestionID ', $a['blockers'][0], $name);
+            $this->assertCount(1, $a['blockers'], $name . ': un solo motivo, senza doppioni generici ' . json_encode($a['blockers']));
+            $this->assertNotEmpty($a['sel_questions'], $name);
+            $this->assertNull($this->simulate($survey, [$this->p('A', 30, 1, 53)])['result']['compatible'], $name . ': nessun calcolo');
+        }
+    }
+
+    public function test_sel_elenca_tutte_le_domande_trovate_in_ordine()
+    {
+        $a = $this->matcher()->analyze($this->survey(
+            [$this->q(200730, [1]), $this->q(199412, [1])],
+            [$this->quota(7, 50, [$this->q(200730, [2]), $this->q(199411, [1])])]
+        ));
+
+        $this->assertSame([199411, 199412, 200730], $a['sel_questions']);
+        $this->assertStringContainsString('QuestionID 199411, 199412, 200730.', $a['blockers'][0]);
+        $this->assertStringContainsString('Cint termina i rispondenti senza dati SEL', $a['blockers'][0]);
+    }
+
+    public function test_sel_insieme_ad_altri_problemi_li_mostra_tutti()
+    {
+        $a = $this->matcher()->analyze($this->survey(
+            [$this->q(199413, [1]), $this->q(61076, [1])],
+            [$this->quota(9, 0, [$this->q(61076, [1]), $this->q(200722, [1])])],
+            ['is_live' => false]
+        ));
+        $all = implode(' | ', $a['blockers']);
+
+        $this->assertStringStartsWith('Richiede qualificazioni SEL', $a['blockers'][0]);
+        $this->assertStringContainsString('Qualificazione #61076: non supportata', $all);
+        $this->assertStringContainsString('Quota #9 esaurita con condizioni non supportate', $all, 'altre condizioni non supportate nella stessa quota');
+        $this->assertStringContainsString('non è attivo', $all);
+        $this->assertStringNotContainsString('SEL #199413', $all);
+    }
+
+    public function test_senza_sel_le_altre_qualificazioni_non_cambiano()
+    {
+        $survey = $this->survey(
+            [$this->q(42, [30, 31]), $this->q(43, [1]), $this->q(12429, [11])],
+            [$this->quota(7, 50, [$this->q(61076, [1])])]
+        );
+        $a = $this->matcher()->analyze($survey);
+
+        $this->assertTrue($a['sampleable']);
+        $this->assertSame([], $a['sel_questions']);
+        $this->assertSame([], $a['blockers']);
+        $this->assertStringContainsString('Quota #7 aperta con condizioni non supportate ma disponibilità non inferiore al totale', implode(' | ', $a['warnings']));
+
+        // domande vicine agli intervalli SEL restano "non supportate" generiche
+        $a = $this->matcher()->analyze($this->survey([$this->q(199415, [1])]));
+        $this->assertSame(['Qualificazione #199415: non supportata'], $a['blockers']);
+        $this->assertSame([], $a['sel_questions']);
+    }
     public function test_avvisi_non_bloccanti()
     {
         $a = $this->matcher()->analyze($this->survey(

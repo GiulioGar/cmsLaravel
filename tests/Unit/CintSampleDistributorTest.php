@@ -213,6 +213,27 @@ class CintSampleDistributorTest extends TestCase
         $this->assertSame(1, $out['skipped']['not_sampleable']);
     }
 
+    public function test_sel_esclusa_dal_campione_come_nella_simulazione()
+    {
+        // stesso JSON per simulazione (planner) e generazione (distributore): la survey SEL non riceve iscritti
+        $sel = $this->survey(1, [], [['survey_quota_id' => 5, 'survey_quota_type' => 'Client', 'number_of_respondents' => 100,
+            'questions' => [$this->q(200725, [3])]]]);
+        $ok = $this->survey(2);
+        $planner = new InviteDemandPlanner(['click_rate' => 0.1, 'prescreener_pass_rate' => 1.0], new SurveyMatcher(),
+            new IncentiveCalculator(['percent' => '25', 'bytes_per_euro' => 1000, 'rounding_step' => 10, 'min_bytes' => 100, 'max_bytes' => 1000, 'eur_rates' => []]));
+        $plan = $planner->planSurvey($sel + ['revenue_per_interview' => ['value' => '2', 'currency_code' => 'EUR'], 'conversion' => 0.5], [], self::NOW);
+        $this->assertSame(InviteDemandPlanner::EXCLUDED, $plan['status']);
+        $this->assertSame(0, (int) $plan['recommended']);
+        $this->assertContains('not_sampleable', array_column($plan['limits'], 'code'));
+        $this->assertStringContainsString('qualificazioni SEL', implode(' ', array_column($plan['limits'], 'message')));
+
+        // anche se una riga "plan" arrivasse per la survey SEL, la generazione la scarta con lo stesso motivo
+        $out = $this->simulateRun([$sel, $ok], [$this->row(1, 2), $this->row(2, 2)], [$this->user('U1'), $this->user('U2'), $this->user('U3')]);
+        $this->assertSame([2], array_values(array_unique($out['assignments'])));
+        $nd = $out['not_distributed'];
+        $this->assertSame([1, 'not_sampleable'], [$nd[0]['survey_id'], $nd[0]['reason']]);
+        $this->assertStringStartsWith('Richiede qualificazioni SEL (livello socio-economico) non supportate: QuestionID 200725', $nd[0]['message']);
+    }
     public function test_soglia_minima_di_rendimento_ed_esplorativi_esenti()
     {
         // valori ogni 1.000 inviti: 10 -> 90 EUR; 20 -> 1,8 EUR (sotto 2); 30 esplorativo (0, esente)

@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (411 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (418 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -258,6 +258,16 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 - Log (error_log) solo codici brevi. I file legacy non sono stati toccati.
 - Test: `tests/Feature/CintRedirectPublicPagesTest.php` (15 test; uno passa la richiesta del client nel vero endpoint Laravel,
   uno esegue gli script con un errore di rete reale verso una porta chiusa locale).
+
+### Esclusione delle qualificazioni SEL (18/12/2026, `SurveyMatcher`)
+- Profiling Guide Cint: le domande SEL (livello socio-economico) 199411–199414 e 200721–200737 sono "dummy" non calcolate da Cint;
+  se non arrivano nell'Entry Link il rispondente viene terminato. Non le gestiamo (`SurveyMatcher::SEL_QUESTIONS`).
+- `analyze()`: una SEL nelle qualificazioni o in **qualunque** quota (anche aperta e non limitante, che prima dava solo un avviso)
+  rende il sondaggio non campionabile, con un motivo dedicato in testa ("Richiede qualificazioni SEL … QuestionID …") e senza
+  doppioni generici; `sel_questions` nel risultato. Le altre qualificazioni non cambiano.
+- Coerenza: lo stesso `analyze()` alimenta filtro "Campionabilità", dettaglio, simulazione del singolo sondaggio, simulazione automatica
+  (`InviteDemandPlanner`) e generazione del campione (`SampleDistributor`). Nel dettaglio il criterio è marcato "non supportato (SEL)";
+  la simulazione del singolo sondaggio mostra il motivo.
 
 ### Prossimo sviluppo
 1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash

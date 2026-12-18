@@ -383,7 +383,8 @@
                 el.classList.toggle('is-filled', out[k] != null);
             });
             if (!r.analysis || !r.analysis.sampleable) {
-                detail.innerHTML = '<p class="is-error">Sondaggio non campionabile in automatico.</p>';
+                var why = r.analysis && r.analysis.blockers && r.analysis.blockers.length ? r.analysis.blockers[0] : '';
+                detail.innerHTML = '<p class="is-error">Sondaggio non campionabile in automatico.' + (why ? ' ' + esc(why) : '') + '</p>';
                 return;
             }
             var rows = [
