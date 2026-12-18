@@ -394,6 +394,27 @@ class CintExchangeRewardTest extends TestCase
         Log::shouldHaveReceived('warning')->with('Cint Exchange: completa di utente bannato destinata a verifica manuale', \Mockery::type('array'))->once();
     }
 
+    public function test_incentivo_non_configurato_a_verifica_senza_bytes()
+    {
+        $this->user('U1', 1000);
+        $id = $this->invite('U1', 504);   // nessuna riga in cint_sample_batch_surveys per (batch, survey)
+
+        foreach ([1, 2] as $attempt) {
+            $r = $this->service()->credit($id);
+            $this->assertFalse($r['ok']);
+            $this->assertSame(CintRewardService::RESULT_NEEDS_REVIEW, $r['result']);
+            $this->assertSame($attempt === 1 ? 'incentive_not_found' : 'marked_for_review', $r['reason']);
+        }
+        $row = $this->inviteRow($id);
+        $this->assertSame(CintRewardService::STATUS_REVIEW, (int) $row->credit_status);
+        $this->assertNotNull($row->credit_started_at);
+        $this->assertNull($row->history_id);
+        $this->assertSame(1000, $this->points('U1'));
+        $this->assertSame(0, $this->historyCount());
+        $this->assertCount(1, $this->service()->pendingReview());
+        Log::shouldHaveReceived('warning')->with('Cint Exchange: completa senza incentivo configurato destinata a verifica manuale', \Mockery::type('array'))->once();
+    }
+
     public function test_altri_valori_di_active_accreditati()
     {
         foreach ([0, 1, 9] as $i => $active) {
@@ -456,7 +477,6 @@ class CintExchangeRewardTest extends TestCase
             'invite_not_found'    => 999999,
             'invite_not_sent'     => $this->invite('U1', 501, ['sent_at' => null, 'outcome' => null]),
             'not_a_complete'      => $this->invite('U1', 503, ['outcome' => null]),
-            'incentive_not_found' => $this->invite('U1', 504),
             'incentive_zero'      => $this->invite('U1', 502),
             'user_not_found'      => $this->invite('NOUSER', 501),
         ];

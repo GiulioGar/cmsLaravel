@@ -464,16 +464,19 @@ class CintExchangeOutcomeTest extends TestCase
         Log::shouldHaveReceived('warning')->with('Cint Exchange: esito contrastante non registrato', \Mockery::type('array'))->twice();
     }
 
-    public function test_completa_senza_incentivo_registrata_ma_non_accreditata()
+    public function test_completa_senza_incentivo_registrata_e_a_verifica()
     {
         $id = $this->invite('U1', self::SURVEY, [], 0);
 
         $r = $this->open()->handleRedirect($this->complete($id));
 
         $this->assertSame(CintOutcomeService::STATUS_RECORDED, $r['status']);
-        $this->assertSame(CintRewardService::RESULT_REFUSED, $r['credit']['result']);
+        $this->assertSame(2, (int) $this->row($id)->outcome);
+        $this->assertSame(CintRewardService::RESULT_NEEDS_REVIEW, $r['credit']['result']);
         $this->assertSame('incentive_not_found', $r['credit']['reason']);
+        $this->assertSame(CintRewardService::STATUS_REVIEW, (int) $this->row($id)->credit_status);
         $this->assertSame(1000, $this->points());
+        $this->assertSame(0, DB::table('t_user_history')->count());
         Log::shouldHaveReceived('warning')->with('Cint Exchange: completa registrata senza accredito', \Mockery::type('array'))->once();
     }
 

@@ -14,7 +14,8 @@ use Illuminate\Support\Facades\Log;
  *   (outcome = 2): la verifica della completa (redirect firmato o Respondent Outcomes) spetta a chi
  *   registra l'esito, non a questo servizio;
  * - i Bytes sono quelli concordati in cint_sample_batch_surveys.incentive_bytes per (batch, survey);
- * - utente bannato (t_user_info.active = 8): nessun Byte, l'invito passa direttamente a 3 (da verificare);
+ * - utente bannato (t_user_info.active = 8) o incentivo non configurato per (batch, survey): nessun Byte,
+ *   l'invito passa direttamente a 3 (da verificare);
  * - non si usano t_respint ne' le tabelle della vecchia integrazione Cint.
  *
  * t_user_info e t_user_history sono MyISAM: nessuna transazione le annulla. Per questo:
@@ -114,7 +115,8 @@ class CintRewardService
             ->where('batch_id', $invite->batch_id)->where('survey_id', $invite->survey_id)
             ->value('incentive_bytes');
         if ($bytes === null) {
-            return $this->refuse($out, 'incentive_not_found');
+            // completa valida senza incentivo configurato per (batch, survey): nessun Byte, verifica manuale
+            return $this->markForReview($out, 'incentive_not_found', 'Cint Exchange: completa senza incentivo configurato destinata a verifica manuale');
         }
         $bytes = (int) $bytes;
         $out['bytes'] = $bytes;
@@ -126,26 +128,8 @@ class CintRewardService
             return $this->refuse($out, 'user_not_found');
         }
         if ((int) $user->active === self::USER_BANNED) {
-            // completa valida, ma utente bannato: nessun Byte, accredito a verifica manuale (0 -> 3, condizionale)
-            $marked = $db->update(
-                'UPDATE cint_exchange_invites SET credit_status = ?, credit_started_at = ?
-                  WHERE id = ? AND credit_status = ? AND history_id IS NULL AND credited_at IS NULL
-                    AND sent_at IS NOT NULL AND outcome = ?',
-                [self::STATUS_REVIEW, CintClock::sql(), $inviteId, self::STATUS_NONE, self::OUTCOME_COMPLETE]
-            );
-            if ($marked !== 1) {
-                $now = $db->table('cint_exchange_invites')->where('id', $inviteId)->first();
-                $state = $now ? $this->stateResult($now, $out) : null;
-
-                return $state !== null ? $state : $this->refuse($out, 'invite_changed');
-            }
-            $out['result'] = self::RESULT_NEEDS_REVIEW;
-            $out['reason'] = 'user_banned';
-            Log::warning('Cint Exchange: completa di utente bannato destinata a verifica manuale', [
-                'invite_id' => $inviteId, 'survey_id' => $out['survey_id'], 'bytes' => $bytes,
-            ]);
-
-            return $out;
+            // completa valida, ma utente bannato: nessun Byte, verifica manuale
+            return $this->markForReview($out, 'user_banned', 'Cint Exchange: completa di utente bannato destinata a verifica manuale');
         }
 
         // ---- 1. acquisizione esclusiva e persistente (InnoDB, autocommit)
@@ -270,6 +254,33 @@ class CintRewardService
     private function db(): ConnectionInterface
     {
         return DB::connection($this->connectionName);
+    }
+
+    /**
+     * Completa valida che non va accreditata in automatico: credit_status 0 -> 3 con un UPDATE condizionale,
+     * senza toccare saldo e storico. Se l'invito non e' piu' a 0 restituisce il suo stato attuale.
+     */
+    private function markForReview(array $out, string $reason, string $message): array
+    {
+        $db = $this->db();
+        $inviteId = $out['invite_id'];
+        $marked = $db->update(
+            'UPDATE cint_exchange_invites SET credit_status = ?, credit_started_at = ?
+              WHERE id = ? AND credit_status = ? AND history_id IS NULL AND credited_at IS NULL
+                AND sent_at IS NOT NULL AND outcome = ?',
+            [self::STATUS_REVIEW, CintClock::sql(), $inviteId, self::STATUS_NONE, self::OUTCOME_COMPLETE]
+        );
+        if ($marked !== 1) {
+            $now = $db->table('cint_exchange_invites')->where('id', $inviteId)->first();
+            $state = $now ? $this->stateResult($now, $out) : null;
+
+            return $state !== null ? $state : $this->refuse($out, 'invite_changed');
+        }
+        $out['result'] = self::RESULT_NEEDS_REVIEW;
+        $out['reason'] = $reason;
+        Log::warning($message, ['invite_id' => $inviteId, 'survey_id' => $out['survey_id'], 'bytes' => $out['bytes']]);
+
+        return $out;
     }
 
     /** Esito per un invito gia' accreditato, in elaborazione o da verificare; null se e' ancora da accreditare. */
