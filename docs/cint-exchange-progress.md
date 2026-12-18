@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (433 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (461 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -277,8 +277,25 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
   Un ID riassegnato a un altro invito non rende valido il vecchio link. Cambiare la chiave invalida tutti i link emessi.
 - `url()`, `token()`, `urlFor()`, `urlsFor()` (una query, per le esportazioni), `validate()`, `validateUrl()` (solo la forma esatta),
   `parse()`. Sola lettura: nessuna modifica allo stato di invio. La validazione non decide se l'invito è ancora utilizzabile.
-- Non ancora realizzati: `start.php`, collegamento al CSV.
+- `start.php`: vedi sezione successiva. Collegamento al CSV non ancora fatto.
 - Test: `tests/Feature/CintInviteAccessLinkTest.php` (15 test).
+
+### Accesso al sondaggio da start.php (18/12/2026, non pubblicato, CSV non collegato)
+- `CintInviteStartService`: `check()` in sola lettura (nessuna chiamata a Cint) e `start()`. Verifiche: token valido;
+  invito inviato (sent_at e campione in stato 3); nessun esito (`used`); entro `CINT_EXCHANGE_INVITE_VALID_HOURS`
+  dall'invio (predefinito 168, `expired`); iscritto attivo, confermato, maggiorenne, con email utilizzabile; survey nel Feed
+  live, campionabile (`SurveyMatcher::analyze`) e profilo ancora compatibile (`qualifies`). Altrimenti `invalid` / `unavailable`.
+- `start()`: con `CintRedirectVerifier::SIGNATURE_SCHEME_CONFIRMED = false` risponde `blocked` PRIMA di qualsiasi chiamata a Cint.
+  Aperto: legge il Supplier Link esistente (`getLink`, mai `createLink`/`ensureLink`: se manca, `unavailable`), compone l'Entry Link
+  firmato con `CintEntryLinkBuilder` passando solo le qualificazioni mappate usate dal sondaggio. Nessuna scrittura, nessuna riassegnazione.
+- `POST /api/cint-exchange/start` (`CintExchangeStartController`): stessa chiave del ponte, firma distinta `"v1-start\n" . ts . "\n" . body`
+  (`RedirectBridgeAuthenticator::OP_START`; i redirect restano `"v1\n..."`). Body JSON `{"action":"check"|"start","token":...}`.
+  Risposte: `ready`, `redirect` (+ `url`), `blocked`, `invalid`, `expired`, `used`, `unavailable` (200), `error` (503); 401/413/422/404 come il ponte.
+- `start.php` + `_bridge/MillebytesCintStart.php`: GET -> verifica e pulsante «Partecipa al sondaggio» (i filtri antispam che aprono i
+  link non avviano sessioni); POST del pulsante -> `start`, 303 solo verso un Entry Link `https://www.samplicio.us/s/default.aspx?...`
+  verificato. Messaggi: invito non valido, scaduto, già utilizzato, sondaggio non disponibile, errore temporaneo (anche `blocked`).
+  Configurazione del ponte riusata: endpoint `.../cint-exchange/start` ricavato da quello dei redirect (o `start_endpoint` facoltativo).
+- Test: `tests/Feature/CintInviteStartTest.php` (17), `tests/Feature/CintStartPublicPageTest.php` (11).
 
 ### Prossimo sviluppo
 1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash

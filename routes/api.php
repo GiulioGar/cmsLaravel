@@ -35,3 +35,10 @@ Route::any('/cint-exchange/redirect', [\App\Http\Controllers\CintExchangeRedirec
     ->withoutMiddleware('throttle:api')
     ->middleware('throttle:cint_redirect')
     ->name('cintExchange.redirect.bridge');
+
+// Cint Exchange - accesso al sondaggio da start.php (CintExchangeStartController): stessa chiave del ponte,
+// firma distinta per l'operazione "start". Disattivato (404) come il ponte dei redirect.
+Route::any('/cint-exchange/start', [\App\Http\Controllers\CintExchangeStartController::class, 'receive'])
+    ->withoutMiddleware('throttle:api')
+    ->middleware('throttle:cint_start')
+    ->name('cintExchange.start.bridge');

@@ -141,6 +141,14 @@ return [
     ],
 
     /*
+    | Accesso al sondaggio da start.php (CintInviteStartService, POST /api/cint-exchange/start): stessa chiave
+    | del ponte dei redirect, firma distinta ("v1-start"). Validita' dell'invito in ore dall'invio (1-2160).
+    */
+    'start' => [
+        'invite_valid_hours' => (int) env('CINT_EXCHANGE_INVITE_VALID_HOURS', 168),
+    ],
+
+    /*
     | Sottoscrizione Feed Opportunities (creata solo a mano: php artisan cint-exchange:subscription).
     */
     'subscription' => [

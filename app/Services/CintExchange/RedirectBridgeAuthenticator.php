@@ -12,6 +12,10 @@ namespace App\Services\CintExchange;
  * Una richiesta e' accettata solo entro max_skew secondi dall'ora del CMS. Un replay entro la finestra
  * ripresenta lo stesso redirect, che CintOutcomeService tratta come duplicato (nessun doppio accredito).
  *
+ * Operazioni con firme distinte (stessa chiave, prefisso diverso: una firma valida per un'operazione non vale per l'altra):
+ *   redirect: "v1\n" . timestamp . "\n" . body           (POST /api/cint-exchange/redirect)
+ *   start:    "v1-start\n" . timestamp . "\n" . body     (POST /api/cint-exchange/start, accesso da start.php)
+ *
  * Chiave: CINT_EXCHANGE_REDIRECT_BRIDGE_KEY, mai in log, eccezioni o risposte.
  */
 class RedirectBridgeAuthenticator
@@ -21,6 +25,10 @@ class RedirectBridgeAuthenticator
     const HEADER_SIGNATURE = 'X-Cint-Bridge-Signature';
     const MIN_KEY_LENGTH = 32;
     const DEFAULT_MAX_SKEW = 300;
+
+    const OP_REDIRECT = 'redirect';
+    const OP_START = 'start';
+    const DOMAINS = [self::OP_REDIRECT => 'v1', self::OP_START => 'v1-start'];
 
     // motivi di rifiuto
     const R_TIMESTAMP_MISSING = 'timestamp_missing';
@@ -66,9 +74,13 @@ class RedirectBridgeAuthenticator
     }
 
     /** Firma di riferimento del protocollo (la usa anche il client). */
-    public static function signature(string $key, string $timestamp, string $body): string
+    public static function signature(string $key, string $timestamp, string $body, string $operation = self::OP_REDIRECT): string
     {
-        return self::VERSION . '=' . hash_hmac('sha256', self::VERSION . "\n" . $timestamp . "\n" . $body, $key);
+        if (!isset(self::DOMAINS[$operation])) {
+            throw new \InvalidArgumentException('Operazione del ponte non prevista.');
+        }
+
+        return self::VERSION . '=' . hash_hmac('sha256', self::DOMAINS[$operation] . "\n" . $timestamp . "\n" . $body, $key);
     }
 
     /**
@@ -77,7 +89,7 @@ class RedirectBridgeAuthenticator
      * @param string      $body      body grezzo della richiesta
      * @return array ok, reason
      */
-    public function verify($timestamp, $signature, string $body, int $now = null): array
+    public function verify($timestamp, $signature, string $body, int $now = null, string $operation = self::OP_REDIRECT): array
     {
         if (!$this->enabled()) {
             return ['ok' => false, 'reason' => 'disabled'];
@@ -98,7 +110,7 @@ class RedirectBridgeAuthenticator
         if (!preg_match('/^v1=[0-9a-f]{64}\z/', $signature)) {
             return ['ok' => false, 'reason' => self::R_SIGNATURE_MALFORMED];
         }
-        if (!hash_equals(self::signature($this->key, $timestamp, $body), $signature)) {
+        if (!hash_equals(self::signature($this->key, $timestamp, $body, $operation), $signature)) {
             return ['ok' => false, 'reason' => self::R_SIGNATURE_INVALID];
         }
 

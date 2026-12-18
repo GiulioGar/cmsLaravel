@@ -22,6 +22,9 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(\App\Services\CintExchange\RedirectBridgeAuthenticator::class, function () {
             return new \App\Services\CintExchange\RedirectBridgeAuthenticator();
         });
+        $this->app->bind(\App\Services\CintExchange\CintInviteStartService::class, function () {
+            return new \App\Services\CintExchange\CintInviteStartService();
+        });
     }
 
     /**

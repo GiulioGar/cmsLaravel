@@ -19,6 +19,9 @@
  * cartella che contiene la document root. Vedi config.example.php.
  *
  * Log (error_log): solo codici brevi, mai URL, parametri, chiave o risposta del CMS.
+ *
+ * La stessa configurazione serve anche a start.php (MillebytesCintStart): endpoint .../cint-exchange/start
+ * ricavato da quello dei redirect (o 'start_endpoint' facoltativo), stessa chiave, firma distinta "v1-start".
  */
 final class MillebytesCintBridge
 {
@@ -36,6 +39,18 @@ final class MillebytesCintBridge
     /** Stato mostrato quando non si puo' confermare nulla. */
     const UNCONFIRMED = 'unconfirmed';
 
+    /** Domini di firma per operazione (identici a RedirectBridgeAuthenticator::DOMAINS del CMS). */
+    const OP_REDIRECT = 'redirect';
+    const OP_START = 'start';
+    const DOMAINS = [self::OP_REDIRECT => 'v1', self::OP_START => 'v1-start'];
+
+    const ICONS = [
+        'ok'   => '<path d="M20 6 9 17l-5-5"/>',
+        'info' => '<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/>',
+        'wait' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+        'go'   => '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    ];
+
     /*
     |--------------------------------------------------------------------------
     | Ingresso
@@ -47,15 +62,22 @@ final class MillebytesCintBridge
     {
         $result = self::handle($endpoint, $_SERVER, self::loadConfig());
 
-        if (!headers_sent()) {
-            header('Content-Type: text/html; charset=utf-8');
-            header('Cache-Control: no-store, max-age=0');
-            header('Referrer-Policy: no-referrer');
-            header('X-Content-Type-Options: nosniff');
-            header('X-Frame-Options: DENY');
-            header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
-        }
+        self::headers("'none'");
         echo self::render($endpoint, $result);
+    }
+
+    /** Header di sicurezza comuni; $formAction: sorgente CSP form-action ("'none'" o "'self'"). */
+    public static function headers(string $formAction): void
+    {
+        if (headers_sent()) {
+            return;
+        }
+        header('Content-Type: text/html; charset=utf-8');
+        header('Cache-Control: no-store, max-age=0');
+        header('Referrer-Policy: no-referrer');
+        header('X-Content-Type-Options: nosniff');
+        header('X-Frame-Options: DENY');
+        header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' data:; base-uri 'none'; form-action " . $formAction . "; frame-ancestors 'none'");
     }
 
     /**
@@ -144,25 +166,48 @@ final class MillebytesCintBridge
     |--------------------------------------------------------------------------
     */
 
-    /** Firma v1 (identica a RedirectBridgeAuthenticator::signature del CMS). */
-    public static function signature(string $key, string $timestamp, string $body): string
+    /** Firma v1 (identica a RedirectBridgeAuthenticator::signature del CMS), dominio distinto per operazione. */
+    public static function signature(string $key, string $timestamp, string $body, string $operation = self::OP_REDIRECT): string
     {
-        return 'v1=' . hash_hmac('sha256', "v1\n" . $timestamp . "\n" . $body, $key);
+        if (!isset(self::DOMAINS[$operation])) {
+            throw new \InvalidArgumentException('operation_unknown');
+        }
+
+        return 'v1=' . hash_hmac('sha256', self::DOMAINS[$operation] . "\n" . $timestamp . "\n" . $body, $key);
+    }
+
+    /**
+     * Endpoint del CMS per start.php: 'start_endpoint' se presente e valido, altrimenti quello dei redirect
+     * con /cint-exchange/redirect sostituito da /cint-exchange/start. null se non ricavabile.
+     */
+    public static function startEndpoint(array $config)
+    {
+        if (isset($config['start_endpoint'])) {
+            return self::validConfig(['endpoint' => $config['start_endpoint']] + $config) ? $config['start_endpoint'] : null;
+        }
+        $suffix = '/cint-exchange/redirect';
+        $endpoint = isset($config['endpoint']) && is_string($config['endpoint']) ? $config['endpoint'] : '';
+        if (substr($endpoint, -strlen($suffix)) !== $suffix) {
+            return null;
+        }
+
+        return substr($endpoint, 0, -strlen($suffix)) . '/cint-exchange/start';
     }
 
     /** Opzioni cURL: TLS verificato, solo HTTPS, nessun redirect seguito, timeout. */
-    public static function curlOptions(array $config, string $body, int $timestamp): array
+    public static function curlOptions(array $config, string $body, int $timestamp, string $operation = self::OP_REDIRECT): array
     {
         $ts = (string) $timestamp;
+        $start = $operation === self::OP_START;
         $options = [
-            CURLOPT_URL            => $config['endpoint'],
+            CURLOPT_URL            => $start ? (string) self::startEndpoint($config) : $config['endpoint'],
             CURLOPT_POST           => true,
             CURLOPT_POSTFIELDS     => $body,
             CURLOPT_HTTPHEADER     => [
-                'Content-Type: text/plain; charset=utf-8',
+                $start ? 'Content-Type: application/json' : 'Content-Type: text/plain; charset=utf-8',
                 'Accept: application/json',
                 'X-Cint-Bridge-Timestamp: ' . $ts,
-                'X-Cint-Bridge-Signature: ' . self::signature($config['key'], $ts, $body),
+                'X-Cint-Bridge-Signature: ' . self::signature($config['key'], $ts, $body, $operation),
                 'Expect:',
             ],
             CURLOPT_RETURNTRANSFER => true,
@@ -295,11 +340,6 @@ final class MillebytesCintBridge
         };
         $credited = $result['state'] === 'credited';
         $kind = $credited ? 'ok' : (in_array($result['state'], ['already_processed', 'no_incentive'], true) ? 'info' : 'wait');
-        $icons = [
-            'ok'   => '<path d="M20 6 9 17l-5-5"/>',
-            'info' => '<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/>',
-            'wait' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-        ];
 
         $amounts = '';
         if ($credited) {
@@ -308,6 +348,26 @@ final class MillebytesCintBridge
                 . '<div class="amount"><span class="label">Il tuo saldo</span><span class="value">' . $h(number_format($result['balance'], 0, ',', '.')) . ' <small>Bytes</small></span></div>'
                 . '</div>';
         }
+
+        return self::page($title, $message, $kind, $amounts . "\n" . self::dashboardButton(), $credited);
+    }
+
+    /** Pulsante verso la Dashboard (unico link esterno delle pagine). */
+    public static function dashboardButton(): string
+    {
+        return '<a class="button" href="' . htmlspecialchars(self::DASHBOARD_URL, ENT_QUOTES, 'UTF-8') . '" rel="noreferrer noopener">Vai alla Dashboard <span aria-hidden="true">&rsaquo;</span></a>';
+    }
+
+    /**
+     * Pagina Club Millebytes comune: titolo e messaggio (testo, escapati qui), $actions HTML gia' sicuro,
+     * $check = segno di spunta nell'illustrazione.
+     */
+    public static function page(string $title, string $message, string $kind, string $actions, bool $check = false): string
+    {
+        $h = function ($s) {
+            return htmlspecialchars((string) $s, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        };
+        $kind = isset(self::ICONS[$kind]) ? $kind : 'wait';
 
         return '<!DOCTYPE html>
 <html lang="it">
@@ -348,6 +408,7 @@ p{font-size:18px;line-height:1.6;color:#666;margin:0 0 28px;max-width:520px}
 .button{display:inline-flex;align-items:center;gap:14px;background:linear-gradient(90deg,#FE9F1C,#f9dc38);color:#fff;font-family:"OpenSans-Semibold","Segoe UI",Arial,sans-serif;font-weight:600;font-size:17px;text-transform:uppercase;text-decoration:none;border-radius:50px;padding:6px 6px 6px 28px}
 .button span{width:34px;height:34px;border-radius:50%;background:#fff;color:#f9a825;display:flex;align-items:center;justify-content:center;font-size:22px;line-height:1}
 .button:focus-visible{outline:3px solid #f86401;outline-offset:3px}
+button.button{border:0;cursor:pointer;line-height:inherit}
 .art svg{width:100%;max-width:380px;height:auto}
 footer{padding:24px 0;color:#999;font-size:14px;border-top:1px solid #f1f1f1}
 @media (max-width:767px){
@@ -365,13 +426,12 @@ p{font-size:16px}
 <header class="nav"><div class="wrap"><span class="brand">Millebytes.com</span></div></header>
 <main class="hero"><div class="wrap grid">
 <section class="text">
-<div class="badge ' . $kind . '" aria-hidden="true"><svg viewBox="0 0 24 24">' . $icons[$kind] . '</svg></div>
+<div class="badge ' . $kind . '" aria-hidden="true"><svg viewBox="0 0 24 24">' . self::ICONS[$kind] . '</svg></div>
 <h1>' . $h($title) . '</h1>
 <p>' . $h($message) . '</p>
-' . $amounts . '
-<a class="button" href="' . $h(self::DASHBOARD_URL) . '" rel="noreferrer noopener">Vai alla Dashboard <span aria-hidden="true">&rsaquo;</span></a>
+' . $actions . '
 </section>
-<div class="art" aria-hidden="true"><svg viewBox="0 0 400 320"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FE9F1C"/><stop offset="1" stop-color="#f9dc38"/></linearGradient></defs><path d="M330 20 90 62C58 68 42 98 53 127l52 140c9 23 37 35 63 29l200-49c23-6 39-28 36-50l-17-136c-4-28-29-48-57-41Z" fill="url(#g)" opacity=".16"/><rect x="110" y="70" width="180" height="190" rx="18" fill="#fff" stroke="#f1e4d2" stroke-width="3"/><rect x="140" y="105" width="120" height="12" rx="6" fill="#FE9F1C" opacity=".8"/><rect x="140" y="135" width="95" height="10" rx="5" fill="#e6e6e6"/><rect x="140" y="160" width="110" height="10" rx="5" fill="#e6e6e6"/><rect x="140" y="185" width="80" height="10" rx="5" fill="#e6e6e6"/>' . ($credited ? '<circle cx="290" cy="235" r="42" fill="url(#g)"/><path d="m272 236 12 12 22-24" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>' : '') . '</svg></div>
+<div class="art" aria-hidden="true"><svg viewBox="0 0 400 320"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FE9F1C"/><stop offset="1" stop-color="#f9dc38"/></linearGradient></defs><path d="M330 20 90 62C58 68 42 98 53 127l52 140c9 23 37 35 63 29l200-49c23-6 39-28 36-50l-17-136c-4-28-29-48-57-41Z" fill="url(#g)" opacity=".16"/><rect x="110" y="70" width="180" height="190" rx="18" fill="#fff" stroke="#f1e4d2" stroke-width="3"/><rect x="140" y="105" width="120" height="12" rx="6" fill="#FE9F1C" opacity=".8"/><rect x="140" y="135" width="95" height="10" rx="5" fill="#e6e6e6"/><rect x="140" y="160" width="110" height="10" rx="5" fill="#e6e6e6"/><rect x="140" y="185" width="80" height="10" rx="5" fill="#e6e6e6"/>' . ($check ? '<circle cx="290" cy="235" r="42" fill="url(#g)"/><path d="m272 236 12 12 22-24" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>' : '') . '</svg></div>
 </div></main>
 <footer><div class="wrap">Club Millebytes &middot; Interactive Market Research</div></footer>
 </body>

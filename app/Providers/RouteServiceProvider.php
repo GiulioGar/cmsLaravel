@@ -70,5 +70,10 @@ class RouteServiceProvider extends ServiceProvider
         RateLimiter::for('cint_redirect', function (Request $request) {
             return Limit::perMinute(600)->by('cint_redirect|' . $request->ip());
         });
+
+        // Accesso da start.php: un solo client (il server di cint.millebytes.com), verifica + click per invito.
+        RateLimiter::for('cint_start', function (Request $request) {
+            return Limit::perMinute(600)->by('cint_start|' . $request->ip());
+        });
     }
 }
