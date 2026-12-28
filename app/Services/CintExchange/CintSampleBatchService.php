@@ -6,8 +6,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Campioni Cint persistenti: preparazione, elenco, dettaglio e annullamento.
- * Nessun invio o accredito: solo prenotazione degli iscritti (CSV / Copia in CintSampleExportService).
+ * Campioni Cint persistenti: preparazione, elenco, dettaglio, annullamento e conferma d'invio.
+ * Nessuna email e nessun accredito (CSV / Copia in CintSampleExportService): confirmSent() rende
+ * riconoscibili gli inviti immediatamente prima che l'operatore li invii con il mailer.
  *
  * Preparazione (sotto GET_LOCK, quindi mai due preparazioni contemporanee):
  *  1. pulizia lazy delle prenotazioni scadute (libera anche i vincoli UNIQUE);
@@ -222,6 +223,86 @@ class CintSampleBatchService
         });
     }
 
+    /**
+     * Conferma d'invio di un campione esportato (stato 2 -> 3), una sola volta e per l'intero campione.
+     * Nessuna email: scrive la stessa data UTC in sent_at del campione e di tutti i suoi inviti, nella stessa
+     * transazione. Il campione resta bloccato (FOR UPDATE) fino alla fine, quindi doppie conferme, annullamenti ed
+     * esportazioni concorrenti vengono valutati uno alla volta. Qualsiasi incoerenza lascia tutto com'era.
+     *
+     * Va confermato immediatamente prima dell'invio, cosi' i link funzionano dal primo clic. Survey chiuse o iscritti
+     * non piu' attivi non impediscono la conferma (l'operatore e' avvisato): li rifiuta start.php all'accesso.
+     *
+     * @return array status: sent (invites, batch) | already | not_found | error (message)
+     */
+    public function confirmSent(int $batchId): array
+    {
+        if (!self::tablesExist()) {
+            return ['status' => 'error', 'message' => 'Le tabelle dei campioni non esistono.'];
+        }
+        $this->cleanupExpired();
+
+        return DB::transaction(function () use ($batchId) {
+            $batch = DB::table('cint_sample_batches')->where('id', $batchId)->lockForUpdate()->first();
+            if (!$batch) {
+                return ['status' => 'not_found', 'message' => 'Campione non trovato.'];
+            }
+            $status = (int) $batch->status;
+            if ($status === self::SENT) {
+                return ['status' => 'already', 'message' => 'L\'invio del campione #' . $batchId . ' è già stato confermato'
+                    . ($batch->sent_at !== null ? ' il ' . CintClock::display($batch->sent_at, 'd/m/Y H:i') : '') . ': nessuna modifica.'];
+            }
+            if ($status === self::PREPARED) {
+                return ['status' => 'error', 'message' => 'Il campione non è ancora stato esportato: l\'invio non può essere confermato.'];
+            }
+            if ($status !== self::EXPORTED) {
+                return ['status' => 'error', 'message' => 'Il campione è ' . mb_strtolower(self::STATUS_LABELS[$status] ?? 'chiuso') . ': l\'invio non può essere confermato.'];
+            }
+            $problem = $this->sendProblem($batch);
+            if ($problem !== null) {
+                return ['status' => 'error', 'message' => $problem . ' Invio non confermato, nessuna modifica.'];
+            }
+
+            $now = CintClock::sql();
+            $batches = DB::table('cint_sample_batches')->where('id', $batchId)->where('status', self::EXPORTED)->whereNull('sent_at')
+                ->update(['status' => self::SENT, 'sent_at' => $now, 'updated_at' => $now]);
+            $invites = DB::table('cint_exchange_invites')->where('batch_id', $batchId)->whereNull('sent_at')->update(['sent_at' => $now]);
+            if ($batches !== 1 || $invites !== (int) $batch->invites_count) {
+                throw new \RuntimeException('conferma d\'invio incoerente: campioni ' . $batches . ', inviti ' . $invites); // rollback
+            }
+
+            return ['status' => 'sent', 'invites' => $invites, 'batch' => $this->find($batchId)];
+        });
+    }
+
+    /** Incoerenze di un campione esportato (gia' bloccato) che impediscono la conferma; null se e' valido. */
+    private function sendProblem($batch)
+    {
+        if ($batch->exported_at === null || (int) $batch->export_count < 1) {
+            return 'Il campione non risulta esportato correttamente.';
+        }
+        $invites = DB::table('cint_exchange_invites')->where('batch_id', $batch->id)->lockForUpdate()
+            ->get(['survey_id', 'sent_at', 'outcome', 'credit_status', 'history_id']);
+        if ($invites->isEmpty()) {
+            return 'Il campione non contiene inviti.';
+        }
+        if ($invites->count() !== (int) $batch->invites_count) {
+            return 'Gli inviti presenti (' . $invites->count() . ') non corrispondono a quelli preparati (' . (int) $batch->invites_count . ').';
+        }
+        $used = $invites->filter(function ($i) {
+            return $i->sent_at !== null || $i->outcome !== null || (int) $i->credit_status !== CintRewardService::STATUS_NONE || $i->history_id !== null;
+        })->count();
+        if ($batch->sent_at !== null || $used > 0) {
+            return 'Il campione contiene già date d\'invio, esiti o accrediti: va verificato.';
+        }
+        $valid = array_map('strval', DB::table('cint_sample_batch_surveys')->where('batch_id', $batch->id)->where('incentive_bytes', '>', 0)->pluck('survey_id')->all());
+        $missing = array_diff(array_map('strval', $invites->pluck('survey_id')->unique()->all()), $valid);
+        if ($missing) {
+            return 'Incentivo non disponibile per la survey ' . reset($missing) . '.';
+        }
+
+        return null;
+    }
+
     /** Ultimi campioni (piu' recenti per primi). */
     public function recent(int $limit = 20): array
     {
@@ -291,6 +372,16 @@ class CintSampleBatchService
         return ['batch' => $batch, 'surveys' => $rows];
     }
 
+    private function closedSurveys(int $batchId): int
+    {
+        return (int) DB::table('cint_sample_batch_surveys as bs')
+            ->leftJoin(OpportunityStore::TABLE . ' as s', 's.survey_id', '=', 'bs.survey_id')
+            ->where('bs.batch_id', $batchId)
+            ->where(function ($q) {
+                $q->whereNull('s.survey_id')->orWhere('s.is_live', 0);
+            })->count();
+    }
+
     private function present($b): array
     {
         $status = (int) $b->status;
@@ -308,6 +399,9 @@ class CintSampleBatchService
             'reserved'      => in_array($status, [self::PREPARED, self::EXPORTED], true)
                 ? (int) DB::table('cint_exchange_invites')->where('batch_id', $b->id)->whereNull('sent_at')->count() : 0,
             'exported_at'   => $b->exported_at,
+            'sent_at'       => $b->sent_at,
+            // solo per i campioni da confermare: sondaggi non piu' aperti nel Feed (avviso, non blocco)
+            'surveys_closed' => $status === self::EXPORTED ? $this->closedSurveys((int) $b->id) : 0,
             'export_count'  => (int) $b->export_count,
             'interval_hours'  => (int) $b->interval_hours,
             'max_invites_24h' => (int) $b->max_invites_24h,

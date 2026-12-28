@@ -14,6 +14,7 @@ use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
 use Tests\TestCase;
 
@@ -434,5 +435,184 @@ class CintExchangeSampleExportTest extends TestCase
         $this->assertCount(3, $lines, 'nessun a capo dentro i campi');
         $this->assertStringStartsWith('Q1;q1@example.test;Riga nuova;;701;CX701;Sondaggio di opinione;300;15;tok-Q1;https://cint.millebytes.com/start.php?token=cxa1.', $lines[1]);
         $this->assertStringStartsWith('Q2;q2@example.test;"Anna; ""Maria""";o;702;CX702;Sondaggio di opinione;300;;;https://', $lines[2]);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Conferma d'invio (stato 2 -> 3, sent_at): nessuna email, nessuna chiamata a Cint
+    |--------------------------------------------------------------------------
+    */
+
+    private function confirmSent(int $batchId, array $data = ['conferma' => true])
+    {
+        return $this->asUser()->postJson('/cintExchange/campioni/' . $batchId . '/conferma-invio', $data);
+    }
+
+    /** Campione gia' esportato e coerente (come dopo una vera esportazione). */
+    private function exportedBatch(array $surveys): int
+    {
+        $id = $this->batch($surveys, CintSampleBatchService::EXPORTED);
+        DB::table('cint_sample_batches')->where('id', $id)->update(['exported_at' => CintClock::sql(time() - 60), 'export_count' => 1,
+            'invites_count' => DB::table('cint_exchange_invites')->where('batch_id', $id)->count()]);
+
+        return $id;
+    }
+
+    private function snapshot(): array
+    {
+        return [DB::table('cint_sample_batches')->orderBy('id')->get()->toArray(), DB::table('cint_exchange_invites')->orderBy('id')->get()->toArray()];
+    }
+
+    public function test_conferma_invio_aggiorna_campione_e_inviti_insieme()
+    {
+        Mail::fake();
+        $id = $this->exportedBatch([701 => [300, 10, ['C1', 'C2']], 702 => [250, 8, ['C3']]]);
+        $other = $this->exportedBatch([703 => [300, 10, ['C4']]]);
+        $links = new CintInviteAccessLink();
+        $token = $links->token(DB::table('cint_exchange_invites')->where('batch_id', $id)->first());
+        $this->assertSame('not_sent', array_values((new CintInviteStartService())->check($token))[1]);
+
+        $list = $this->asUser()->getJson('/cintExchange/campioni')->assertOk()->json('html');
+        $this->assertStringContainsString('data-cxb-confirm="' . $id . '"', $list);
+        $this->assertStringContainsString('Questa funzione non invia email.', $list);
+        $this->assertStringContainsString('sto per inviare subito le email', $list, 'conferma prima dell\'invio, non dopo');
+        $this->assertStringContainsString('2 sondaggi del campione non sono più aperti', $list, 'survey assenti dal Feed segnalate');
+
+        $r = $this->confirmSent($id)->assertOk()->assertJsonPath('invites', 3);
+        $this->assertStringContainsString('3 inviti abilitati. Ora invia subito le email con il mailer: il CMS non le invia.', $r->json('message'));
+
+        $b = DB::table('cint_sample_batches')->find($id);
+        $this->assertSame(CintSampleBatchService::SENT, (int) $b->status);
+        $this->assertEqualsWithDelta(time(), CintClock::timestamp($b->sent_at), 10, 'data in UTC');
+        $this->assertNull($b->closed_at);
+        $this->assertSame([$b->sent_at], DB::table('cint_exchange_invites')->where('batch_id', $id)->distinct()->pluck('sent_at')->all());
+        $this->assertSame(3, DB::table('cint_exchange_invites')->where('batch_id', $id)->whereNull('outcome')->where('credit_status', 0)->count());
+        $this->assertSame(CintSampleBatchService::EXPORTED, (int) DB::table('cint_sample_batches')->where('id', $other)->value('status'));
+        $this->assertSame(1, DB::table('cint_exchange_invites')->where('batch_id', $other)->whereNull('sent_at')->count(), 'altri campioni invariati');
+
+        // l'invito e' riconosciuto; resta fermo solo perche' la survey non e' nel Feed
+        $this->assertSame('survey_missing', array_values((new CintInviteStartService())->check($token))[1]);
+
+        $list = $this->asUser()->getJson('/cintExchange/campioni')->json('html');
+        $this->assertStringNotContainsString('data-cxb-confirm="' . $id . '"', $list);
+        $this->assertStringNotContainsString('data-cxb-export="' . $id . '"', $list);
+        $this->assertStringContainsString('invio confermato il', $list);
+        $this->assertStringNotContainsString('Prenotazioni liberate', $this->asUser()->getJson('/cintExchange/campioni/' . $id)->json('html'));
+
+        Mail::assertNothingSent();
+        $this->assertSame([], $this->sent, 'nessuna chiamata a Cint');
+        $this->assertSame(0, DB::table('t_user_invites')->count());
+    }
+
+    public function test_conferma_invio_ripetuta_non_modifica_nulla()
+    {
+        $id = $this->exportedBatch([711 => [300, 10, ['D1', 'D2']]]);
+        $this->confirmSent($id)->assertOk();
+        // date spostate indietro: una seconda conferma non deve riscriverle ne' allungare la validita' dei link
+        $old = CintClock::sql(time() - 7200);
+        DB::table('cint_sample_batches')->where('id', $id)->update(['sent_at' => $old]);
+        DB::table('cint_exchange_invites')->where('batch_id', $id)->update(['sent_at' => $old]);
+        $before = $this->snapshot();
+
+        $this->assertStringContainsString('già stato confermato', $this->confirmSent($id)->assertStatus(409)->json('message'));
+        $this->export($id)->assertStatus(422);
+        $this->asUser()->postJson('/cintExchange/campioni/' . $id . '/annulla')->assertStatus(422);
+        $this->assertEquals($before, $this->snapshot());
+    }
+
+    public function test_conferma_invio_solo_per_campioni_esportati()
+    {
+        $cases = [CintSampleBatchService::PREPARED => 'non è ancora stato esportato', CintSampleBatchService::CANCELLED => 'annullato', CintSampleBatchService::EXPIRED => 'scaduto'];
+        foreach ($cases as $status => $text) {
+            $id = $this->batch([720 + $status => [300, 10, ['E' . $status]]], $status);
+            $before = $this->snapshot();
+            $this->assertStringContainsString($text, $this->confirmSent($id)->assertStatus(422)->json('message'));
+            $this->assertEquals($before, $this->snapshot());
+        }
+        $this->confirmSent(999999)->assertStatus(404);
+    }
+
+    public function test_conferma_invio_rifiuta_campioni_incoerenti()
+    {
+        $invite = function (array $attrs) {
+            return function ($id) use ($attrs) {
+                DB::table('cint_exchange_invites')->where('batch_id', $id)->limit(1)->update($attrs);
+            };
+        };
+        $batch = function (array $attrs) {
+            return function ($id) use ($attrs) {
+                DB::table('cint_sample_batches')->where('id', $id)->update($attrs);
+            };
+        };
+        $cases = [
+            ['non corrispondono', $batch(['invites_count' => 3])],
+            ['non risulta esportato', $batch(['exported_at' => null])],
+            ['non risulta esportato', $batch(['export_count' => 0])],
+            ['va verificato', $batch(['sent_at' => CintClock::sql()])],
+            ['va verificato', $invite(['sent_at' => CintClock::sql()])],
+            ['va verificato', $invite(['outcome' => 1])],
+            ['va verificato', $invite(['credit_status' => 3])],
+            ['non contiene inviti', function ($id) {
+                DB::table('cint_exchange_invites')->where('batch_id', $id)->delete();
+            }],
+            ['Incentivo non disponibile', function ($id) {
+                DB::table('cint_sample_batch_surveys')->where('batch_id', $id)->update(['incentive_bytes' => 0]);
+            }],
+        ];
+        foreach ($cases as $n => list($text, $break)) {
+            $id = $this->exportedBatch([740 + $n => [300, 10, ['F' . $n, 'G' . $n]]]);
+            $break($id);
+            $before = $this->snapshot();
+            $this->assertStringContainsString($text, $this->confirmSent($id)->assertStatus(422)->json('message'), "caso $n");
+            $this->assertEquals($before, $this->snapshot(), "caso $n: nessuna modifica");
+        }
+    }
+
+    public function test_conferma_invio_annullata_per_intero_in_caso_di_errore()
+    {
+        $id = $this->exportedBatch([761 => [300, 10, ['H1', 'H2']]]);
+        $before = $this->snapshot();
+        // errore dopo l'aggiornamento del campione, sul secondo invito
+        DB::unprepared("CREATE TRIGGER cx_test_fail BEFORE UPDATE ON cint_exchange_invites FOR EACH ROW
+            BEGIN IF NEW.user_id = 'H2' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'errore di prova'; END IF; END");
+        $this->assertStringContainsString('nessun dato modificato', $this->confirmSent($id)->assertStatus(500)->json('message'));
+        $this->assertEquals($before, $this->snapshot());
+
+        DB::unprepared('DROP TRIGGER cx_test_fail');
+        $this->confirmSent($id)->assertOk();
+    }
+
+    public function test_conferma_invio_attende_il_blocco_di_un_altra_operazione()
+    {
+        $id = $this->exportedBatch([771 => [300, 10, ['I1']]]);
+        $before = $this->snapshot();
+        config(['database.connections.cintx_other' => config('database.connections.cintx_export')]);
+        $other = DB::connection('cintx_other');
+        DB::statement('SET SESSION innodb_lock_wait_timeout = 1');
+        try {
+            // un'altra operazione tiene il campione: la conferma non passa e non scrive nulla
+            $other->beginTransaction();
+            $other->table('cint_sample_batches')->where('id', $id)->lockForUpdate()->first();
+            $this->confirmSent($id)->assertStatus(500);
+            $this->assertEquals($before, $this->snapshot());
+            // l'altra operazione e' un annullamento: la conferma successiva lo vede
+            $other->table('cint_sample_batches')->where('id', $id)->update(['status' => CintSampleBatchService::CANCELLED]);
+            $other->commit();
+            $this->assertStringContainsString('annullato', $this->confirmSent($id)->assertStatus(422)->json('message'));
+        } finally {
+            DB::purge('cintx_other');
+        }
+        $this->assertSame(0, DB::table('cint_exchange_invites')->whereNotNull('sent_at')->count());
+    }
+
+    public function test_conferma_invio_richiede_conferma_esplicita_e_sessione()
+    {
+        $id = $this->exportedBatch([781 => [300, 10, ['L1']]]);
+        foreach ([[], ['conferma' => false], ['conferma' => '0'], ['conferma' => 'no'], ['conferma' => ['1']]] as $data) {
+            $this->confirmSent($id, $data)->assertStatus(422);
+        }
+        $this->app['session']->flush();
+        $this->postJson('/cintExchange/campioni/' . $id . '/conferma-invio', ['conferma' => true])->assertStatus(302);
+        $this->assertSame([CintSampleBatchService::EXPORTED, 1, true, 0], $this->state($id));
     }
 }

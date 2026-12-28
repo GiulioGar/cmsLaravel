@@ -308,3 +308,13 @@
 .cxb-feedback { border-radius: 10px; padding: .55rem .8rem; font-size: .82rem; margin-bottom: .75rem; border: 1px solid var(--cx-line); }
 .cxb-feedback--ok { background: #f4faf2; border-color: #cfe5c9; color: var(--cx-green-dark); }
 .cxb-feedback--error { background: #fdf3f2; border-color: #f3cfcb; color: #b42318; }
+.cxb-confirm { position: sticky; left: .75rem; max-width: min(760px, calc(100vw - 5rem)); white-space: normal; font-size: .82rem; color: var(--cx-ink); }
+.cxb-confirm > strong { font-size: .9rem; }
+.cxb-confirm p { margin: .35rem 0; }
+.cxb-confirm ul { margin: .35rem 0; padding-left: 1.2rem; }
+.cxb-confirm label { display: flex; gap: .5rem; align-items: flex-start; margin: .7rem 0; font-weight: 700; }
+.cxb-confirm label input { margin-top: .2rem; flex: none; }
+.cxb-confirm-warn { background: #fffbf0; border: 1px solid #fde3b0; border-radius: 10px; padding: .45rem .7rem; }
+.cxb-confirm-warn > .bi { color: #b26a00; }
+.cxb-confirm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }
+.cxb-confirm-actions .cx-btn { margin-bottom: 0; }

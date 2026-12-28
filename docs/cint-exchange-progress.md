@@ -14,6 +14,18 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 > esiste (verificato dall'utente il 17/12): va eseguito il nuovo
 > `tests/cintExchange/create_cint_exchange_tables_2026_12_17.sql`. Anche `t_user_info.pid` NON è un PID Cint (token push).
 
+### Conferma invio dei campioni (28/12/2026, `CintSampleBatchService::confirmSent`)
+- `POST /cintExchange/campioni/{id}/conferma-invio` con `conferma` obbligatoria; pulsante «Conferma invio» solo per i campioni
+  esportati (stato 2). **Non invia email**: abilita gli inviti e va usata **immediatamente prima** dell'invio con il mailer.
+- Una transazione con il campione bloccato: stato 2 → 3 e stessa data UTC in `sent_at` del campione e di tutti gli inviti.
+  Seconda conferma: 409, nessuna data riscritta. Dopo la conferma niente nuova esportazione né annullamento.
+- Rifiutati senza modifiche: campione non esportato, annullato o scaduto; numero di inviti diverso da `invites_count`; date
+  d'invio, esiti o accrediti già presenti; incentivo mancante. Survey chiuse: solo avviso.
+- Gli iscritti risultano invitati dalla conferma, anche se poi le email non vengono inviate: la conferma non si annulla.
+- L'operatore è registrato solo nel log del CMS: non esiste una colonna dedicata.
+- Prima della conferma i link sono rifiutati; la validità (`CINT_EXCHANGE_INVITE_VALID_HOURS`, 168 ore) parte dalla conferma.
+- Test: 7 in `tests/Feature/CintExchangeSampleExportTest.php`.
+
 ## Riepilogo al 16/12/2026
 
 ### Funzionalità completate

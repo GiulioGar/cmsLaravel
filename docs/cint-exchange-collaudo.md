@@ -13,7 +13,7 @@ Preparata il 28/12/2026 sul commit `afa463d0`. Nulla di quanto segue è stato es
 | # | Impedimento | Effetto | Cosa serve |
 |---|---|---|---|
 | I1 | **Schema di firma dei redirect non confermato** | Redirect mai registrati, `start.php` bloccato, nessun accredito | Specifica di Cint **e** un redirect reale firmato (sezione 5) |
-| I2 | **Conferma d'invio non sviluppata**: nessun codice scrive `sent_at` né porta il campione allo stato 3 | Ogni invito risulta "non inviato": link non valido, redirect rifiutato, webhook senza iscritto identificato | Sviluppo; per il solo collaudo, un aggiornamento manuale autorizzato (sezione 7) |
+| I2 | ~~Conferma d'invio non sviluppata~~ **Risolto in locale il 28/12/2026** («Conferma invio» nell'elenco dei campioni), da pubblicare | – | – |
 | I3 | **Sottoscrizione Respondent Outcomes senza comando** nel CMS: esiste solo la lettura | Non attivabile dal CMS | Sviluppo del comando, oppure una POST manuale autorizzata |
 | I4 | **Le pagine di ritorno nuove hanno gli stessi nomi di quelle legacy** su `cint.millebytes.com` | Pubblicarle interrompe la vecchia integrazione, se ancora in uso | Conferma che la vecchia integrazione è ferma |
 | I5 | **`survey_id=[%RSFN%]` o `[%TSFN%]`** nei redirect dell'account | Se il valore non è la survey dell'invito, il redirect è rifiutato (`survey_mismatch`) | Risposta di Cint |
@@ -21,12 +21,12 @@ Preparata il 28/12/2026 sul commit `afa463d0`. Nulla di quanto segue è stato es
 | I7 | **Versione del codice in produzione non verificata** | L'elenco FTP potrebbe essere incompleto | Confronto con i file sul server (sezione 3) |
 | I8 | **Un solo blocco per accessi e accrediti da redirect** | Aprirlo abilita insieme `start.php`, registrazione degli esiti e accrediti automatici | Primo test su pochissimi inviti (sezione 7) |
 
-I1, I2, I4 e I5 impediscono il test end-to-end. I3 impedisce solo Respondent Outcomes, che si può attivare prima dei redirect: non accredita nulla.
+I1, I4 e I5 impediscono il test end-to-end. I3 impedisce solo Respondent Outcomes, che si può attivare prima dei redirect: non accredita nulla.
 
 ## 2. Attività nel CMS
 
-- [ ] Decidere se sviluppare prima I2 (conferma d'invio) e I3 (comando della sottoscrizione). Consigliato.
-- [ ] Suite Cint verde sul commit da pubblicare: `php vendor/bin/phpunit --filter Cint` (557 test al 28/12/2026).
+- [ ] Decidere se sviluppare prima I3 (comando della sottoscrizione). Consigliato.
+- [ ] Suite Cint verde sul commit da pubblicare: `php vendor/bin/phpunit --filter Cint` (564 test al 28/12/2026).
 - [ ] Push su `main` **[OK]**.
 - [ ] Verificare che gli operatori autorizzati abbiano il ruolo `admin` in `t_users.roles`.
 - [ ] Dopo la pubblicazione, in Configurazione: test connessione (lettura reale verso Cint), incentivo, cambio USD/EUR e soglia di rendimento. I valori salvati in locale (incentivo 12%) non arrivano con i file: vanno reinseriti.
@@ -128,6 +128,7 @@ resources/views/partials/cint-outcome-date-head.blade.php
 resources/views/partials/cint-outcome-detail.blade.php
 resources/views/partials/cint-outcome-table.blade.php
 resources/views/partials/cint-review-table.blade.php
+resources/views/partials/cint-sample-confirm.blade.php
 resources/views/partials/cint-sample-created.blade.php
 resources/views/partials/cint-sample-detail.blade.php
 resources/views/partials/cint-sample-list.blade.php
@@ -201,7 +202,7 @@ Domande per il referente Cint:
 
 ## 6. Attivazione Respondent Outcomes
 
-Prerequisiti: sezioni 3.1, 3.2 e 4 completate, I3 risolto. Non dipende da I1. Senza I2, però, i messaggi degli inviti risultano "Invito non risultante come inviato".
+Prerequisiti: sezioni 3.1, 3.2 e 4 completate, I3 risolto. Non dipende da I1. I messaggi ricevuti prima di «Conferma invio» risultano "Invito non risultante come inviato".
 
 - [ ] `webhook_outcomes.php` aperto con GET: risposta 405. POST senza firma: 401. Un 500 indica un problema di caricamento del CMS.
 - [ ] **Leggere** la sottoscrizione attuale **[OK]**: `GET supply/respondent-outcomes/v2/subscriptions/{supplier code}`. Se esiste, salvarla e fermarsi: potrebbe servire alla vecchia integrazione.
@@ -221,9 +222,10 @@ Prerequisiti: sezioni 3.1, 3.2 e 4 completate, I3 risolto. Non dipende da I1. Se
 ## 7. Test end-to-end
 
 ### 7.1 Preparazione
-- [ ] I1, I2, I4 e I5 risolti; redirect della survey controllati.
+- [ ] I1, I4 e I5 risolti; redirect della survey controllati.
 - [ ] Una sola survey, pochi inviti. Il campione è scelto dall'algoritmo: **i collaudatori non si possono selezionare a mano**. Vanno cercati tra gli iscritti assegnati, oppure va concordata un'altra modalità.
-- [ ] Se la conferma d'invio non è ancora sviluppata: campione allo stato 3 e `sent_at` in UTC **solo** per gli inviti dei collaudatori **[OK]**, con SQL preparato e approvato al momento. Gli altri inviti restano non validi.
+- [ ] Caricare il file esportato nel mailer, poi «Conferma invio» **immediatamente prima** di inviare le email: abilita **tutti** gli inviti del campione, non solo quelli dei collaudatori, e non si annulla. Usare quindi un campione piccolissimo. Dopo la conferma il file non si può riesportare.
+- [ ] Dopo la conferma: campione in stato 3 e una sola data `sent_at`, uguale per campione e inviti.
 - [ ] Annotare saldo iniziale, invito, survey e Bytes previsti di ogni collaudatore.
 
 ### 7.2 Percorsi con sessioni reali
@@ -322,7 +324,7 @@ SELECT i.id, i.survey_id, i.sent_at, i.outcome, i.outcome_at, i.credit_status, i
 ## 9. Ordine consigliato
 
 1. Domande a Cint, verifica della firma in locale, conferma sulla vecchia integrazione.
-2. Sviluppo di conferma d'invio e comando della sottoscrizione; template del mailer.
+2. Sviluppo del comando della sottoscrizione; template del mailer.
 3. Pubblicazione del CMS con entrambi i blocchi chiusi; controllo di Opportunities.
 4. Attivazione di Respondent Outcomes e osservazione per almeno 48 ore.
 5. Pagine pubbliche, apertura del blocco dei redirect, test end-to-end su pochi inviti.

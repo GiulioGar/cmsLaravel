@@ -33,16 +33,20 @@
                             <span class="cx-pill cx-pill--{{ $tone[$b['status']] ?? 'muted' }} cxo-pill-xs">{{ $b['status_label'] }}</span>
                             @if($b['expires_at'])<small class="cxs-muted">scade alle {{ \App\Services\CintExchange\CintClock::display($b['expires_at'], 'H:i') }}</small>@endif
                             @if($b['export_count'] > 0)<small class="cxs-muted">esportato {{ $b['export_count'] === 1 ? '1 volta' : $b['export_count'] . ' volte' }}, l'ultima il {{ \App\Services\CintExchange\CintClock::display($b['exported_at'], 'd/m H:i') }}</small>@endif
+                            @if($b['sent_at'])<small class="cxs-muted">invio confermato il {{ \App\Services\CintExchange\CintClock::display($b['sent_at'], 'd/m H:i') }}</small>@endif
                             @if(!$b['open'] && $b['closed_at'])<small class="cxs-muted">il {{ \App\Services\CintExchange\CintClock::display($b['closed_at'], 'd/m H:i') }}</small>@endif
                         </td>
                         <td class="text-end cxo-num">{{ $num($b['surveys_count']) }}</td>
-                        <td class="text-end cxo-num" title="{{ $b['open'] ? 'Prenotati ora / preparati' : 'Preparati (prenotazioni liberate)' }}">
+                        <td class="text-end cxo-num" title="{{ $b['open'] ? 'Prenotati ora / preparati' : ($b['status'] === 3 ? 'Inviti confermati' : 'Preparati (prenotazioni liberate)') }}">
                             {{ $b['open'] ? $num($b['reserved']) . ' / ' : '' }}{{ $num($b['invites_count']) }}
                         </td>
                         <td class="text-end cxb-actions">
                             <button type="button" class="cxo-link-btn" data-cxb-detail="{{ $b['id'] }}"><i class="bi bi-list-ul"></i> Dettaglio</button>
                             @if($b['open'])
                                 <button type="button" class="cxo-link-btn" data-cxb-export="{{ $b['id'] }}"><i class="bi bi-filetype-csv"></i> {{ $b['export_count'] > 0 ? 'Esporta di nuovo' : 'Esporta CSV / Copia' }}</button>
+                            @endif
+                            @if($b['status'] === 2)
+                                <button type="button" class="cxo-link-btn" data-cxb-confirm="{{ $b['id'] }}" aria-expanded="false"><i class="bi bi-send-check"></i> Conferma invio</button>
                             @endif
                             @if($b['status'] === 1)
                                 <button type="button" class="cxo-link-btn cxb-cancel" data-cxb-cancel="{{ $b['id'] }}"><i class="bi bi-x-circle"></i> Annulla</button>
@@ -51,6 +55,9 @@
                     </tr>
                     <tr class="cxb-detail-row" data-cxb-detail-row="{{ $b['id'] }}" hidden><td colspan="6"></td></tr>
                     <tr class="cxb-export-row" data-cxb-export-row="{{ $b['id'] }}" hidden><td colspan="6"></td></tr>
+                    @if($b['status'] === 2)
+                        <tr class="cxb-detail-row" data-cxb-confirm-row="{{ $b['id'] }}" hidden><td colspan="6">@include('partials.cint-sample-confirm', ['b' => $b])</td></tr>
+                    @endif
                 @endforeach
             </tbody>
         </table>

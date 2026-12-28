@@ -702,6 +702,20 @@
                 });
                 return;
             }
+            var conf = e.target.closest('[data-cxb-confirm], [data-cxb-confirm-close]');
+            if (conf) {
+                var cid = conf.getAttribute('data-cxb-confirm') || conf.getAttribute('data-cxb-confirm-close');
+                var crow = batches.body.querySelector('[data-cxb-confirm-row="' + cid + '"]');
+                var cbtn = batches.body.querySelector('[data-cxb-confirm="' + cid + '"]');
+                if (crow) {
+                    crow.hidden = !crow.hidden;
+                    cbtn.setAttribute('aria-expanded', crow.hidden ? 'false' : 'true');
+                    if (crow.hidden) {
+                        crow.querySelector('form').reset();
+                    }
+                }
+                return;
+            }
             var cancel = e.target.closest('[data-cxb-cancel]');
             if (cancel && !cancel.disabled) {
                 var bid = cancel.getAttribute('data-cxb-cancel');
@@ -717,6 +731,33 @@
                     cancel.disabled = false;
                 });
             }
+        });
+
+        // conferma d'invio: abilita gli inviti, non invia email
+        batches.body.addEventListener('submit', function (e) {
+            var form = e.target.closest('[data-cxb-confirm-form]');
+            if (!form) {
+                return;
+            }
+            e.preventDefault();
+            var btn = form.querySelector('[type="submit"]');
+            if (btn.disabled) {
+                return;
+            }
+            btn.disabled = true;
+            batchFeedback('ok', '');
+            requestJson(cfg.batchesUrl + '/' + encodeURIComponent(form.getAttribute('data-cxb-confirm-form')) + '/conferma-invio', 'POST',
+                { conferma: form.elements.conferma.checked }).then(function (r) {
+                batchFeedback('ok', r.body.message);
+            }).catch(function (err) {
+                batchFeedback('error', err.message);
+            }).then(function () {
+                // stato aggiornato anche dopo un errore (campione gia' confermato o annullato da altri)
+                loadBatches();
+                if (batches.feedback) {
+                    batches.feedback.scrollIntoView({ block: 'nearest' });
+                }
+            });
         });
     }
 

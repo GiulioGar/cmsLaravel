@@ -8,7 +8,7 @@
         <span class="cxs-params-title">Campione #{{ $b['id'] }}</span>
         <span>Intervallo {{ $b['interval_hours'] }} h</span>
         <span>Max {{ $b['max_invites_24h'] }} inviti Cint in 24 h</span>
-        @if(!$b['open'])<span>Prenotazioni liberate: il numero per sondaggio non è più disponibile</span>@endif
+        @if(!$b['open'] && $b['status'] !== 3)<span>Prenotazioni liberate: il numero per sondaggio non è più disponibile</span>@endif
     </div>
     <div class="table-responsive">
         <table class="table table-sm align-middle cxo-table cxs-table mb-0">

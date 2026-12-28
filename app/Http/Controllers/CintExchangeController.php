@@ -338,6 +338,38 @@ class CintExchangeController extends Controller
         ], 200, ['Cache-Control' => 'no-store']);
     }
 
+    /**
+     * POST AJAX: conferma dell'operatore, immediatamente prima di inviare con il mailer le email di un campione esportato.
+     * Abilita gli inviti (sent_at, stato "Inviato"), non invia email. Serve la conferma esplicita dell'operatore.
+     */
+    public function campioneConfermaInvio(Request $request, int $batchId, CintSampleBatchService $batches)
+    {
+        if (!in_array($request->input('conferma'), [true, 1, '1'], true)) {
+            return response()->json(['message' => 'Spunta la conferma prima di procedere.'], 422);
+        }
+        try {
+            $result = $batches->confirmSent($batchId);
+        } catch (\Throwable $e) {
+            Log::warning('cintExchange: conferma invio campione #' . $batchId . ' non riuscita (rollback) - ' . get_class($e));
+
+            return response()->json(['message' => 'Conferma non riuscita: nessun dato modificato. Riprova; se il problema persiste verifica il log del CMS.'], 500);
+        }
+        if ($result['status'] !== 'sent') {
+            $codes = ['not_found' => 404, 'already' => 409];
+
+            return response()->json(['message' => $result['message']], $codes[$result['status']] ?? 422);
+        }
+        // nessuna colonna per l'operatore: la traccia di chi ha confermato e' solo nel log
+        Log::info('cintExchange: invio campione #' . $batchId . ' confermato, inviti ' . $result['invites'] . ', operatore ' . ($this->currentUserId() ?? 'n.d.'));
+
+        return response()->json([
+            'message' => 'Invio del campione #' . $batchId . ' confermato: ' . number_format($result['invites'], 0, ',', '.')
+                . ($result['invites'] === 1 ? ' invito abilitato' : ' inviti abilitati') . '. Ora invia subito le email con il mailer: il CMS non le invia.',
+            'invites' => $result['invites'],
+            'batch'   => $result['batch'],
+        ]);
+    }
+
     /** ID dell'operatore (t_users.id) dalla sessione del CMS. */
     private function currentUserId()
     {

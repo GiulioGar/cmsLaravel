@@ -23,8 +23,8 @@ use Illuminate\Support\Facades\Log;
  * nessun CSV parziale e nessun cambio di stato.
  *
  * Scritture: solo il campione (stato 1 -> 2, exported_at, export_count), con UPDATE condizionato sullo stato.
- * Nessuna email, nessun sent_at: gli inviti restano non inviati finche' l'operatore non conferma l'invio, e
- * start.php li rifiuta come non validi fino ad allora (oltre al blocco della firma dei redirect).
+ * Nessuna email, nessun sent_at: gli inviti restano non inviati finche' l'operatore non conferma l'invio
+ * (CintSampleBatchService::confirmSent), e start.php li rifiuta come non validi fino ad allora (oltre al blocco della firma dei redirect).
  */
 class CintSampleExportService
 {
@@ -174,7 +174,7 @@ class CintSampleExportService
                 'updated_at'   => $now,
             ]);
         if ($changed !== 1) {
-            return $this->error('Il campione è cambiato durante l\'esportazione (annullato o scaduto): nessun file esportato.');
+            return $this->error('Il campione è cambiato durante l\'esportazione (annullato, scaduto o invio confermato): nessun file esportato.');
         }
 
         return [
