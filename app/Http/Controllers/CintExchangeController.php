@@ -30,6 +30,7 @@ class CintExchangeController extends Controller
     const SECTIONS = [
         'dashboard'      => ['label' => 'Dashboard',      'icon' => 'bi-speedometer2',     'route' => 'cintExchange.index'],
         'opportunita'    => ['label' => 'Opportunità',    'icon' => 'bi-lightning-charge', 'route' => 'cintExchange.opportunita'],
+        'esiti'          => ['label' => 'Esiti e verifiche', 'icon' => 'bi-clipboard-check', 'route' => 'cintExchange.esiti'],
         'partecipazioni' => ['label' => 'Partecipazioni', 'icon' => 'bi-people',           'route' => null],
         'qualificazioni' => ['label' => 'Qualificazioni', 'icon' => 'bi-funnel',           'route' => null],
         'configurazione' => ['label' => 'Configurazione', 'icon' => 'bi-gear',             'route' => 'cintExchange.configurazione'],

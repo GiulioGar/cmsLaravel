@@ -1,0 +1,33 @@
+/* Cint Exchange - Esiti e verifiche (estende cintExchange.css e cintExchangeOpportunita.css) */
+.cxe-tabs { display: flex; flex-wrap: wrap; }
+.cxo-filters[hidden], .cxe-readonly[hidden] { display: none; }
+.cxe-field { flex: 0 1 160px; }
+.cxe-field--wide { flex: 0 1 230px; }
+/* le due date restano sempre affiancate */
+.cxe-dates { display: flex; gap: .75rem; flex: 0 1 332px; min-width: 0; }
+.cxe-dates .cxe-field { flex: 1 1 0; }
+.cxe-readonly { margin-top: .5rem; }
+
+.cxe-table small { display: block; font-size: .7rem; line-height: 1.25; color: var(--cx-muted); }
+.cxe-table thead th:first-child, .cxe-table tbody td:first-child { padding-left: 1rem; }
+.cxe-table thead th:last-child, .cxe-table tbody td:last-child { padding-right: 1rem; }
+.cxe-table .cxo-econ-ko { font-weight: 700; }
+.cxe-session { font-size: .74rem; font-variant-numeric: tabular-nums; max-width: 210px; overflow-wrap: anywhere; }
+.cxe-uid { font-weight: 700; color: var(--cx-green-dark); }
+.cxe-type { min-width: 210px; max-width: 300px; }
+.cxe-state { min-width: 130px; }
+.cxe-state .cx-pill { white-space: normal; }
+
+.cxe-events { list-style: none; margin: 0; padding: 0; }
+.cxe-event { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 1rem; padding: .7rem .6rem; border-bottom: 1px solid var(--cx-line); }
+.cxe-event:last-child { border-bottom: 0; }
+.cxe-event.is-case { background: #fff7e6; border-radius: 10px; }
+.cxe-event-date strong, .cxe-event-date span { display: block; font-size: .78rem; font-variant-numeric: tabular-nums; }
+.cxe-event-date span { color: var(--cx-muted); }
+.cxe-event-head { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.cxe-event p { margin: .3rem 0 0; font-size: .82rem; color: var(--cx-ink); overflow-wrap: anywhere; }
+.cxe-event small { display: block; margin-top: .3rem; font-size: .74rem; color: var(--cx-muted); }
+.cxe-event-head small { margin-top: 0; }
+@media (max-width: 575.98px) {
+    .cxe-event { grid-template-columns: minmax(0, 1fr); gap: .3rem; }
+}

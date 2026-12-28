@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (516 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (526 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -370,7 +370,7 @@ tutte le date DATETIME(6), normalizzate dal servizio come 'Y-m-d H:i:s.uuuuuu' U
   - La sessione rispecchia sempre l'ultimo messaggio ricevuto, identificazione compresa; `reconciliation` conserva l'ultima comunicata.
   - Una sessione in errore non annulla le altre: `ok = false`, `reason = storage`, il nuovo invio ritrova come duplicati i messaggi già salvati. Stop dopo 5 sessioni in errore.
   - Stati fuori da INT o date con anno < 1000: messaggio non valido (solo log). RPI o `buyer_id` oltre la colonna: colonna NULL, avviso in `warnings`, valore nel payload.
-  - `processDueReviews()`: complete programmate scadute → 4 (`review_resolution = redirect_credited`) oppure 2. **Nessuno la richiama ancora**: da decidere (niente cron).
+  - `processDueReviews()`: complete programmate scadute → 4 (`review_resolution = redirect_credited`) oppure 2. La richiama solo la pagina "Esiti e verifiche" (niente cron).
   - Test: `tests/Feature/CintRespondentOutcomeStoreTest.php` (14, con processi concorrenti via `store_worker.php`), solo su MariaDB locale.
 - **Webhook (28/12/2026, NON pubblicato, nessuna sottoscrizione creata)**: `deploy/cms_tr/webhook_outcomes.php` → `App\Http\CintRespondentOutcomeBridge` →
   `/api/cint-exchange/respondent-outcomes` (`CintRespondentOutcomeWebhookController`, 404 dal CMS) → firma sul body grezzo → `CintRespondentOutcomeStore`.
@@ -380,10 +380,19 @@ tutte le date DATETIME(6), normalizzate dal servizio come 'Y-m-d H:i:s.uuuuuu' U
   - Risposte: 200 solo se ogni messaggio valido è salvato o già presente; 500 se anche uno solo non è salvato; 401 firma; 413 dimensione; 400 JSON;
     422 involucro non riconosciuto (nel log i nomi delle chiavi). Un singolo messaggio malformato in un corpo riconosciuto: 200 e warning, perché secondo la FAQ
     un messaggio mai consegnato per 24 ore fa cancellare la sottoscrizione.
-  - `processDueReviews()` non è richiamato dal webhook: i casi scaduti restano "programmati" finché non si decide chi li elabora (es. pagina delle verifiche).
+  - `processDueReviews()` non è richiamato dal webhook: i casi scaduti restano "programmati" fino alla prima apertura o aggiornamento della pagina "Esiti e verifiche".
   - Prestazioni (`benchmark_webhook.php`, PHP 7.4.23, MariaDB 10.4.28 locale, commit su disco a ogni sessione): 100 messaggi 0,5-0,7 s; 1.000 messaggi 4,6-6,0 s;
     circa 6 ms a messaggio, 28 MB di picco. Timeout di Cint non documentato. Non misurato in produzione.
   - Test: `tests/Feature/CintRespondentOutcomeWebhookTest.php` (11).
+- **Pagina "Esiti e verifiche" (28/12/2026)**: `/cintExchange/esiti` (`CintExchangeOutcomesController`, lettura in `CintOutcomeBrowser`, `cintExchange-esiti.blade.php`,
+  `public/js/cintExchangeEsiti.js`). Schede Esiti (`cint_exchange_sessions`) e Verifiche manuali (eventi con `review_status` diverso da 0), filtri e paginazione sul server.
+  - UID mostrato e ricercabile solo con `invite_id` (identità certa); mai quello di `claimed_invite_id`. PID e MID non compaiono.
+  - Bytes = `incentive_bytes` del campione, solo con `credit_status` 2; nel contatore ogni invito conta una volta. I contatori non dipendono dai filtri.
+  - Data della scheda Esiti = ultima modifica della sessione (`updated_at`, indicizzata), non `last_date` di Cint (nel suggerimento e nel dettaglio). Giorni in ora italiana.
+  - Verifiche scadute: `POST /cintExchange/esiti/scadute` (CSRF, 60 al minuto) all'apertura e con "Aggiorna", a blocchi di 200, al massimo 10 per volta; mai con filtri, schede o pagine.
+    Se fallisce, la consultazione prosegue con un avviso. Nessun accredito, storno o chiusura manuale.
+  - Tempi con circa 100.000 sessioni e 109.000 eventi simulati (MariaDB locale, solo 70 inviti distinti): elenchi 20-40 ms, contatori 120 ms, ricerche e pagine lontane fino a 250 ms. Non misurato in produzione.
+  - Test: `tests/Feature/CintOutcomesPageTest.php` (10); percorso provato anche in Edge headless su schema temporaneo.
 - Fase successiva (solo su richiesta): pubblicazione del ponte; comando per la sottoscrizione `POST /supply/respondent-outcomes/v2/subscriptions/{supplier-code}`
   (solo a mano, filtro con client 26, 28, 38); chiusura dei casi da parte dell'operatore (2 → 3, valori di `review_resolution` da definire).
 
