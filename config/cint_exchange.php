@@ -134,6 +134,8 @@ return [
     | un replay entro la tolleranza e' riconosciuto come duplicato (impronta del messaggio).
     */
     'respondent_outcomes' => [
+        // indirizzo pubblico del ponte cms_tr/webhook_outcomes.php (comando cint-exchange:outcomes-subscription)
+        'callback_url'         => env('CINT_EXCHANGE_OUTCOMES_CALLBACK_URL'),
         'timestamp_tolerance'  => 90000,
         'future_skew'          => 60,
         'max_payload_mb'       => 10,

@@ -14,6 +14,17 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 > esiste (verificato dall'utente il 17/12): va eseguito il nuovo
 > `tests/cintExchange/create_cint_exchange_tables_2026_12_17.sql`. Anche `t_user_info.pid` NON è un PID Cint (token push).
 
+### Comando della sottoscrizione Respondent Outcomes v2 (28/12/2026, mai eseguito contro Cint)
+- `php artisan cint-exchange:outcomes-subscription payload|show|create` (`create` richiede `--confirm`). Separato da
+  `cint-exchange:subscription` (Opportunities), non modificato. Indirizzo da `CINT_EXCHANGE_OUTCOMES_CALLBACK_URL`: solo HTTPS e
+  solo `webhook_outcomes.php`, mai il CMS.
+- La POST di Cint sostituisce la sottoscrizione esistente: `create` fa prima la GET e invia la POST **solo** se l'assenza è certa
+  (HTTP 404, oppure JSON `null`, `{}` o `[]`). Sottoscrizione diversa o risposta non riconosciuta: si ferma. Identica: nessuna modifica.
+  Dopo la POST rilegge e confronta indirizzo e filtro. Nessuna opzione per sostituire o eliminare.
+- Non documentato da Cint: risposta della GET senza sottoscrizione. Se in produzione risultasse "non riconosciuta", adattare `state()`.
+- Tra GET e POST resta un intervallo minimo in cui un altro sistema potrebbe creare una sottoscrizione: Cint non offre una POST condizionata.
+- Test: `tests/Feature/CintExchangeOutcomesSubscriptionCommandTest.php` (10).
+
 ### Conferma invio dei campioni (28/12/2026, `CintSampleBatchService::confirmSent`)
 - `POST /cintExchange/campioni/{id}/conferma-invio` con `conferma` obbligatoria; pulsante «Conferma invio» solo per i campioni
   esportati (stato 2). **Non invia email**: abilita gli inviti e va usata **immediatamente prima** dell'invio con il mailer.

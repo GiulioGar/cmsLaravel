@@ -14,19 +14,18 @@ Preparata il 28/12/2026 sul commit `afa463d0`. Nulla di quanto segue è stato es
 |---|---|---|---|
 | I1 | **Schema di firma dei redirect non confermato** | Redirect mai registrati, `start.php` bloccato, nessun accredito | Specifica di Cint **e** un redirect reale firmato (sezione 5) |
 | I2 | ~~Conferma d'invio non sviluppata~~ **Risolto in locale il 28/12/2026** («Conferma invio» nell'elenco dei campioni), da pubblicare | – | – |
-| I3 | **Sottoscrizione Respondent Outcomes senza comando** nel CMS: esiste solo la lettura | Non attivabile dal CMS | Sviluppo del comando, oppure una POST manuale autorizzata |
+| I3 | ~~Sottoscrizione Respondent Outcomes senza comando~~ **Risolto in locale il 28/12/2026** (`cint-exchange:outcomes-subscription`), da pubblicare | – | – |
 | I4 | **Le pagine di ritorno nuove hanno gli stessi nomi di quelle legacy** su `cint.millebytes.com` | Pubblicarle interrompe la vecchia integrazione, se ancora in uso | Conferma che la vecchia integrazione è ferma |
 | I5 | **`survey_id=[%RSFN%]` o `[%TSFN%]`** nei redirect dell'account | Se il valore non è la survey dell'invito, il redirect è rifiutato (`survey_mismatch`) | Risposta di Cint |
 | I6 | **Template del mailer senza `{link}`** | L'email non porta a `start.php` | Aggiornamento del template |
 | I7 | **Versione del codice in produzione non verificata** | L'elenco FTP potrebbe essere incompleto | Confronto con i file sul server (sezione 3) |
 | I8 | **Un solo blocco per accessi e accrediti da redirect** | Aprirlo abilita insieme `start.php`, registrazione degli esiti e accrediti automatici | Primo test su pochissimi inviti (sezione 7) |
 
-I1, I4 e I5 impediscono il test end-to-end. I3 impedisce solo Respondent Outcomes, che si può attivare prima dei redirect: non accredita nulla.
+I1, I4 e I5 impediscono il test end-to-end. Respondent Outcomes si può attivare prima dei redirect: non accredita nulla.
 
 ## 2. Attività nel CMS
 
-- [ ] Decidere se sviluppare prima I3 (comando della sottoscrizione). Consigliato.
-- [ ] Suite Cint verde sul commit da pubblicare: `php vendor/bin/phpunit --filter Cint` (564 test al 28/12/2026).
+- [ ] Suite Cint verde sul commit da pubblicare: `php vendor/bin/phpunit --filter Cint` (574 test al 28/12/2026).
 - [ ] Push su `main` **[OK]**.
 - [ ] Verificare che gli operatori autorizzati abbiano il ruolo `admin` in `t_users.roles`.
 - [ ] Dopo la pubblicazione, in Configurazione: test connessione (lettura reale verso Cint), incentivo, cambio USD/EUR e soglia di rendimento. I valori salvati in locale (incentivo 12%) non arrivano con i file: vanno reinseriti.
@@ -111,7 +110,7 @@ public/js/cintExchangeOpportunita.js
 public/js/csv-export-result.js
 ```
 
-**5. Viste** (18)
+**5. Viste** (19)
 
 ```
 resources/views/cintExchange-configurazione.blade.php
@@ -149,6 +148,12 @@ routes/api.php
 routes/web.php
 ```
 
+**8. Comando** (1)
+
+```
+app/Console/Commands/CintExchangeOutcomesSubscription.php
+```
+
 - [ ] Se sul server esistono cache di configurazione, rotte o viste, le novità non vengono lette: `php artisan config:clear`, `route:clear`, `view:clear` **[OK]**.
 - [ ] Subito dopo: verificare che `storage/logs/cint-exchange-AAAA-MM-GG.log` continui a registrare messaggi Opportunities accettati. In caso contrario, ripristinare il backup.
 - [ ] Non caricare `tests/`, `docs/`, `database/`, `.env.example`.
@@ -171,6 +176,7 @@ Nel `.env` di `cmsNew`, a mano **[OK]** (poi `config:clear` se la configurazione
 | Variabile | Obbligatoria | Note |
 |---|---|---|
 | `CINT_EXCHANGE_API_KEY`, `CINT_EXCHANGE_SUPPLIER_CODE`, `CINT_EXCHANGE_CALLBACK_URL` | sì | Già necessarie a Opportunities: verificare soltanto |
+| `CINT_EXCHANGE_OUTCOMES_CALLBACK_URL` | sì, per creare la sottoscrizione | `https://stats.primisoft.com/cms_tr/webhook_outcomes.php`. **Assente anche nel `.env` locale** |
 | `CINT_EXCHANGE_HASH_KEY` | sì | Fornita da Cint: firma gli Entry Link e, secondo lo schema presunto, i redirect |
 | `CINT_EXCHANGE_PID_KEY` | sì | Almeno 32 caratteri. **Permanente**: cambiarla cambia tutti i PID. Conservarne una copia sicura |
 | `CINT_EXCHANGE_ACCESS_LINK_KEY` | sì | Almeno 32 caratteri. Cambiarla invalida i link già esportati. **Assente anche nel `.env` locale** |
@@ -202,22 +208,23 @@ Domande per il referente Cint:
 
 ## 6. Attivazione Respondent Outcomes
 
-Prerequisiti: sezioni 3.1, 3.2 e 4 completate, I3 risolto. Non dipende da I1. I messaggi ricevuti prima di «Conferma invio» risultano "Invito non risultante come inviato".
+Prerequisiti: sezioni 3.1, 3.2 e 4 completate. Non dipende da I1. I messaggi ricevuti prima di «Conferma invio» risultano "Invito non risultante come inviato".
 
 - [ ] `webhook_outcomes.php` aperto con GET: risposta 405. POST senza firma: 401. Un 500 indica un problema di caricamento del CMS.
-- [ ] **Leggere** la sottoscrizione attuale **[OK]**: `GET supply/respondent-outcomes/v2/subscriptions/{supplier code}`. Se esiste, salvarla e fermarsi: potrebbe servire alla vecchia integrazione.
-- [ ] Creare la sottoscrizione **[OK]**: `POST` sullo stesso percorso. Le FAQ Cint indicano questo filtro per ricevere tutti gli esiti; ricontrollare la documentazione al momento dell'invio:
+- [ ] **Leggere** la sottoscrizione attuale **[OK]**: `php artisan cint-exchange:outcomes-subscription show`. Se esiste, salvarla e fermarsi: potrebbe servire alla vecchia integrazione. Se la risposta è "non riconosciuta", fermarsi: la documentazione non dice cosa risponde Cint quando non esiste alcuna sottoscrizione.
+- [ ] Controllare il body, senza chiamate: `php artisan cint-exchange:outcomes-subscription payload`.
+- [ ] Creare la sottoscrizione **[OK]**: `php artisan cint-exchange:outcomes-subscription create --confirm`. Il comando rilegge prima la sottoscrizione e invia la POST solo se non ne esiste una; non può sostituirla né eliminarla. Filtro indicato dalle FAQ Cint per ricevere tutti gli esiti:
 
 ```json
 {"callback": "https://stats.primisoft.com/cms_tr/webhook_outcomes.php", "outcomes": [{}]}
 ```
 
-- [ ] Rileggere la sottoscrizione: indirizzo e filtro corretti, chiave pubblica presente.
+- [ ] Esito atteso: "Sottoscrizione creata e verificata", con almeno una chiave pubblica. Dopo un errore di rete usare `show` prima di ripetere.
 - [ ] Al primo messaggio il CMS scarica da solo le chiavi. Nel log: "Respondent Outcomes: messaggio elaborato". Con `invalid_signature`, `unsupported_payload` o `storage_error` intervenire **entro 24 ore**: poi Cint cancella la sottoscrizione.
 - [ ] Il Supplier Code è condiviso con la vecchia integrazione: possono arrivare sessioni con "Identificativi non generati da Millebytes". Restano solo statistiche.
 - [ ] Controllare Esiti e verifiche e le query V2 e V6.
 
-**Ritorno indietro**: prima eliminare la sottoscrizione Outcomes presso Cint **[OK]**, poi togliere `webhook_outcomes.php`. Opportunities non è coinvolta.
+**Ritorno indietro**: prima eliminare la sottoscrizione Outcomes presso Cint **[OK]** (`DELETE` sullo stesso percorso: volutamente non prevista dal comando), poi togliere `webhook_outcomes.php`. Opportunities non è coinvolta.
 
 ## 7. Test end-to-end
 
@@ -324,7 +331,7 @@ SELECT i.id, i.survey_id, i.sent_at, i.outcome, i.outcome_at, i.credit_status, i
 ## 9. Ordine consigliato
 
 1. Domande a Cint, verifica della firma in locale, conferma sulla vecchia integrazione.
-2. Sviluppo del comando della sottoscrizione; template del mailer.
+2. Template del mailer.
 3. Pubblicazione del CMS con entrambi i blocchi chiusi; controllo di Opportunities.
 4. Attivazione di Respondent Outcomes e osservazione per almeno 48 ore.
 5. Pagine pubbliche, apertura del blocco dei redirect, test end-to-end su pochi inviti.

@@ -120,6 +120,18 @@ class CintExchangeClient
         return $this->request('GET', $this->subscriptionPath('respondent-outcomes/v2'));
     }
 
+    /** POST: Cint SOSTITUISCE senza avvisare una sottoscrizione esistente. Chi chiama deve prima leggerla. */
+    public function createRespondentOutcomesSubscription(array $body): Response
+    {
+        return $this->request('POST', $this->subscriptionPath('respondent-outcomes/v2'), [], $body);
+    }
+
+    /** Tutti gli esiti, riconciliazioni comprese: filtro [{}] (oggetto vuoto) indicato dalle FAQ di Cint. */
+    public function respondentOutcomesSubscriptionBody(string $callbackUrl): array
+    {
+        return ['callback' => $callbackUrl, 'outcomes' => [new \stdClass()]];
+    }
+
     private function subscriptionPath(string $feed = 'opportunities/v1'): string
     {
         if ($this->blank('supplier_code')) {
