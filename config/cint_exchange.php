@@ -129,6 +129,19 @@ return [
     ],
 
     /*
+    | Webhook Feed Respondent Outcomes v2: sottoscrizione distinta da Opportunities, con ponte
+    | (cms_tr/webhook_outcomes.php), chiavi in cache, tolleranze e limiti propri. Valori e motivi come in "webhook";
+    | un replay entro la tolleranza e' riconosciuto come duplicato (impronta del messaggio).
+    */
+    'respondent_outcomes' => [
+        'timestamp_tolerance'  => 90000,
+        'future_skew'          => 60,
+        'max_payload_mb'       => 10,
+        'key_refresh_interval' => 300,
+        'key_retention'        => 90000,
+    ],
+
+    /*
     | Ponte dei redirect: gli script pubblici su cint.millebytes.com inoltrano al CMS, in POST HTTPS,
     | l'URL originale del redirect firmato con HMAC-SHA256 (RedirectBridgeAuthenticator).
     | Chiave dedicata, almeno 32 caratteri, diversa da Hash Key e chiave PID. Senza chiave l'endpoint

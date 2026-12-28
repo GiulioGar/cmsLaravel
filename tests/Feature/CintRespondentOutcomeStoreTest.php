@@ -30,6 +30,7 @@ class CintRespondentOutcomeStoreTest extends TestCase
     {
         parent::setUp();
         config(['cint_exchange.pid_key' => self::PID_KEY]);
+        config(['logging.channels.cint_exchange' => ['driver' => 'monolog', 'handler' => \Monolog\Handler\NullHandler::class]]);
         Http::fake(function () {
             return Http::response('nessuna chiamata prevista', 599);
         });

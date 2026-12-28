@@ -114,13 +114,19 @@ class CintExchangeClient
         ];
     }
 
-    private function subscriptionPath(): string
+    /** Sottoscrizione Respondent Outcomes v2 (separata da Opportunities): sola lettura, per le chiavi del suo webhook. */
+    public function getRespondentOutcomesSubscription(): Response
+    {
+        return $this->request('GET', $this->subscriptionPath('respondent-outcomes/v2'));
+    }
+
+    private function subscriptionPath(string $feed = 'opportunities/v1'): string
     {
         if ($this->blank('supplier_code')) {
             throw new \RuntimeException('CINT_EXCHANGE_SUPPLIER_CODE non configurato.');
         }
 
-        return 'supply/opportunities/v1/subscriptions/' . rawurlencode(trim((string) $this->config['supplier_code']));
+        return 'supply/' . $feed . '/subscriptions/' . rawurlencode(trim((string) $this->config['supplier_code']));
     }
 
     /**

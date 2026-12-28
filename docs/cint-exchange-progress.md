@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (505 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (516 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -372,9 +372,20 @@ tutte le date DATETIME(6), normalizzate dal servizio come 'Y-m-d H:i:s.uuuuuu' U
   - Stati fuori da INT o date con anno < 1000: messaggio non valido (solo log). RPI o `buyer_id` oltre la colonna: colonna NULL, avviso in `warnings`, valore nel payload.
   - `processDueReviews()`: complete programmate scadute → 4 (`review_resolution = redirect_credited`) oppure 2. **Nessuno la richiama ancora**: da decidere (niente cron).
   - Test: `tests/Feature/CintRespondentOutcomeStoreTest.php` (14, con processi concorrenti via `store_worker.php`), solo su MariaDB locale.
-- Fase successiva (solo su richiesta): endpoint webhook dedicato con firma `X-Lucid-Signature` e chiave propria, risposta 2xx rapida (durata dello store su corpi
-  grandi non ancora misurata); chiusura dei casi da parte dell'operatore (2 → 3, valori di `review_resolution` da definire); sottoscrizione
-  `POST /supply/respondent-outcomes/v2/subscriptions/{supplier-code}` solo a mano, filtro con client 26, 28, 38; quella delle Opportunities invariata.
+- **Webhook (28/12/2026, NON pubblicato, nessuna sottoscrizione creata)**: `deploy/cms_tr/webhook_outcomes.php` → `App\Http\CintRespondentOutcomeBridge` →
+  `/api/cint-exchange/respondent-outcomes` (`CintRespondentOutcomeWebhookController`, 404 dal CMS) → firma sul body grezzo → `CintRespondentOutcomeStore`.
+  - Separato da Opportunities: script, URL, rotta, limite per IP (`cint_outcomes_webhook`), config `cint_exchange.respondent_outcomes`, chiavi in cache
+    (`RespondentOutcomeKeyRing`, dalla GET della sottoscrizione Respondent Outcomes) e verifica (`RespondentOutcomeSignatureVerifier`).
+    Nella parte condivisa `WebhookKeyRing` legge le chiavi di cache con `static::` invece di `self::`: comportamento Opportunities invariato.
+  - Risposte: 200 solo se ogni messaggio valido è salvato o già presente; 500 se anche uno solo non è salvato; 401 firma; 413 dimensione; 400 JSON;
+    422 involucro non riconosciuto (nel log i nomi delle chiavi). Un singolo messaggio malformato in un corpo riconosciuto: 200 e warning, perché secondo la FAQ
+    un messaggio mai consegnato per 24 ore fa cancellare la sottoscrizione.
+  - `processDueReviews()` non è richiamato dal webhook: i casi scaduti restano "programmati" finché non si decide chi li elabora (es. pagina delle verifiche).
+  - Prestazioni (`benchmark_webhook.php`, PHP 7.4.23, MariaDB 10.4.28 locale, commit su disco a ogni sessione): 100 messaggi 0,5-0,7 s; 1.000 messaggi 4,6-6,0 s;
+    circa 6 ms a messaggio, 28 MB di picco. Timeout di Cint non documentato. Non misurato in produzione.
+  - Test: `tests/Feature/CintRespondentOutcomeWebhookTest.php` (11).
+- Fase successiva (solo su richiesta): pubblicazione del ponte; comando per la sottoscrizione `POST /supply/respondent-outcomes/v2/subscriptions/{supplier-code}`
+  (solo a mano, filtro con client 26, 28, 38); chiusura dei casi da parte dell'operatore (2 → 3, valori di `review_resolution` da definire).
 
 ### Prossimo sviluppo
 1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash

@@ -31,6 +31,8 @@ class CintRespondentOutcomeStore
     /** Sessioni in errore dopo le quali si interrompe il corpo (es. database non raggiungibile). */
     const MAX_FAILURES = 5;
 
+    const MAX_LOGGED = 20;
+
     const INT_MAX = 2147483647;
     const UINT_MAX = 4294967295;
     const REVENUE_INT_DIGITS = 7;            // DECIMAL(16,9)
@@ -47,7 +49,7 @@ class CintRespondentOutcomeStore
     /**
      * @param int|null $now ricezione (timestamp UTC); default: adesso, con i microsecondi
      * @return array ok, reason, received, stored, duplicates, invalid, failed (messaggi non salvati), reviews (casi aperti),
-     *               messages (per posizione nel corpo: status stored|duplicate|invalid|failed, event_id, event, decision)
+     *               keys (solo se il corpo e' rifiutato), messages (per posizione nel corpo: status stored|duplicate|invalid|failed, event_id, event, decision)
      * @throws \LogicException dentro una transazione aperta (il commit non sarebbe garantito al ritorno)
      */
     public function storeBody(string $body, int $now = null): array
@@ -58,6 +60,7 @@ class CintRespondentOutcomeStore
         $parsed = $this->service->parse($body);
         if (!$parsed['ok']) {
             $out['reason'] = $parsed['reason'];
+            $out['keys'] = $parsed['keys'] ?? [];
 
             return $out;
         }
@@ -67,16 +70,22 @@ class CintRespondentOutcomeStore
 
         $out['received'] = count($parsed['messages']);
         $groups = [];
+        $invalid = [];
         foreach ($parsed['messages'] as $i => $raw) {
             $n = $this->service->normalize(is_array($raw) ? $raw : []);
             $errors = $n['ok'] ? self::outOfRange($n['data']) : $n['errors'];
             if ($errors) {
                 $out['messages'][$i] = self::message('invalid');
-                Log::warning('Cint Exchange: messaggio Respondent Outcomes non valido', ['position' => $i, 'fields' => $errors]);
+                $invalid[$i] = implode(',', $errors);
                 continue;
             }
             // prefisso: un respondent_id numerico come chiave diventerebbe un intero
             $groups['r:' . $n['data']['respondent_id']][$i] = $raw;
+        }
+
+        if ($invalid) {
+            self::log('warning', 'Respondent Outcomes: messaggi non validi', ['count' => count($invalid),
+                'fields_by_position' => array_slice($invalid, 0, self::MAX_LOGGED, true)]);
         }
 
         $failures = 0;
@@ -89,7 +98,7 @@ class CintRespondentOutcomeStore
                     }, self::ATTEMPTS);
                 } catch (\Throwable $e) {
                     $failures++;
-                    Log::error('Cint Exchange: sessione Respondent Outcomes non salvata', [
+                    self::log('error', 'Respondent Outcomes: sessione non salvata', [
                         'respondent_id' => substr($key, 2), 'messages' => count($messages)] + self::errorContext($e));
                 }
             }
@@ -134,7 +143,7 @@ class CintRespondentOutcomeStore
                 }, self::ATTEMPTS);
             } catch (\Throwable $e) {
                 $out['failed']++;
-                Log::error('Cint Exchange: verifica programmata non elaborata', ['event_id' => (int) $row->id] + self::errorContext($e));
+                self::log('error', 'Respondent Outcomes: verifica programmata non elaborata', ['event_id' => (int) $row->id] + self::errorContext($e));
                 if ($out['failed'] >= self::MAX_FAILURES) {
                     break;
                 }
@@ -378,6 +387,16 @@ class CintRespondentOutcomeStore
     private static function errorContext(\Throwable $e): array
     {
         return ['error' => get_class($e), 'code' => $e instanceof \PDOException ? ($e->errorInfo[1] ?? null) : null];
+    }
+
+    /** Un errore di log non deve mai cambiare l'esito del salvataggio. */
+    private static function log(string $level, string $message, array $context): void
+    {
+        try {
+            Log::channel('cint_exchange')->{$level}($message, $context);
+        } catch (\Throwable $e) {
+            // ignorato di proposito
+        }
     }
 
     private function assertNoTransaction(): void

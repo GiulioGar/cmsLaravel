@@ -90,8 +90,8 @@ class WebhookKeyRing
     public function refresh(bool $force = false): array
     {
         if ($force) {
-            Cache::put(self::LOCK_KEY, 1, $this->refreshInterval);
-        } elseif (!Cache::add(self::LOCK_KEY, 1, $this->refreshInterval)) {
+            Cache::put(static::LOCK_KEY, 1, $this->refreshInterval);
+        } elseif (!Cache::add(static::LOCK_KEY, 1, $this->refreshInterval)) {
             return $this->status(self::THROTTLED);
         }
 
@@ -127,7 +127,7 @@ class WebhookKeyRing
             $entries[$fingerprint] = ['pem' => $pem, 'last_seen' => $now];
         }
 
-        Cache::forever(self::CACHE_KEY, $entries);
+        Cache::forever(static::CACHE_KEY, $entries);
         $this->loaded = null;
 
         self::log('info', 'Chiavi webhook aggiornate', [
@@ -205,7 +205,7 @@ class WebhookKeyRing
 
     private function cached(): array
     {
-        $entries = Cache::get(self::CACHE_KEY);
+        $entries = Cache::get(static::CACHE_KEY);
 
         return is_array($entries) ? $entries : [];
     }

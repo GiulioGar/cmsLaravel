@@ -136,7 +136,7 @@ class CintRespondentOutcomeService
     */
 
     /**
-     * @return array ok, reason, messages (lista di array grezzi)
+     * @return array ok, reason, messages (lista di array grezzi), keys (solo con unsupported_payload: nomi delle chiavi, mai i valori)
      */
     public function parse(string $body): array
     {
@@ -151,6 +151,18 @@ class CintRespondentOutcomeService
         $list = $data === [] ? [] : (array_keys($data) === range(0, count($data) - 1) ? $data : [$data]);
         if (!$list || count($list) > self::MAX_MESSAGES) {
             return ['ok' => false, 'reason' => 'message_count', 'messages' => []];
+        }
+
+        // nessun oggetto con respondent_id: involucro diverso da quello previsto (non documentato), non singoli messaggi errati
+        $recognized = array_filter($list, function ($m) {
+            return is_array($m) && array_key_exists('respondent_id', $m);
+        });
+        if (!$recognized) {
+            $first = is_array($list[0]) ? $list[0] : [];
+
+            return ['ok' => false, 'reason' => 'unsupported_payload', 'messages' => [], 'keys' => array_map(function ($k) {
+                return substr(preg_replace('/[^A-Za-z0-9_]/', '', (string) $k), 0, 40);
+            }, array_slice(array_keys($first), 0, 10))];
         }
 
         return ['ok' => true, 'reason' => null, 'messages' => array_values($list)];
