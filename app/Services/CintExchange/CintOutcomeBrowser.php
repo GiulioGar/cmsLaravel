@@ -9,7 +9,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Lettura di sessioni e casi di verifica Respondent Outcomes per la pagina "Esiti e verifiche": filtri, paginazione e
  * contatori. Sola lettura. L'UID compare solo per le sessioni identificate con certezza (invite_id valorizzato);
- * l'invito soltanto dichiarato dal MID (claimed_invite_id) non viene mai mostrato come iscritto.
+ * l'invito soltanto dichiarato dal MID (claimed_invite_id) non viene mai mostrato come iscritto. Nel dettaglio di una
+ * rettifica non identificata l'associazione precedente della sessione e' un dato separato (history), mai quello del messaggio.
  */
 class CintOutcomeBrowser
 {
@@ -171,7 +172,8 @@ class CintOutcomeBrowser
     /**
      * Sessione di un evento con tutte le comunicazioni ricevute, dalla piu' recente.
      *
-     * @return array|null session, events, total, case_id (null se l'evento non apre un caso)
+     * @return array|null session, events, total, case_id (null se l'evento non apre un caso), history (vedi creditedHistory(),
+     *                    solo se la sessione ha una rettifica non identificata in verifica o verificata)
      */
     public function detail(int $eventId): ?array
     {
@@ -188,9 +190,11 @@ class CintOutcomeBrowser
             return null;
         }
         $events = DB::table('cint_exchange_outcome_events as e')->where('e.respondent_id', $event->respondent_id);
+        $unidentified = (clone $events)->where('e.review_type', Outcomes::D_REVERSAL_REVIEW)->whereNull('e.invite_id')->exists();
 
         return [
             'session' => $session,
+            'history' => $unidentified ? (new Outcomes())->creditedHistory($event->respondent_id) : null,
             'total'   => (clone $events)->count(),
             'events'  => $events->leftJoin('t_users as u', 'u.id', '=', 'e.reviewed_by')
                 ->leftJoin('cint_exchange_invites as i', 'i.id', '=', 'e.invite_id')->orderByDesc('e.id')->limit(self::MAX_DETAIL_EVENTS)->get([

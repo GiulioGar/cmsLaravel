@@ -82,7 +82,7 @@ class CintRespondentOutcomeService
     // decisioni proposte (nessuna eseguita qui)
     const D_IGNORE = 'ignore';                         // duplicato: si conta solo la ricezione
     const D_INVALID = 'invalid';                       // messaggio non valido: solo log
-    const D_STATS_ONLY = 'stats_only';                 // invito non identificato con certezza: solo statistiche
+    const D_STATS_ONLY = 'stats_only';                 // invito non identificato con certezza: solo statistiche (vedi withCreditedHistory())
     const D_PENDING = 'pending';                       // sessione in corso: nessun esito
     const D_RECORD = 'record_outcome';                 // esito non completo, invito senza esito: registrabile
     const D_CONFIRMED = 'confirmed';                   // stesso esito gia' registrato (completa: gia' accreditata)
@@ -258,6 +258,50 @@ class CintRespondentOutcomeService
             'review'           => self::review($decision['decision'], $now !== null ? $now : time()),
             'applied'          => $compare['event'] !== self::EV_DUPLICATE,
         ];
+    }
+
+    /**
+     * Messaggio senza identificazione certa che contraddice una completa gia' accreditata della stessa sessione Cint:
+     * da stats_only a reversal_review. L'identificazione del messaggio (identity) non cambia: invite_id resta null.
+     * Da chiamare con la sessione bloccata, prima di salvare il messaggio (CintRespondentOutcomeStore).
+     *
+     * @param array $r risultato di process()
+     */
+    public function withCreditedHistory(array $r, int $now): array
+    {
+        if (!$r['ok'] || $r['decision'] !== self::D_STATS_ONLY || !$r['classification']['final']
+            || $r['classification']['category'] === CintOutcomeClassifier::COMPLETE
+            || in_array($r['data']['marketplace_status'], self::ANONYMOUS_MARKETPLACE_CODES, true)
+            || $this->creditedHistory($r['data']['respondent_id']) === null) {
+            return $r;
+        }
+        $r['decision'] = self::D_REVERSAL_REVIEW;
+        $r['review'] = self::review(self::D_REVERSAL_REVIEW, $now);
+
+        return $r;
+    }
+
+    /**
+     * Associazione STORICA della sessione: l'invito accreditato (credit_status 2) a cui i messaggi gia' salvati erano
+     * associati con certezza, solo se e' sempre lo stesso. Nessun uso di PID, MID o claimed_invite_id.
+     * Null anche se la sessione contiene un messaggio anonimizzato da Cint (consenso negato / eta' minima):
+     * in quel caso l'identita' non va ricostruita.
+     *
+     * @return object|null id, user_id, credited_at
+     */
+    public function creditedHistory(string $respondentId)
+    {
+        $h = DB::table('cint_exchange_outcome_events')->where('respondent_id', $respondentId)
+            ->selectRaw('COUNT(DISTINCT CASE WHEN identity_status = ? THEN invite_id END) AS invites,
+                MAX(CASE WHEN identity_status = ? THEN invite_id END) AS invite_id,
+                COALESCE(SUM(marketplace_status IN (?, ?)), 0) AS anonymous',
+                array_merge([self::ID_MATCHED, self::ID_MATCHED], self::ANONYMOUS_MARKETPLACE_CODES))->first();
+        if ((int) $h->invites !== 1 || (int) $h->anonymous > 0) {
+            return null;
+        }
+
+        return DB::table('cint_exchange_invites')->where('id', $h->invite_id)
+            ->where('credit_status', CintRewardService::STATUS_CREDITED)->first(['id', 'user_id', 'credited_at']);
     }
 
     /**

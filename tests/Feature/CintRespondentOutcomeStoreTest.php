@@ -236,6 +236,118 @@ class CintRespondentOutcomeStoreTest extends TestCase
         $this->assertCoherent();
     }
 
+    // ------------------------------------------------------------------ rettifiche non identificate su sessioni accreditate
+
+    /** Sessione $rid con una completa certa e invito nello stato di accredito indicato. */
+    private function creditedSession(string $rid, string $user, int $credit = 2): string
+    {
+        $id = $this->invite($user, ['outcome' => 2, 'outcome_at' => CintClock::sql(), 'credit_status' => $credit]);
+        $this->store([$this->message($id, ['respondent_id' => $rid], $user)]);
+
+        return $id;
+    }
+
+    private function lastEvent(string $rid)
+    {
+        return DB::table('cint_exchange_outcome_events')->where('respondent_id', $rid)->orderByDesc('id')->first();
+    }
+
+    public function test_rettifica_non_identificata_su_sessione_accreditata_apre_una_verifica()
+    {
+        $other = $this->invite('ALTRO', ['outcome' => 2, 'credit_status' => 2]);
+        $variants = [
+            S::ID_ANONYMOUS_UNEXPECTED => ['panelist_id' => '', 'session_id' => ''],
+            S::ID_PID_ONLY             => ['session_id' => ''],
+            S::ID_PID_MISSING          => ['panelist_id' => ''],
+            S::ID_FOREIGN              => ['panelist_id' => 'estraneo', 'session_id' => 'estraneo'],
+            S::ID_INVITE_NOT_FOUND     => ['session_id' => CintInviteIdentity::mid('999999')],
+            S::ID_SURVEY_MISMATCH      => ['survey_id' => 111],
+            S::ID_PID_MISMATCH         => ['session_id' => CintInviteIdentity::mid($other)],   // MID di un altro invito accreditato
+        ];
+        $n = 0;
+        foreach ($variants as $status => $over) {
+            foreach ([26, 28, 38] as $code) {
+                $rid = 'R-' . ++$n;
+                $id = $this->creditedSession($rid, "U$n");
+                $before = $this->invites();
+                $message = $this->message($id, array_merge(['respondent_id' => $rid, 'client_status' => $code, 'last_date' => '2026-12-20T09:00:00Z'], $over), "U$n");
+                $r = $this->store([$message]);
+                $this->assertSame([1, 1, S::D_REVERSAL_REVIEW], [$r['stored'], $r['reviews'], $r['messages'][0]['decision']], "$status $code");
+                $e = $this->lastEvent($rid);
+                $this->assertSame([$status, null, 'negative', S::D_REVERSAL_REVIEW, S::REVIEW_OPEN],
+                    [$e->identity_status, $e->invite_id, $e->reconciliation, $e->review_type, (int) $e->review_status], "$status $code");
+                $this->assertSame([null, $status], [$this->sessionRow($rid)->invite_id, $this->sessionRow($rid)->identity_status]);
+                $this->assertSame($id, (string) (new S())->creditedHistory($rid)->id, 'storico: mai l\'invito indicato dal MID');
+                $this->assertSame($before, $this->invites());
+
+                // stesso messaggio inviato di nuovo: nessun secondo caso
+                $this->assertSame([1, 0], [$this->store([$message])['duplicates'], $this->store([$message])['reviews']]);
+            }
+        }
+        $this->assertSame($n, DB::table('cint_exchange_outcome_events')->where('review_type', S::D_REVERSAL_REVIEW)->count());
+
+        $e = $this->lastEvent('R-1');
+        $store = new CintRespondentOutcomeStore();
+        $this->assertSame('not_credited', $store->closeReview((int) $e->id, 1, 'credit_already_done', 'x'), 'nessun invito sul messaggio');
+        $this->assertSame('closed', $store->closeReview((int) $e->id, 1, 'other', 'x'));
+        $this->assertCoherent();
+    }
+
+    public function test_rettifica_non_identificata_nello_stesso_invio_della_completa()
+    {
+        $id = $this->invite('U1', ['outcome' => 2, 'credit_status' => 2]);
+        $r = $this->store([$this->message($id), $this->message(null, ['panelist_id' => '', 'client_status' => 26])]);
+        $this->assertSame([S::D_CONFIRMED, S::D_REVERSAL_REVIEW], array_column($r['messages'], 'decision'));
+        $this->assertCoherent();
+    }
+
+    public function test_anonimizzazione_per_privacy_mai_ricondotta_all_iscritto()
+    {
+        $anonymous = ['panelist_id' => '', 'session_id' => ''];
+        $n = 0;
+        foreach ([236, 237] as $code) {
+            foreach ([$anonymous, ['session_id' => ''], ['panelist_id' => 'x', 'session_id' => 'x']] as $over) {
+                $rid = 'P-' . ++$n;
+                $id = $this->creditedSession($rid, "U$n");
+                $this->store([$this->message($id, array_merge(['respondent_id' => $rid, 'marketplace_status' => $code, 'client_status' => -1], $over), "U$n")]);
+                $this->assertSame([S::D_STATS_ONLY, null, 0], [$this->lastEvent($rid)->decision, $this->lastEvent($rid)->invite_id, (int) $this->lastEvent($rid)->review_status]);
+
+                // anche i messaggi successivi della sessione anonimizzata restano solo statistiche
+                $this->store([$this->message(null, array_merge($anonymous, ['respondent_id' => $rid, 'client_status' => 26]))]);
+                $this->assertSame([S::D_STATS_ONLY, 0], [$this->lastEvent($rid)->decision, (int) $this->lastEvent($rid)->review_status]);
+                $this->assertNull((new S())->creditedHistory($rid));
+            }
+        }
+        $this->assertCoherent();
+    }
+
+    public function test_rettifica_non_identificata_senza_storico_certo_univoco_e_accreditato()
+    {
+        $anonymous = ['panelist_id' => '', 'session_id' => '', 'client_status' => 26];
+        foreach ([0, 1, 3] as $credit) {
+            $this->creditedSession("C-$credit", "U$credit", $credit);
+        }
+        // due inviti accreditati nella stessa sessione: associazione non univoca
+        $this->creditedSession('C-DUE', 'U5');
+        $this->creditedSession('C-DUE', 'U6');
+        // storico mai certo: il MID indica un invito accreditato, ma il PID e' di un altro
+        $id = $this->invite('U7', ['outcome' => 2, 'credit_status' => 2]);
+        $this->store([$this->message($id, ['respondent_id' => 'C-INCERTO'], 'ALTRO')]);
+        // la completa accreditata e' di un'altra sessione
+        $this->creditedSession('C-ALTRA', 'U8');
+        foreach (['C-0', 'C-1', 'C-3', 'C-DUE', 'C-INCERTO', 'C-NUOVA', 'c-altra'] as $rid) {
+            $this->store([$this->message(null, ['respondent_id' => $rid] + $anonymous)]);
+            $e = $this->lastEvent($rid);
+            $this->assertSame([S::D_STATS_ONLY, null, 0], [$e->decision, $e->invite_id, (int) $e->review_status], $rid);
+        }
+        // messaggi non identificati che non sono rettifiche negative: completa e sessione in corso
+        foreach ([['client_status' => 11], ['marketplace_status' => 1, 'client_status' => -1]] as $over) {
+            $this->store([$this->message(null, $over + ['respondent_id' => 'C-ALTRA'] + $anonymous)]);
+            $this->assertSame([S::D_STATS_ONLY, 0], [$this->lastEvent('C-ALTRA')->decision, (int) $this->lastEvent('C-ALTRA')->review_status]);
+        }
+        $this->assertCoherent();
+    }
+
     public function test_valori_oltre_i_limiti_delle_colonne()
     {
         $id = $this->invite();

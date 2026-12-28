@@ -418,6 +418,34 @@ class CintOutcomesPageTest extends TestCase
         $this->asUser()->getJson('/cintExchange/esiti/comunicazioni/999999')->assertNotFound();
     }
 
+    public function test_rettifica_non_identificata_associazione_storica_separata()
+    {
+        $id = $this->invite('MB777', 86470326, ['outcome' => 2, 'credit_status' => 2, 'credited_at' => CintClock::sql()]);
+        $anonymous = ['panelist_id' => '', 'session_id' => ''];
+        $this->store([$this->message('S-STORICO', $id, 'MB777', 86470326)]);
+        $this->store([$this->message('S-STORICO', $id, 'MB777', 86470326, $anonymous + ['client_status' => 26])]);
+        $case = $this->caseId('S-STORICO');
+        $this->asUser();
+
+        $list = $this->data(['scheda' => 'verifiche', 'q' => 'S-STORICO'])['html'];
+        $this->assertStringContainsString('la sessione era associata a un invito accreditato', $list);
+        $this->assertStringContainsString('non identificato', $list);
+        $this->assertStringNotContainsString('MB777', $list);
+
+        $detail = "/cintExchange/esiti/comunicazioni/$case";
+        $html = $this->getJson($detail)->assertOk()['html'];
+        $this->assertStringContainsString('Associazione precedente', $html);
+        $this->assertStringContainsString("invito #$id", $html);
+        $this->assertStringContainsString('la rettifica non identifica l&#039;iscritto', str_replace("l'iscritto", 'l&#039;iscritto', $html));
+        $this->assertStringContainsString('non identificato', $html);
+
+        // Cint anonimizza la sessione dopo l'apertura del caso: l'associazione non si mostra piu'
+        $this->store([$this->message('S-STORICO', $id, 'MB777', 86470326, $anonymous + ['marketplace_status' => 236, 'client_status' => -1])]);
+        $html = $this->getJson($detail)->assertOk()['html'];
+        $this->assertStringNotContainsString('Associazione precedente', $html);
+        $this->assertStringNotContainsString('MB777', $html);
+    }
+
     public function test_nessun_dato_e_tabelle_assenti()
     {
         $r = $this->data([]);

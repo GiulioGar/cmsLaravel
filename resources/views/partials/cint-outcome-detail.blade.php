@@ -14,6 +14,11 @@
         <div><dt>Ultimo esito Cint</dt><dd>@include('partials.cint-outcome-cell', ['cell' => 'cint', 'r' => $s])</dd></div>
         <div><dt>Esito Millebytes</dt><dd>@include('partials.cint-outcome-cell', ['cell' => 'local', 'r' => $s]) {{ $s->outcome_at ? $clock::display($s->outcome_at) : '' }}</dd></div>
         <div><dt>Bytes accreditati</dt><dd>@include('partials.cint-outcome-cell', ['cell' => 'bytes', 'r' => $s]) {{ $s->credited_at ? $clock::display($s->credited_at) : '' }}</dd></div>
+        @if($d['history'])
+            <div><dt>Associazione precedente</dt><dd><a class="cxe-uid" href="{{ route('user.profile', $d['history']->user_id) }}" title="Apri il profilo dell'iscritto">{{ $d['history']->user_id }}</a>
+                · invito #{{ $d['history']->id }}, accreditato{{ $d['history']->credited_at ? ' il ' . $clock::display($d['history']->credited_at) : '' }}.
+                <span class="cxs-muted">Ricavata dai messaggi precedenti della stessa sessione: la rettifica non identifica l'iscritto.</span></dd></div>
+        @endif
         @if($s->sent_at)<div><dt>Invito inviato</dt><dd>{{ $clock::display($s->sent_at) }}</dd></div>@endif
     </dl>
 </div>
@@ -81,7 +86,7 @@
                                         <option value="">Scegli una motivazione</option>
                                         @foreach($store::RESOLUTIONS as $k => $label)
                                             @php $off = $k === $store::RESOLUTION_ALREADY_CREDITED && (int) $e->credit_status !== 2; @endphp
-                                            <option value="{{ $k }}" @if($off) disabled @endif>{{ $label }}{{ $off ? ' (Bytes non accreditati)' : '' }}</option>
+                                            <option value="{{ $k }}" @if($off) disabled @endif>{{ $label }}{{ $off ? ($e->credit_status === null ? ' (iscritto non identificato)' : ' (Bytes non accreditati)') : '' }}</option>
                                         @endforeach
                                     </select>
                                     <label for="cxeNote{{ $e->id }}">Nota (obbligatoria)</label>

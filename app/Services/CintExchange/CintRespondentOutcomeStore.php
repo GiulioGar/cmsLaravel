@@ -344,6 +344,7 @@ class CintRespondentOutcomeStore
             if (!$r['ok']) {
                 throw new \RuntimeException('messaggio non piu\' valido');
             }
+            $r = $this->service->withCreditedHistory($r, $time);
             $eventId = $this->insertEvent($r, $receivedAt);
             if ($eventId === null) {
                 $results[$i] = self::message('duplicate', null, CintRespondentOutcomeService::EV_DUPLICATE, CintRespondentOutcomeService::D_IGNORE);

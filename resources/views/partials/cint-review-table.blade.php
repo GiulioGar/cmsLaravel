@@ -38,6 +38,7 @@
                         <tr data-cxe-row="{{ $r->id }}">
                             <td class="cxo-col-id" title="Sessione {{ $r->respondent_id }}">#{{ $r->id }}</td>
                             <td class="cxe-type"><strong>{{ $type[0] }}</strong><small>{{ $type[1] }}</small>
+                                @if($r->review_type === 'reversal_review' && $r->identity_status !== 'matched')<small>Messaggio non identificato, ma la sessione era associata a un invito accreditato</small>@endif
                                 @if($r->reconciliation_reason)<small>Motivo Cint: {{ $r->reconciliation_reason }}</small>@endif
                             </td>
                             <td class="cxe-state">

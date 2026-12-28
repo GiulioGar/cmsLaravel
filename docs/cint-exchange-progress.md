@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (552 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (557 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -343,6 +343,10 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
   se nel frattempo il redirect ha accreditato (outcome 2 + credit_status 2), altrimenti la apre;
 - associazione certa SOLO tramite MID con PID e survey corrispondenti; il solo PID (`pid_only`) non associa e non viene cercato tra gli inviti;
 - esiti senza identificazione certa: `stats_only`, esito conservato per le statistiche, `invite_id` NULL (`claimed_invite_id` = invito indicato dal MID, solo indagine);
+- **eccezione (28/12/2026)**: un esito finale non completo senza identificazione certa apre un `reversal_review` se i messaggi precedenti della stessa sessione erano associati con certezza
+  a un solo invito e questo ha `credit_status` 2 (`withCreditedHistory()`, `creditedHistory()`). Il messaggio resta non identificato (`invite_id` NULL); PID, MID e `claimed_invite_id` non si usano.
+  L'associazione storica si legge dal registro solo per il dettaglio ("Associazione precedente"). Esclusa del tutto se la sessione contiene un messaggio 236/237, anche arrivato dopo il caso.
+  Se l'accredito arriva dopo la rettifica non identificata, nessun caso si apre;
 - un nuovo messaggio non fa mai scomparire un caso irrisolto: niente stato "sostituito"; unica transizione automatica `dueReviewStatus()` (completa programmata scaduta → chiusa o da verificare);
 - payload: solo `PAYLOAD_FIELDS` + `pid_present` (nessun PID, user_id, email, campi ignoti);
 - nessun accredito o storno automatico; `record_outcome` resta una proposta (outcome scrivibile solo se NULL).
@@ -416,7 +420,7 @@ tutte le date DATETIME(6), normalizzate dal servizio come 'Y-m-d H:i:s.uuuuuu' U
   - `start.php`: `CintInviteStartService` risponde `used` anche con un accredito iniziato o concluso (`credit_recorded`); prima guardava solo l'esito.
   - Rettifiche negative: l'acquisizione 0→1 richiede, nella stessa istruzione, che la sessione sia ancora completa e che il suo ultimo messaggio sia quello verificato
     (attende anche un webhook in corso di salvataggio). Quelle successive aprono `reversal_review`, nessuno storno.
-  - **Limite aperto**: una rettifica senza identificazione certa (PID o MID mancanti o diversi) segue la regola confermata `stats_only` e non apre un caso, anche se la sessione era stata accreditata.
+  - Le rettifiche senza identificazione certa su sessioni già accreditate aprono un caso: vedi l'eccezione nelle regole definitive.
   - Blocchi invariati: `SIGNATURE_SCHEME_CONFIRMED` false, ponte non pubblicato, nessuna sottoscrizione.
   - Test: `tests/Feature/CintManualCreditTest.php` (19, con `credit_worker.php`).
 - Fase successiva (solo su richiesta): pubblicazione del ponte; comando per la sottoscrizione `POST /supply/respondent-outcomes/v2/subscriptions/{supplier-code}`
