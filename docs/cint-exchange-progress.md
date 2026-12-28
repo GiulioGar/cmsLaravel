@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (526 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (532 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -371,7 +371,7 @@ tutte le date DATETIME(6), normalizzate dal servizio come 'Y-m-d H:i:s.uuuuuu' U
   - Una sessione in errore non annulla le altre: `ok = false`, `reason = storage`, il nuovo invio ritrova come duplicati i messaggi già salvati. Stop dopo 5 sessioni in errore.
   - Stati fuori da INT o date con anno < 1000: messaggio non valido (solo log). RPI o `buyer_id` oltre la colonna: colonna NULL, avviso in `warnings`, valore nel payload.
   - `processDueReviews()`: complete programmate scadute → 4 (`review_resolution = redirect_credited`) oppure 2. La richiama solo la pagina "Esiti e verifiche" (niente cron).
-  - Test: `tests/Feature/CintRespondentOutcomeStoreTest.php` (14, con processi concorrenti via `store_worker.php`), solo su MariaDB locale.
+  - Test: `tests/Feature/CintRespondentOutcomeStoreTest.php` (18, con processi concorrenti via `store_worker.php`), solo su MariaDB locale.
 - **Webhook (28/12/2026, NON pubblicato, nessuna sottoscrizione creata)**: `deploy/cms_tr/webhook_outcomes.php` → `App\Http\CintRespondentOutcomeBridge` →
   `/api/cint-exchange/respondent-outcomes` (`CintRespondentOutcomeWebhookController`, 404 dal CMS) → firma sul body grezzo → `CintRespondentOutcomeStore`.
   - Separato da Opportunities: script, URL, rotta, limite per IP (`cint_outcomes_webhook`), config `cint_exchange.respondent_outcomes`, chiavi in cache
@@ -390,11 +390,18 @@ tutte le date DATETIME(6), normalizzate dal servizio come 'Y-m-d H:i:s.uuuuuu' U
   - Bytes = `incentive_bytes` del campione, solo con `credit_status` 2; nel contatore ogni invito conta una volta. I contatori non dipendono dai filtri.
   - Data della scheda Esiti = ultima modifica della sessione (`updated_at`, indicizzata), non `last_date` di Cint (nel suggerimento e nel dettaglio). Giorni in ora italiana.
   - Verifiche scadute: `POST /cintExchange/esiti/scadute` (CSRF, 60 al minuto) all'apertura e con "Aggiorna", a blocchi di 200, al massimo 10 per volta; mai con filtri, schede o pagine.
-    Se fallisce, la consultazione prosegue con un avviso. Nessun accredito, storno o chiusura manuale.
+    Se fallisce, la consultazione prosegue con un avviso. Nessun accredito o storno.
   - Tempi con circa 100.000 sessioni e 109.000 eventi simulati (MariaDB locale, solo 70 inviti distinti): elenchi 20-40 ms, contatori 120 ms, ricerche e pagine lontane fino a 250 ms. Non misurato in produzione.
-  - Test: `tests/Feature/CintOutcomesPageTest.php` (10); percorso provato anche in Edge headless su schema temporaneo.
+  - Test: `tests/Feature/CintOutcomesPageTest.php` (12); percorso provato anche in Edge headless su schema temporaneo.
+- **Chiudi verifica (28/12/2026)**: `POST /cintExchange/esiti/verifiche/{eventId}/chiudi` → `CintRespondentOutcomeStore::closeReview()`, 2 → 3, definitiva.
+  - `review_resolution`: `outcome_confirmed` (Esito Cint confermato), `credit_not_due` (Accredito non dovuto), `credit_already_done` (Accredito già effettuato),
+    `unresolvable` (Anomalia non risolvibile), `other` (Altro). Nota obbligatoria, massimo 1000 caratteri; `reviewed_by` = `t_users.id`, `reviewed_at` in UTC.
+  - Transazione con lock sessione → evento e UPDATE condizionato allo stato letto; contatore nella stessa transazione. Caso già chiuso o in attesa del redirect (stato 1): 409, nulla sovrascritto.
+  - Autorizzazione (`CintReviewPermission`): ruolo in `t_users.roles` riletto dal database a ogni richiesta, elenco in config `review_close_roles` (solo `admin`, confermato); altrimenti 403.
+    È il primo controllo dei ruoli nel CMS: le altre pagine verificano solo il login.
+  - "Accredito già effettuato" è ammessa solo se l'invito del caso ha `credit_status` 2 (riletto nella transazione); altrimenti 422.
 - Fase successiva (solo su richiesta): pubblicazione del ponte; comando per la sottoscrizione `POST /supply/respondent-outcomes/v2/subscriptions/{supplier-code}`
-  (solo a mano, filtro con client 26, 28, 38); chiusura dei casi da parte dell'operatore (2 → 3, valori di `review_resolution` da definire).
+  (solo a mano, filtro con client 26, 28, 38); «Autorizza accredito».
 
 ### Prossimo sviluppo
 1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash

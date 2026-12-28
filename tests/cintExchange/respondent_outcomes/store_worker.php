@@ -2,7 +2,7 @@
 
 /**
  * Processo separato per i test di concorrenza di CintRespondentOutcomeStore (CintRespondentOutcomeStoreTest).
- * Uso: php store_worker.php <schema di test> <store|due> <file JSON con la lista dei corpi, o timestamp per due> <partenza (microtime)>
+ * Uso: php store_worker.php <schema di test> <store|due|close> <file JSON con la lista dei corpi, timestamp per due, evento:operatore per close> <partenza (microtime)>
  * Lavora SOLO sullo schema di test indicato (prefisso cms_cintx_ obbligatorio), con chiavi di prova; log disattivati.
  */
 
@@ -39,6 +39,10 @@ while (microtime(true) < $start) {
 $out = [];
 if ($mode === 'due') {
     $out[] = $store->processDueReviews(500, (int) $input);
+}
+if ($mode === 'close') {
+    list($event, $operator) = explode(':', $input);
+    $out[] = [$operator => $store->closeReview((int) $event, (int) $operator, 'other', 'nota di ' . $operator)];
 }
 foreach ($bodies as $body) {
     $r = $store->storeBody($body);

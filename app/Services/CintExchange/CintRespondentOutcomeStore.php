@@ -37,6 +37,17 @@ class CintRespondentOutcomeStore
     const UINT_MAX = 4294967295;
     const REVENUE_INT_DIGITS = 7;            // DECIMAL(16,9)
     const RESOLUTION_REDIRECT = 'redirect_credited';
+    /** review_resolution delle chiusure manuali (closeReview). */
+    const RESOLUTIONS = [
+        'outcome_confirmed'   => 'Esito Cint confermato',
+        'credit_not_due'      => 'Accredito non dovuto',
+        'credit_already_done' => 'Accredito già effettuato',
+        'unresolvable'        => 'Anomalia non risolvibile',
+        'other'               => 'Altro',
+    ];
+    /** Motivazione ammessa solo se l'invito del caso risulta accreditato (credit_status = 2). */
+    const RESOLUTION_ALREADY_CREDITED = 'credit_already_done';
+    const NOTE_MAX = 1000;
 
     /** @var CintRespondentOutcomeService */
     private $service;
@@ -156,6 +167,61 @@ class CintRespondentOutcomeStore
         return $out;
     }
 
+    /**
+     * Chiusura manuale di un caso "da verificare" (2 -> 3) con operatore, data, motivazione e nota. Una sola volta: il
+     * secondo operatore, o un doppio invio, trova il caso gia' chiuso e non sovrascrive nulla. I casi programmati non si
+     * chiudono a mano (il redirect puo' ancora accreditare). Nessuna modifica a messaggi, inviti, Bytes o altri casi.
+     *
+     * L'autorizzazione spetta al chiamante (CintReviewPermission).
+     *
+     * @return string closed | not_found | scheduled | already_closed | not_credited | failed
+     * @throws \InvalidArgumentException motivazione, nota od operatore non validi
+     * @throws \LogicException dentro una transazione aperta
+     */
+    public function closeReview(int $eventId, int $operatorId, string $resolution, string $note, int $now = null): string
+    {
+        $this->assertNoTransaction();
+        $note = trim($note);
+        if ($operatorId < 1 || !array_key_exists($resolution, self::RESOLUTIONS) || !self::validNote($note)) {
+            throw new \InvalidArgumentException('Chiusura della verifica: dati non validi.');
+        }
+        $respondentId = DB::table(self::EVENTS)->where('id', $eventId)->value('respondent_id');
+        if ($respondentId === null) {
+            return 'not_found';
+        }
+        $set = ['reviewed_at' => CintRespondentOutcomeService::micro(CintClock::sql($now !== null ? $now : time())),
+            'reviewed_by' => $operatorId, 'review_resolution' => $resolution, 'review_note' => $note];
+        try {
+            return DB::transaction(function () use ($eventId, $respondentId, $set) {
+                $event = $this->lockReview($eventId, $respondentId);
+                $from = $event ? (int) $event->review_status : CintRespondentOutcomeService::REVIEW_NONE;
+                if ($from === CintRespondentOutcomeService::REVIEW_NONE) {
+                    return 'not_found';
+                }
+                if ($from !== CintRespondentOutcomeService::REVIEW_OPEN) {
+                    return $from === CintRespondentOutcomeService::REVIEW_SCHEDULED ? 'scheduled' : 'already_closed';
+                }
+                if ($set['review_resolution'] === self::RESOLUTION_ALREADY_CREDITED && ($event->invite_id === null
+                    || (int) DB::table('cint_exchange_invites')->where('id', $event->invite_id)->value('credit_status') !== CintRewardService::STATUS_CREDITED)) {
+                    return 'not_credited';
+                }
+
+                return $this->changeReview($eventId, $respondentId, $from, CintRespondentOutcomeService::REVIEW_RESOLVED, $set['reviewed_at'], $set)
+                    ? 'closed' : 'already_closed';
+            }, self::ATTEMPTS);
+        } catch (\Throwable $e) {
+            self::log('error', 'Respondent Outcomes: verifica non chiusa', ['event_id' => $eventId] + self::errorContext($e));
+
+            return 'failed';
+        }
+    }
+
+    /** Nota della chiusura: almeno un carattere visibile, UTF-8 valido, entro la colonna. */
+    public static function validNote(string $note): bool
+    {
+        return preg_match('/[^\s\p{Z}\p{C}]/u', $note) === 1 && mb_strlen(trim($note)) <= self::NOTE_MAX;
+    }
+
     /*
     |--------------------------------------------------------------------------
     | Dentro la transazione
@@ -263,12 +329,7 @@ class CintRespondentOutcomeStore
 
     private function processDueReview(int $eventId, string $respondentId, int $now)
     {
-        // stesso ordine di lock del salvataggio: prima la sessione, poi l'evento
-        if (!$this->lockSession($respondentId)) {
-            throw new \RuntimeException('evento senza la riga della sessione');
-        }
-        $event = DB::table(self::EVENTS)->where('id', $eventId)->lockForUpdate()
-            ->first(['invite_id', 'review_type', 'review_status', 'review_due_at']);
+        $event = $this->lockReview($eventId, $respondentId);
         if (!$event) {
             return null;
         }
@@ -280,12 +341,28 @@ class CintRespondentOutcomeStore
             return null;
         }
         $at = CintRespondentOutcomeService::micro(CintClock::sql($now));
-        $set = ['review_status' => $to];
-        if ($to === CintRespondentOutcomeService::REVIEW_AUTO_CLOSED) {
-            $set += ['reviewed_at' => $at, 'review_resolution' => self::RESOLUTION_REDIRECT];
+        $set = $to === CintRespondentOutcomeService::REVIEW_AUTO_CLOSED
+            ? ['reviewed_at' => $at, 'review_resolution' => self::RESOLUTION_REDIRECT] : [];
+
+        return $this->changeReview($eventId, $respondentId, $from, $to, $at, $set) ? $to : null;
+    }
+
+    /** Stesso ordine di lock del salvataggio: prima la sessione, poi l'evento. */
+    private function lockReview(int $eventId, string $respondentId)
+    {
+        if (!$this->lockSession($respondentId)) {
+            throw new \RuntimeException('evento senza la riga della sessione');
         }
-        if (DB::table(self::EVENTS)->where('id', $eventId)->where('review_status', $from)->update($set) !== 1) {
-            return null;
+
+        return DB::table(self::EVENTS)->where('id', $eventId)->lockForUpdate()
+            ->first(['invite_id', 'review_type', 'review_status', 'review_due_at']);
+    }
+
+    /** Cambio di stato condizionato a quello letto, con il contatore degli irrisolti. @return bool false se gia' cambiato */
+    private function changeReview(int $eventId, string $respondentId, int $from, int $to, string $at, array $set): bool
+    {
+        if (DB::table(self::EVENTS)->where('id', $eventId)->where('review_status', $from)->update(['review_status' => $to] + $set) !== 1) {
+            return false;
         }
         $delta = CintRespondentOutcomeService::unresolvedDelta($from, $to);
         if ($delta !== 0) {
@@ -294,7 +371,7 @@ class CintRespondentOutcomeStore
                 . ', updated_at = GREATEST(updated_at, ?) WHERE respondent_id = ?', [$at, $respondentId]);
         }
 
-        return $to;
+        return true;
     }
 
     private function lockSession(string $respondentId)

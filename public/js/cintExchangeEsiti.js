@@ -48,8 +48,10 @@
             }
             return res.json().catch(function () { return {}; }).then(function (json) {
                 if (!res.ok) {
-                    throw new Error((res.status === 404 || res.status === 503) && json.message
+                    var e = new Error([403, 404, 409, 422, 503].indexOf(res.status) !== -1 && json.message
                         ? json.message : 'Il CMS non ha completato la richiesta (HTTP ' + res.status + ').');
+                    e.status = res.status;
+                    throw e;
                 }
                 return json;
             });
@@ -208,19 +210,69 @@
         }
         var btn = e.target.closest('[data-cxe-detail]');
         if (btn) {
-            detail(btn.getAttribute('data-cxe-detail'));
+            detail(btn.getAttribute('data-cxe-detail'), { close: btn.hasAttribute('data-cxe-close') });
         }
     });
 
-    function detail(eventId) {
+    // ---------------- chiusura di una verifica ----------------
+    document.getElementById('cxeModalBody').addEventListener('submit', function (e) {
+        var f = e.target.closest('[data-cxe-close-form]');
+        if (!f) {
+            return;
+        }
+        e.preventDefault();
+        var button = f.querySelector('[type="submit"]');
+        var box = f.querySelector('[data-cxe-close-error]');
+        if (button.disabled) {
+            return;
+        }
+        var id = f.getAttribute('data-cxe-close-form');
+        var opened = detailSeq;
+        button.disabled = true;
+        box.textContent = '';
+        request(cfg.reviewUrl + '/' + encodeURIComponent(id) + '/chiudi', {
+            method: 'POST',
+            headers: { 'X-CSRF-TOKEN': cfg.csrf, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ motivazione: f.elements.motivazione.value, nota: f.elements.nota.value })
+        }).then(function (r) {
+            return { ok: true, message: r.message };
+        }, function (err) {
+            if (err.status === 409) {   // caso cambiato nel frattempo: si mostra lo stato attuale
+                return { ok: false, message: err.message };
+            }
+            button.disabled = false;
+            box.textContent = err.message;
+        }).then(function (notice) {
+            if (!notice) {
+                return;
+            }
+            load();
+            if (opened === detailSeq) {   // nel frattempo non e' stato aperto un altro dettaglio
+                detail(id, { notice: notice });
+            }
+        });
+    });
+
+    document.getElementById('cxeModal').addEventListener('hidden.bs.modal', function () { detailSeq++; });
+
+    function detail(eventId, opts) {
+        opts = opts || {};
         var modalEl = document.getElementById('cxeModal');
         var body = document.getElementById('cxeModalBody');
         var current = ++detailSeq;
         body.innerHTML = '<div class="cxo-loading"><i class="bi bi-arrow-repeat"></i> Caricamento…</div>';
         bootstrap.Modal.getOrCreateInstance(modalEl).show();
         request(cfg.detailUrl + '/' + encodeURIComponent(eventId)).then(function (r) {
-            if (current === detailSeq) {
-                body.innerHTML = r.html;
+            if (current !== detailSeq) {
+                return;
+            }
+            var n = opts.notice;
+            body.innerHTML = (n ? '<div class="cxb-feedback cxb-feedback--' + (n.ok ? 'ok' : 'error') + '" role="status">' + esc(n.message) + '</div>' : '') + r.html;
+            var box = opts.close && body.querySelector('[data-cxe-close-box="' + eventId + '"]');
+            if (box) {
+                box.open = true;
+                box.scrollIntoView({ block: 'center' });
+                box.querySelector('select').focus();
             }
         }).catch(function (e) {
             if (current === detailSeq) {

@@ -140,7 +140,7 @@
             </div>
         </div>
         <p class="cxo-note cxe-readonly" data-cxe-only="verifiche" @if($tab !== 'verifiche') hidden @endif>
-            <i class="bi bi-info-circle"></i> Sezione di sola consultazione: accrediti, storni e chiusura dei casi non sono ancora disponibili.
+            <i class="bi bi-info-circle"></i> {{ $canClose ? 'Puoi chiudere i casi da verificare. La chiusura non modifica i Bytes: accrediti e storni non sono ancora disponibili.' : 'Sola consultazione: il tuo ruolo non consente di chiudere le verifiche.' }}
         </p>
     </section>
 
@@ -171,6 +171,7 @@
         dataUrl: @json(route('cintExchange.esiti.dati')),
         overdueUrl: @json(route('cintExchange.esiti.scadute')),
         detailUrl: @json(url('/cintExchange/esiti/comunicazioni')),
+        reviewUrl: @json(url('/cintExchange/esiti/verifiche')),
         pageUrl: @json(route('cintExchange.esiti')),
         csrf: @json(csrf_token())
     };

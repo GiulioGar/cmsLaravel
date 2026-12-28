@@ -365,6 +365,77 @@ class CintRespondentOutcomeStoreTest extends TestCase
         $this->assertCoherent();
     }
 
+    // ------------------------------------------------------------------ chiusura manuale
+
+    public function test_chiusura_manuale_una_sola_volta_senza_toccare_altro()
+    {
+        $id = $this->invite();
+        $store = new CintRespondentOutcomeStore();
+        // S1: completa programmata + rettifica negativa da verificare (due casi irrisolti)
+        $this->store([$this->message($id, ['respondent_id' => 'S1'])]);
+        $negative = $this->message($id, ['respondent_id' => 'S1', 'client_status' => 26, 'last_date' => '2026-12-20T09:00:00.000Z']);
+        $this->store([$negative]);
+        $before = $this->events();
+        $invites = $this->invites();
+        list($scheduled, $open) = [(int) $before[0]->id, (int) $before[1]->id];
+        $this->assertSame(2, (int) $this->sessionRow('S1')->unresolved_review_count);
+
+        $this->assertSame('scheduled', $store->closeReview($scheduled, 7, 'other', 'x', self::NOW + 60));
+        $this->assertSame('not_found', $store->closeReview(999999, 7, 'other', 'x', self::NOW + 60));
+        $this->assertSame('closed', $store->closeReview($open, 7, 'credit_not_due', "  Speeder confermato\nda Cint ", self::NOW + 60));
+        $this->assertSame('already_closed', $store->closeReview($open, 8, 'other', 'altra nota', self::NOW + 90));
+
+        $after = $this->events();
+        $this->assertEquals($before[0], $after[0], 'altro caso invariato');
+        $review = ['review_status' => 3, 'reviewed_at' => CintClock::sql(self::NOW + 60) . '.000000', 'reviewed_by' => 7,
+            'review_resolution' => 'credit_not_due', 'review_note' => "Speeder confermato\nda Cint"];
+        $this->assertEquals(array_merge((array) $before[1], $review), (array) $after[1], 'cambiano solo i campi della chiusura');
+        $this->assertSame(1, (int) $this->sessionRow('S1')->unresolved_review_count);
+        $this->assertSame($invites, $this->invites());
+        $this->assertCoherent();
+
+        // nuovo invio dello stesso messaggio: il caso resta chiuso
+        $this->store([$negative]);
+        $this->assertSame(3, (int) $this->events()[1]->review_status);
+        $this->assertSame(1, (int) $this->sessionRow('S1')->unresolved_review_count);
+
+        foreach ([[0, 'other', 'x'], [7, 'redirect_credited', 'x'], [7, 'other', " \n "], [7, 'other', "\u{00A0}\u{200B}"], [7, 'other', str_repeat('è', 1001)]] as $bad) {
+            try {
+                $store->closeReview($open, ...$bad);
+                $this->fail('dati non validi accettati: ' . json_encode($bad));
+            } catch (\InvalidArgumentException $e) {
+                $this->addToAssertionCount(1);
+            }
+        }
+    }
+
+    public function test_accredito_gia_effettuato_solo_se_accreditato()
+    {
+        $id = $this->invite();
+        $store = new CintRespondentOutcomeStore();
+        $this->store([$this->message($id, ['respondent_id' => 'S1', 'client_status' => 26])]);
+        $event = (int) $this->events()[0]->id;
+        $before = $this->events();
+        foreach ([0, 1, 3] as $status) {
+            DB::table('cint_exchange_invites')->where('id', $id)->update(['credit_status' => $status]);
+            $this->assertSame('not_credited', $store->closeReview($event, 7, 'credit_already_done', 'x'), "credit_status $status");
+        }
+        $this->assertEquals($before, $this->events());
+        DB::table('cint_exchange_invites')->where('id', $id)->update(['credit_status' => 2]);
+        $this->assertSame('closed', $store->closeReview($event, 7, 'credit_already_done', 'x'));
+        $this->assertCoherent();
+    }
+
+    public function test_chiusura_annullata_se_il_contatore_non_si_aggiorna()
+    {
+        $id = $this->invite();
+        $this->store([$this->message($id, ['respondent_id' => 'S1']), $this->message($id, ['respondent_id' => 'S1', 'client_status' => 26, 'last_date' => '2026-12-20T09:00:00.000Z'])]);
+        $before = $this->events();
+        DB::table('cint_exchange_sessions')->update(['unresolved_review_count' => 0]);   // incoerente: 0 - 1 non ammesso
+        $this->assertSame('failed', (new CintRespondentOutcomeStore())->closeReview((int) $before[1]->id, 7, 'other', 'x'));
+        $this->assertEquals($before, $this->events(), 'transazione annullata per intero');
+    }
+
     // ------------------------------------------------------------------ concorrenza (processi separati)
 
     private function runWorkers(array $jobs): array
@@ -421,6 +492,29 @@ class CintRespondentOutcomeStoreTest extends TestCase
         $this->assertSame(120, (int) DB::table('cint_exchange_outcome_events')->sum('receive_count'));
         $this->assertSame([10, 70], [DB::table('cint_exchange_sessions')->count(), (int) DB::table('cint_exchange_sessions')->sum('event_count')]);
         $this->assertSame(10, DB::table('cint_exchange_outcome_events')->where('event', 'new')->count(), 'un solo primo messaggio per sessione');
+        $this->assertCoherent();
+    }
+
+    public function test_concorrenza_chiusure_dello_stesso_caso()
+    {
+        $id = $this->invite();
+        $this->store([$this->message($id, ['respondent_id' => 'S1'])]);
+        $this->store([$this->message($id, ['respondent_id' => 'S1', 'client_status' => 26, 'last_date' => '2026-12-20T09:00:00.000Z'])]);
+        $event = (int) $this->events()[1]->id;
+        $jobs = [['store', [json_encode($this->message($id, ['respondent_id' => 'S1', 'client_status' => 28, 'last_date' => '2026-12-21T09:00:00.000Z']))]]];
+        for ($operator = 1; $operator <= 5; $operator++) {
+            $jobs[] = ['close', "$event:$operator"];
+        }
+        $results = [];
+        foreach ($this->runWorkers($jobs) as $r) {
+            if (!isset($r['ok'])) {
+                $results[key($r)] = current($r);
+            }
+        }
+        $this->assertEquals(['closed' => 1, 'already_closed' => 4], array_count_values($results));
+        $winner = array_search('closed', $results, true);
+        $row = $this->events()[1];
+        $this->assertSame([3, $winner, "nota di $winner"], [(int) $row->review_status, (int) $row->reviewed_by, $row->review_note]);
         $this->assertCoherent();
     }
 

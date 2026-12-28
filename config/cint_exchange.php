@@ -141,6 +141,9 @@ return [
         'key_retention'        => 90000,
     ],
 
+    // ruoli di t_users.roles che possono chiudere le verifiche manuali, separati da virgola (vuoto = nessuno)
+    'review_close_roles' => 'admin',
+
     /*
     | Ponte dei redirect: gli script pubblici su cint.millebytes.com inoltrano al CMS, in POST HTTPS,
     | l'URL originale del redirect firmato con HMAC-SHA256 (RedirectBridgeAuthenticator).

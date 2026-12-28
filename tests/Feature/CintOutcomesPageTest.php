@@ -45,6 +45,9 @@ class CintOutcomesPageTest extends TestCase
             require_once base_path("database/migrations/$file.php");
             (new $class())->up();
         }
+        DB::statement('CREATE TABLE t_users (id INT(11) NOT NULL AUTO_INCREMENT PRIMARY KEY, name VARCHAR(50) NOT NULL, password VARCHAR(50) NOT NULL, roles VARCHAR(255) NULL)');
+        DB::table('t_users')->insert([['id' => 1, 'name' => 'mario <b>', 'password' => '', 'roles' => 'admin'], ['id' => 2, 'name' => 'lucia', 'password' => '', 'roles' => 'editor'],
+            ['id' => 3, 'name' => 'nessuno', 'password' => '', 'roles' => null], ['id' => 4, 'name' => 'multi', 'password' => '', 'roles' => 'crm, Admin']]);
         $sql = file_get_contents(base_path('docs/sql/cint_exchange_respondent_outcomes.sql'));
         $this->assertSame(2, preg_match_all('/^CREATE TABLE `millebytesdb`\..*?^  COMMENT=[^;]*;/ms', $sql, $m));
         foreach ($m[0] as $create) {
@@ -144,7 +147,7 @@ class CintOutcomesPageTest extends TestCase
 
     public function test_rotte_protette_e_sola_lettura_tranne_le_scadute()
     {
-        foreach (['cintExchange.esiti' => 'GET', 'cintExchange.esiti.dati' => 'GET', 'cintExchange.esiti.comunicazioni' => 'GET', 'cintExchange.esiti.scadute' => 'POST'] as $name => $method) {
+        foreach (['cintExchange.esiti' => 'GET', 'cintExchange.esiti.dati' => 'GET', 'cintExchange.esiti.comunicazioni' => 'GET', 'cintExchange.esiti.scadute' => 'POST', 'cintExchange.esiti.chiudi' => 'POST'] as $name => $method) {
             $route = Route::getRoutes()->getByName($name);
             $this->assertContains('auth.custom', $route->gatherMiddleware(), $name);
             $this->assertContains('web', $route->gatherMiddleware(), $name . ' (CSRF)');
@@ -153,6 +156,7 @@ class CintOutcomesPageTest extends TestCase
         $this->get('/cintExchange/esiti')->assertRedirect(route('login'));
         $this->getJson(self::DATA)->assertStatus(302);
         $this->post('/cintExchange/esiti/scadute')->assertStatus(302);
+        $this->post('/cintExchange/esiti/verifiche/1/chiudi')->assertRedirect(route('login'));
     }
 
     public function test_pagina_con_schede_e_filtri_dall_indirizzo()
@@ -306,6 +310,91 @@ class CintOutcomesPageTest extends TestCase
         $this->assertContains('SESS-F', $this->cases(['stato' => 'da_verificare']));
         $this->assertSame(0, $this->data([])['counters']['scheduled']);
         $this->assertEquals($invites, DB::table('cint_exchange_invites')->orderBy('id')->get()->all(), 'nessun accredito, storno o esito');
+    }
+
+    // ------------------------------------------------------------------ chiusura manuale
+
+    private function closeAs($userId, int $eventId, array $body)
+    {
+        // come nel login del CMS: in sessione c'e' l'ID
+        return $this->withSession(['user' => $userId])->postJson("/cintExchange/esiti/verifiche/$eventId/chiudi", $body);
+    }
+
+    private function caseId(string $rid): int
+    {
+        return (int) DB::table('cint_exchange_outcome_events')->where('respondent_id', $rid)->where('review_status', '<>', 0)->max('id');
+    }
+
+    public function test_chiusura_solo_per_i_ruoli_autorizzati()
+    {
+        $this->scenario();
+        $id = $this->caseId('SESS-D');
+        $body = ['motivazione' => 'other', 'nota' => 'x'];
+        $before = DB::table('cint_exchange_outcome_events')->get()->all();
+        foreach ([2, 3, 99, 0, 'admin'] as $user) {
+            $this->closeAs($user, $id, $body)->assertForbidden();
+        }
+        config(['cint_exchange.review_close_roles' => '']);
+        $this->closeAs(1, $id, $body)->assertForbidden();
+        config(['cint_exchange.review_close_roles' => 'admin']);
+        $this->assertEquals($before, DB::table('cint_exchange_outcome_events')->get()->all());
+
+        // interfaccia: comandi assenti senza autorizzazione
+        $list = self::DATA . 'scheda=verifiche';
+        $detail = "/cintExchange/esiti/comunicazioni/$id";
+        $this->withSession(['user' => 2]);
+        $this->assertStringNotContainsString('data-cxe-close', $this->getJson($list)['html']);
+        $this->assertStringNotContainsString('data-cxe-close-form', $this->getJson($detail)['html']);
+        $this->withSession(['user' => 1]);
+        $this->assertSame(2, substr_count($this->getJson($list)['html'], 'data-cxe-close '), 'solo i casi da verificare, non quello in attesa');
+        $this->assertStringContainsString("data-cxe-close-form=\"$id\"", $this->getJson($detail)['html']);
+
+        // ruolo riletto a ogni richiesta, non dalla sessione
+        DB::table('t_users')->where('id', 1)->update(['roles' => 'editor']);
+        $this->closeAs(1, $id, $body)->assertForbidden();
+        $this->closeAs(4, $id, $body)->assertOk();
+    }
+
+    public function test_chiusura_registrata_e_mostrata()
+    {
+        $this->scenario();
+        $id = $this->caseId('SESS-D');
+        $invites = DB::table('cint_exchange_invites')->orderBy('id')->get()->all();
+        $events = DB::table('cint_exchange_outcome_events')->count();
+
+        foreach ([[], ['motivazione' => 'other'], ['motivazione' => 'other', 'nota' => '   '], ['motivazione' => 'inventata', 'nota' => 'x'], ['motivazione' => 'redirect_credited', 'nota' => 'x'],
+            ['motivazione' => ['other'], 'nota' => 'x'], ['motivazione' => 'other', 'nota' => ['x']], ['motivazione' => 'other', 'nota' => str_repeat('a', 1001)]] as $bad) {
+            $this->closeAs(1, $id, $bad)->assertStatus(422)->assertJsonStructure(['message']);
+        }
+        $this->closeAs(1, $this->caseId('SESS-B'), ['motivazione' => 'other', 'nota' => 'x'])->assertStatus(409);   // in attesa del redirect
+        $this->closeAs(1, (int) DB::table('cint_exchange_outcome_events')->where('review_status', 0)->value('id'), ['motivazione' => 'other', 'nota' => 'x'])->assertNotFound();
+        $this->closeAs(1, 999999, ['motivazione' => 'other', 'nota' => 'x'])->assertNotFound();
+        $this->closeAs(1, $this->caseId('SESS-C'), ['motivazione' => 'credit_already_done', 'nota' => 'x'])->assertStatus(422);
+        $option = '~value="credit_already_done"\s+disabled~';
+        $this->assertMatchesRegularExpression($option, $this->getJson('/cintExchange/esiti/comunicazioni/' . $this->caseId('SESS-C'))['html']);
+        $this->assertDoesNotMatchRegularExpression($option, $this->getJson("/cintExchange/esiti/comunicazioni/$id")['html']);
+        $this->assertSame(2, $this->data([])['counters']['open']);
+
+        $this->closeAs(1, $id, ['motivazione' => 'credit_not_due', 'nota' => 'Verificato <script>'])->assertOk();
+        $this->closeAs(4, $id, ['motivazione' => 'other', 'nota' => 'seconda'])->assertStatus(409);
+
+        $row = DB::table('cint_exchange_outcome_events')->where('id', $id)->first();
+        $this->assertSame([3, 1, 'credit_not_due', 'Verificato <script>'], [(int) $row->review_status, (int) $row->reviewed_by, $row->review_resolution, $row->review_note]);
+        $this->assertEqualsWithDelta(time(), strtotime($row->reviewed_at . ' UTC'), 30);
+        $this->assertSame(0, (int) DB::table('cint_exchange_sessions')->where('respondent_id', 'SESS-D')->value('unresolved_review_count'));
+        $this->assertSame(1, $this->data([])['counters']['open']);
+        $this->assertSame($events, DB::table('cint_exchange_outcome_events')->count());
+        $this->assertEquals($invites, DB::table('cint_exchange_invites')->orderBy('id')->get()->all(), 'nessun accredito o storno');
+
+        $this->assertSame(['SESS-D'], $this->cases(['stato' => 'chiusi']));
+        $list = $this->data(['scheda' => 'verifiche', 'stato' => 'chiusi'])['html'];
+        $detail = $this->asUser()->getJson("/cintExchange/esiti/comunicazioni/$id")['html'];
+        foreach ([$list, $detail] as $html) {
+            $this->assertStringContainsString('Accredito non dovuto', $html);
+            $this->assertStringContainsString('mario &lt;b&gt;', $html);
+        }
+        $this->assertStringContainsString('Verificato &lt;script&gt;', $detail);
+        $this->assertStringNotContainsString('data-cxe-close-form', $detail);
     }
 
     // ------------------------------------------------------------------ dettaglio ed errori

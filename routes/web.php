@@ -202,11 +202,13 @@ Route::middleware(['auth.custom'])->group(function () {
         // simulazione del campione: solo lettura, calcolata su richiesta (max 20 al minuto)
         Route::get('/cintExchange/opportunita/{surveyId}/campione', [\App\Http\Controllers\CintExchangeController::class, 'opportunitaCampione'])
             ->where('surveyId', '[0-9]{1,18}')->middleware('throttle:20,1')->name('cintExchange.opportunita.campione');
-        // esiti Respondent Outcomes e verifiche: consultazione; la sola scrittura e' il passaggio di stato delle verifiche scadute
+        // esiti Respondent Outcomes e verifiche: consultazione, verifiche scadute e chiusura manuale dei casi (ruoli autorizzati)
         Route::get('/cintExchange/esiti', [\App\Http\Controllers\CintExchangeOutcomesController::class, 'index'])->name('cintExchange.esiti');
         Route::get('/cintExchange/esiti/dati', [\App\Http\Controllers\CintExchangeOutcomesController::class, 'data'])->name('cintExchange.esiti.dati');
         Route::post('/cintExchange/esiti/scadute', [\App\Http\Controllers\CintExchangeOutcomesController::class, 'overdue'])
             ->middleware('throttle:60,1')->name('cintExchange.esiti.scadute');
+        Route::post('/cintExchange/esiti/verifiche/{eventId}/chiudi', [\App\Http\Controllers\CintExchangeOutcomesController::class, 'close'])
+            ->where('eventId', '[0-9]{1,18}')->middleware('throttle:30,1')->name('cintExchange.esiti.chiudi');
         Route::get('/cintExchange/esiti/comunicazioni/{eventId}', [\App\Http\Controllers\CintExchangeOutcomesController::class, 'detail'])
             ->where('eventId', '[0-9]{1,18}')->name('cintExchange.esiti.comunicazioni');
         Route::get('/cintExchange/configurazione', [\App\Http\Controllers\CintExchangeController::class, 'configurazione'])->name('cintExchange.configurazione');

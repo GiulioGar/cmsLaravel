@@ -3,6 +3,7 @@
     $browser = \App\Services\CintExchange\CintOutcomeBrowser::class;
     $clock = \App\Services\CintExchange\CintClock::class;
     $s = $d['session'];
+    $store = \App\Services\CintExchange\CintRespondentOutcomeStore::class;
 @endphp
 <div class="cxo-box">
     <h4><i class="bi bi-person-badge"></i> Sessione</h4>
@@ -40,6 +41,31 @@
                             <span class="cx-pill cxo-pill-xs cx-pill--{{ $state[1] }}">{{ $state[0] }}</span>
                             @if((int) $e->review_status === 1) fino al {{ $clock::display($e->review_due_at) }}@elseif($e->reviewed_at) il {{ $clock::display($e->reviewed_at) }}@endif
                         </p>
+                        @if((int) $e->review_status === 3)
+                            <p>Motivazione: <strong>{{ $store::RESOLUTIONS[$e->review_resolution] ?? $e->review_resolution }}</strong> · chiusa da {{ $e->operator_name ?: 'operatore ' . $e->reviewed_by }}</p>
+                            <p class="cxe-review-note">{{ $e->review_note }}</p>
+                        @elseif($canClose && (int) $e->review_status === 2)
+                            <details class="cxe-close" data-cxe-close-box="{{ $e->id }}">
+                                <summary>Chiudi verifica</summary>
+                                <form data-cxe-close-form="{{ $e->id }}" autocomplete="off">
+                                    <label for="cxeReason{{ $e->id }}">Motivazione</label>
+                                    <select id="cxeReason{{ $e->id }}" name="motivazione" class="form-select" required>
+                                        <option value="">Scegli una motivazione</option>
+                                        @foreach($store::RESOLUTIONS as $k => $label)
+                                            @php $off = $k === $store::RESOLUTION_ALREADY_CREDITED && (int) $e->credit_status !== 2; @endphp
+                                            <option value="{{ $k }}" @if($off) disabled @endif>{{ $label }}{{ $off ? ' (Bytes non accreditati)' : '' }}</option>
+                                        @endforeach
+                                    </select>
+                                    <label for="cxeNote{{ $e->id }}">Nota (obbligatoria)</label>
+                                    <textarea id="cxeNote{{ $e->id }}" name="nota" class="form-control" rows="3" maxlength="{{ $store::NOTE_MAX }}" required></textarea>
+                                    <div class="cx-field-error" data-cxe-close-error role="alert"></div>
+                                    <div class="cxe-close-foot">
+                                        <button type="submit" class="cx-btn cx-btn--inline"><i class="bi bi-check2-square"></i> Chiudi verifica</button>
+                                        <span>La chiusura è definitiva e non modifica i Bytes.</span>
+                                    </div>
+                                </form>
+                            </details>
+                        @endif
                     @endif
                     <small>
                         Ultima attività dell'iscritto: {{ $e->last_date ? $clock::display($e->last_date, 'd/m/Y H:i:s') : 'non indicata' }}

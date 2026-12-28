@@ -2,6 +2,7 @@
 @php
     $browser = \App\Services\CintExchange\CintOutcomeBrowser::class;
     $clock = \App\Services\CintExchange\CintClock::class;
+    $resolutions = \App\Services\CintExchange\CintRespondentOutcomeStore::RESOLUTIONS;
 @endphp
 @if(!count($page->items()))
     <div class="cx-section">
@@ -43,6 +44,7 @@
                             <td class="cxe-state">
                                 <span class="cx-pill cxo-pill-xs cx-pill--{{ $state[1] }}">{{ $state[0] }}</span>
                                 @if((int) $r->review_status === 1)<small>fino alle {{ $clock::display($r->review_due_at, 'H:i') }}</small>@endif
+                                @if((int) $r->review_status === 3)<small>{{ $resolutions[$r->review_resolution] ?? $r->review_resolution }}</small><small>{{ $r->operator_name ?: 'operatore ' . $r->reviewed_by }}, {{ $clock::display($r->reviewed_at) }}</small>@endif
                             </td>
                             <td class="cxs-survey">@include('partials.cint-outcome-cell', ['cell' => 'survey'])</td>
                             <td>@include('partials.cint-outcome-cell', ['cell' => 'uid'])</td>
@@ -50,7 +52,11 @@
                             <td>@include('partials.cint-outcome-cell', ['cell' => 'local'])</td>
                             <td class="text-end cxo-num">@include('partials.cint-outcome-cell', ['cell' => 'bytes'])</td>
                             <td class="cxo-num">{{ $clock::display($r->received_at, 'd/m/Y') }}<small>{{ $clock::display($r->received_at, 'H:i') }}</small></td>
-                            <td class="text-end">
+                            <td class="text-end cxe-actions">
+                                @if($canClose && (int) $r->review_status === 2)
+                                    <button type="button" class="cxo-btn-icon" data-cxe-detail="{{ $r->id }}" data-cxe-close title="Chiudi verifica"
+                                            aria-label="Chiudi la verifica del caso {{ $r->id }}"><i class="bi bi-check2-square"></i></button>
+                                @endif
                                 <button type="button" class="cxo-btn-icon" data-cxe-detail="{{ $r->id }}" title="Comunicazioni ricevute"
                                         aria-label="Comunicazioni ricevute per il caso {{ $r->id }}"><i class="bi bi-layout-text-sidebar-reverse"></i></button>
                             </td>

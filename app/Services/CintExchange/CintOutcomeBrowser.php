@@ -49,7 +49,7 @@ class CintOutcomeBrowser
     const REVIEW_STATUS_LABELS = [
         Outcomes::REVIEW_SCHEDULED   => ['In attesa del redirect', 'todo'],
         Outcomes::REVIEW_OPEN        => ['Da verificare', 'ko'],
-        Outcomes::REVIEW_RESOLVED    => ['Verificato', 'ok'],
+        Outcomes::REVIEW_RESOLVED    => ['Chiuso dall\'operatore', 'ok'],
         Outcomes::REVIEW_AUTO_CLOSED => ['Chiuso: accreditato dal redirect', 'ok'],
     ];
 
@@ -129,7 +129,8 @@ class CintOutcomeBrowser
         }
 
         return $this->page($query, $f, 'e.received_at', 'e.id', function ($q) {
-            return $this->withSurveyAndBytes($q, 'e')->select([
+            return $this->withSurveyAndBytes($q, 'e')->leftJoin('t_users as u', 'u.id', '=', 'e.reviewed_by')->select([
+                'e.reviewed_by', 'e.review_resolution', 'u.name as operator_name',
                 'e.id', 'e.respondent_id', 'e.survey_id', 'e.identity_status', 'e.category', 'e.marketplace_status', 'e.client_status',
                 'e.reconciliation_reason', 'e.received_at', 'e.review_type', 'e.review_status', 'e.review_due_at', 'e.reviewed_at',
                 'i.user_id', 'i.outcome as local_outcome', 'i.credit_status', 'bs.incentive_bytes', 'sv.survey_name', 'sv.account_name',
@@ -186,13 +187,14 @@ class CintOutcomeBrowser
         if (!$session) {
             return null;
         }
-        $events = DB::table('cint_exchange_outcome_events')->where('respondent_id', $event->respondent_id);
+        $events = DB::table('cint_exchange_outcome_events as e')->where('e.respondent_id', $event->respondent_id);
 
         return [
             'session' => $session,
             'total'   => (clone $events)->count(),
-            'events'  => $events->orderByDesc('id')->limit(self::MAX_DETAIL_EVENTS)->get([
-                'id', 'received_at', 'last_received_at', 'receive_count', 'identity_status', 'marketplace_status', 'client_status', 'category',
+            'events'  => $events->leftJoin('t_users as u', 'u.id', '=', 'e.reviewed_by')
+                ->leftJoin('cint_exchange_invites as i', 'i.id', '=', 'e.invite_id')->orderByDesc('e.id')->limit(self::MAX_DETAIL_EVENTS)->get([
+                'e.id', 'i.credit_status', 'reviewed_by', 'review_resolution', 'review_note', 'u.name as operator_name', 'received_at', 'last_received_at', 'receive_count', 'identity_status', 'marketplace_status', 'client_status', 'category',
                 'last_date', 'revenue_value', 'revenue_currency', 'event', 'out_of_order', 'reconciliation', 'reconciliation_reason',
                 'review_type', 'review_status', 'review_due_at', 'reviewed_at',
             ])->all(),
