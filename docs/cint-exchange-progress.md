@@ -1,5 +1,7 @@
 # Cint Exchange — stato di avanzamento
 
+**Collaudo e pubblicazione (28/12/2026): `docs/cint-exchange-collaudo.md`**, con impedimenti e query di controllo.
+
 Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_invites`, nuovo SQL di produzione). Documento per riprendere il lavoro senza ripetere le analisi.
 
 > **Stato.** I campioni si **preparano e si prenotano** (tabelle Cint, solo in locale), ma **nessun invito parte**:
@@ -346,7 +348,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 - **eccezione (28/12/2026)**: un esito finale non completo senza identificazione certa apre un `reversal_review` se i messaggi precedenti della stessa sessione erano associati con certezza
   a un solo invito e questo ha `credit_status` 2 (`withCreditedHistory()`, `creditedHistory()`). Il messaggio resta non identificato (`invite_id` NULL); PID, MID e `claimed_invite_id` non si usano.
   L'associazione storica si legge dal registro solo per il dettaglio ("Associazione precedente"). Esclusa del tutto se la sessione contiene un messaggio 236/237, anche arrivato dopo il caso.
-  Se l'accredito arriva dopo la rettifica non identificata, nessun caso si apre;
+  Se l'accredito arriva dopo la rettifica non identificata, nessun caso si apre: **caso C1 da verificare nel collaudo** (`docs/cint-exchange-collaudo.md`, 7.3 e query V6);
 - un nuovo messaggio non fa mai scomparire un caso irrisolto: niente stato "sostituito"; unica transizione automatica `dueReviewStatus()` (completa programmata scaduta → chiusa o da verificare);
 - payload: solo `PAYLOAD_FIELDS` + `pid_present` (nessun PID, user_id, email, campi ignoti);
 - nessun accredito o storno automatico; `record_outcome` resta una proposta (outcome scrivibile solo se NULL).
