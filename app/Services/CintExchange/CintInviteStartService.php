@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
  * check(): sola lettura, nessuna chiamata a Cint. Verifica nell'ordine:
  *   1. token valido (firma, invito esistente)                                  -> invalid
  *   2. invito inviato (sent_at e campione in stato "inviato")                  -> invalid
- *   3. nessun esito registrato                                                 -> used
+ *   3. nessun esito registrato e nessun accredito iniziato (anche manuale)     -> used
  *   4. entro la validita' dall'invio (cint_exchange.start.invite_valid_hours)  -> expired
  *   5. iscritto idoneo: attivo, confermato, maggiorenne, email utilizzabile    -> unavailable
  *   6. survey disponibile nel Feed (cint_exchange_surveys): live, campionabile
@@ -163,6 +163,10 @@ class CintInviteStartService
         // 3. gia' utilizzato
         if ($invite->outcome !== null) {
             return $res(self::USED, 'outcome_recorded');
+        }
+        // accreditato a mano senza redirect: l'esito resta NULL, ma l'invito non e' piu' utilizzabile
+        if ((int) $invite->credit_status !== CintRewardService::STATUS_NONE || $invite->history_id !== null || $invite->credited_at !== null) {
+            return $res(self::USED, 'credit_recorded');
         }
         // 4. scaduto
         if ($now - $sentAt > $this->validHours * 3600) {

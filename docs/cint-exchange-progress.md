@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (532 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (552 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -142,7 +142,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
   `credit_status` (0 non accreditato, 1 in elaborazione, 2 accreditato, 3 da verificare), `credit_started_at`, `credited_at`,
   `history_id` UNIQUE, indice `cx_invites_credit_status (credit_status, credit_started_at)`.
   Verifica in produzione, sola lettura: `tests/cintExchange/check_credit_columns_2026_12_17.sql`.
-- Si accredita solo un invito inviato con `outcome = 2` (completa già verificata da chi registra l'esito), con i Bytes di
+- `credit()` accredita solo un invito inviato con `outcome = 2` (completa già verificata da chi registra l'esito), con i Bytes di
   `cint_sample_batch_surveys.incentive_bytes` del suo batch. Mai `t_respint`, mai le tabelle Cint legacy.
 - Utente bannato (`t_user_info.active = 8`) o incentivo non configurato per (batch, survey), 18/12: nessun Byte, l'invito passa da 0 a 3 (da verificare) con un UPDATE condizionale. Incentivo configurato a 0: nessuna scrittura.
 - Un nuovo tentativo di accredito parte solo con `credit_status = 0`: 1, 2 e 3 non incrementano mai il saldo.
@@ -400,8 +400,27 @@ tutte le date DATETIME(6), normalizzate dal servizio come 'Y-m-d H:i:s.uuuuuu' U
   - Autorizzazione (`CintReviewPermission`): ruolo in `t_users.roles` riletto dal database a ogni richiesta, elenco in config `review_close_roles` (solo `admin`, confermato); altrimenti 403.
     È il primo controllo dei ruoli nel CMS: le altre pagine verificano solo il login.
   - "Accredito già effettuato" è ammessa solo se l'invito del caso ha `credit_status` 2 (riletto nella transazione); altrimenti 422.
+- **Autorizza accredito (28/12/2026), DISABILITATO**: `CintManualCreditService::ENABLED = false` (costante nel codice, nessun interruttore da config, .env o richiesta;
+  si apre solo dopo il collaudo e con autorizzazione esplicita). `POST /cintExchange/esiti/verifiche/{eventId}/accredita` → `CintManualCreditService`, solo `complete_review` e `credit_review` da verificare (stato 2).
+  - Solo `admin` (costante `CintReviewPermission::CREDIT_ROLES`, non da configurazione), `conferma: true` e nota obbligatorie.
+  - Condizioni (`check()`): invito inviato e identificato con certezza nel caso e nell'ultimo messaggio della sessione; ultimo messaggio = completa finale e non fuori ordine;
+    `credit_status` 0 senza `history_id`/`credited_at`; `incentive_bytes` > 0 nel campione; iscritto esistente e non bannato; per `complete_review` nessun esito da redirect, oppure completa registrata dal redirect e mai accreditata.
+  - Saldo, storico e stati solo da `CintRewardService::creditAuthorized()`: stesso codice di `credit()`, ma l'esito dell'invito è quello letto nelle verifiche
+    (`outcome <=> ?` nell'acquisizione) e **non viene mai scritto**. Una completa senza redirect accreditata a mano ha quindi `outcome` NULL e `credit_status` 2
+    (non conta in `completes_recorded` di `InviteHistoryLoader`).
+  - Tracciabilità: `recordAuthorization()` salva operatore, data e nota (massimo 500 caratteri) sul caso ancora in stato 2, con `review_resolution = credit_authorized`, **prima** dell'accredito;
+    se non riesce, niente accredito. Si toglie solo se è certo che non è stato accreditato nulla. Una chiusura manuale successiva (nota massimo 400) conserva in `review_note` autorizzazione e chiusura.
+  - Il caso si chiude (`credit_authorized`) solo dopo `RESULT_CREDITED` e rileggendo `credit_status` 2. Chiusura fallita: caso aperto, chiudibile con "Accredito già effettuato".
+    Stati 1, 2, 3: sempre rifiutati, nessun nuovo tentativo.
+  - Concorrenza: `GET_LOCK` per caso (`withReviewLock`, anche in "Chiudi verifica") + acquisizione 0→1 dell'invito, che esclude anche i redirect contemporanei.
+  - `start.php`: `CintInviteStartService` risponde `used` anche con un accredito iniziato o concluso (`credit_recorded`); prima guardava solo l'esito.
+  - Rettifiche negative: l'acquisizione 0→1 richiede, nella stessa istruzione, che la sessione sia ancora completa e che il suo ultimo messaggio sia quello verificato
+    (attende anche un webhook in corso di salvataggio). Quelle successive aprono `reversal_review`, nessuno storno.
+  - **Limite aperto**: una rettifica senza identificazione certa (PID o MID mancanti o diversi) segue la regola confermata `stats_only` e non apre un caso, anche se la sessione era stata accreditata.
+  - Blocchi invariati: `SIGNATURE_SCHEME_CONFIRMED` false, ponte non pubblicato, nessuna sottoscrizione.
+  - Test: `tests/Feature/CintManualCreditTest.php` (19, con `credit_worker.php`).
 - Fase successiva (solo su richiesta): pubblicazione del ponte; comando per la sottoscrizione `POST /supply/respondent-outcomes/v2/subscriptions/{supplier-code}`
-  (solo a mano, filtro con client 26, 28, 38); «Autorizza accredito».
+  (solo a mano, filtro con client 26, 28, 38); storni.
 
 ### Prossimo sviluppo
 1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash

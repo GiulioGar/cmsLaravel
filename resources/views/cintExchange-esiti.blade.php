@@ -140,7 +140,7 @@
             </div>
         </div>
         <p class="cxo-note cxe-readonly" data-cxe-only="verifiche" @if($tab !== 'verifiche') hidden @endif>
-            <i class="bi bi-info-circle"></i> {{ $canClose ? 'Puoi chiudere i casi da verificare. La chiusura non modifica i Bytes: accrediti e storni non sono ancora disponibili.' : 'Sola consultazione: il tuo ruolo non consente di chiudere le verifiche.' }}
+            <i class="bi bi-info-circle"></i> {{ $canClose ? ($canCredit ? 'Dal dettaglio puoi chiudere i casi da verificare e autorizzare l\'accredito delle complete non accreditate e delle riconciliazioni positive.' : 'Dal dettaglio puoi chiudere i casi da verificare. L\'accredito manuale non è ancora abilitato.') . ' Nessuno storno è disponibile.' : 'Sola consultazione: il tuo ruolo non consente di chiudere le verifiche.' }}
         </p>
     </section>
 

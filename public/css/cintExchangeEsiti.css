@@ -34,6 +34,10 @@
 .cxe-close summary { cursor: pointer; padding: .5rem .8rem; font-size: .84rem; font-weight: 700; color: var(--cx-green-dark); }
 .cxe-close form { padding: 0 .8rem .8rem; }
 .cxe-close label { display: block; margin: .5rem 0 .25rem; font-size: .76rem; font-weight: 700; color: var(--cx-muted); }
+.cxe-close .cxe-confirm { margin-top: .6rem; }
+.cxe-close .cxe-confirm label { margin: 0; font-size: .82rem; color: var(--cx-ink); }
+.cxe-confirm .form-check-input:checked { background-color: var(--cx-green); border-color: var(--cx-green); }
+.cxe-event .cxe-credit-no { color: #b26a00; font-weight: 700; font-size: .78rem; }
 .cxe-close-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-top: .7rem; font-size: .76rem; color: var(--cx-muted); }
 @media (max-width: 575.98px) {
     .cxe-event { grid-template-columns: minmax(0, 1fr); gap: .3rem; }

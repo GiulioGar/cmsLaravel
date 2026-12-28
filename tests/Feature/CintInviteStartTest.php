@@ -284,6 +284,23 @@ class CintInviteStartTest extends TestCase
         }
     }
 
+    public function test_invito_accreditato_a_mano_senza_esito_non_riutilizzabile()
+    {
+        $n = 0;
+        foreach ([['credit_status' => 1], ['credit_status' => 2, 'credited_at' => CintClock::sql(), 'history_id' => 10], ['credit_status' => 3], ['history_id' => 11]] as $attrs) {
+            $n++;
+            $id = $this->invite($attrs, 3, 'U' . $n, 250 + $n);
+            $token = $this->token($id);
+            foreach ([(new CintInviteStartService())->check($token), $this->openService()->check($token), $this->openService()->start($token)] as $r) {
+                $this->assertSame(['used', 'credit_recorded'], [$r['status'], $r['reason']], json_encode($attrs));
+                $this->assertArrayNotHasKey('url', $r);
+            }
+        }
+        $this->assertSame([], $this->sent, 'nessuna chiamata a Cint');
+        $ok = $this->invite([], 3, 'U9', 260);
+        $this->assertSame('ready', (new CintInviteStartService())->check($this->token($ok))['status']);
+    }
+
     public function test_invito_scaduto_al_limite_di_validita()
     {
         $now = time();

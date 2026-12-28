@@ -214,26 +214,33 @@
         }
     });
 
-    // ---------------- chiusura di una verifica ----------------
+    // ---------------- chiusura di una verifica e accredito autorizzato ----------------
     document.getElementById('cxeModalBody').addEventListener('submit', function (e) {
-        var f = e.target.closest('[data-cxe-close-form]');
+        var f = e.target.closest('[data-cxe-review-form]');
         if (!f) {
             return;
         }
         e.preventDefault();
         var button = f.querySelector('[type="submit"]');
-        var box = f.querySelector('[data-cxe-close-error]');
+        var box = f.querySelector('[data-cxe-review-error]');
         if (button.disabled) {
             return;
         }
-        var id = f.getAttribute('data-cxe-close-form');
+        var id = f.getAttribute('data-cxe-review-form');
         var opened = detailSeq;
+        var data = { nota: f.elements.nota.value };
+        if (f.elements.motivazione) {
+            data.motivazione = f.elements.motivazione.value;
+        }
+        if (f.elements.conferma) {
+            data.conferma = f.elements.conferma.checked;
+        }
         button.disabled = true;
         box.textContent = '';
-        request(cfg.reviewUrl + '/' + encodeURIComponent(id) + '/chiudi', {
+        request(cfg.reviewUrl + '/' + encodeURIComponent(id) + '/' + f.getAttribute('data-cxe-action'), {
             method: 'POST',
             headers: { 'X-CSRF-TOKEN': cfg.csrf, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ motivazione: f.elements.motivazione.value, nota: f.elements.nota.value })
+            body: JSON.stringify(data)
         }).then(function (r) {
             return { ok: true, message: r.message };
         }, function (err) {

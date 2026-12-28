@@ -39,15 +39,43 @@
                     @if($state)
                         <p><strong>Caso #{{ $e->id }}: {{ $browser::REVIEW_TYPES[$e->review_type][0] ?? $e->review_type }}</strong>
                             <span class="cx-pill cxo-pill-xs cx-pill--{{ $state[1] }}">{{ $state[0] }}</span>
-                            @if((int) $e->review_status === 1) fino al {{ $clock::display($e->review_due_at) }}@elseif($e->reviewed_at) il {{ $clock::display($e->reviewed_at) }}@endif
+                            @if((int) $e->review_status === 1) fino al {{ $clock::display($e->review_due_at) }}@elseif((int) $e->review_status > 2 && $e->reviewed_at) il {{ $clock::display($e->reviewed_at) }}@endif
                         </p>
                         @if((int) $e->review_status === 3)
-                            <p>Motivazione: <strong>{{ $store::RESOLUTIONS[$e->review_resolution] ?? $e->review_resolution }}</strong> · chiusa da {{ $e->operator_name ?: 'operatore ' . $e->reviewed_by }}</p>
+                            <p>Motivazione: <strong>{{ $store::resolutionLabel($e->review_resolution) }}</strong> · chiusa da {{ $e->operator_name ?: 'operatore ' . $e->reviewed_by }}</p>
                             <p class="cxe-review-note">{{ $e->review_note }}</p>
-                        @elseif($canClose && (int) $e->review_status === 2)
+                        @endif
+                        @php $authorized = (int) $e->review_status === 2 && $e->review_resolution === $store::RESOLUTION_AUTHORIZED; @endphp
+                        @if($authorized)
+                            <p>Accredito autorizzato da <strong>{{ $e->operator_name ?: 'operatore ' . $e->reviewed_by }}</strong> il {{ $clock::display($e->reviewed_at) }}, caso non ancora chiuso.</p>
+                            <p class="cxe-review-note">{{ $e->review_note }}</p>
+                        @endif
+                        @if(isset($credits[$e->id]) && !$credits[$e->id]['ok'])
+                            <p class="cxe-credit-no"><i class="bi bi-slash-circle"></i> Accredito non autorizzabile: {{ \App\Services\CintExchange\CintManualCreditService::REASONS[$credits[$e->id]['reason']] }}</p>
+                        @elseif(isset($credits[$e->id]))
+                            @php $bytes = number_format($credits[$e->id]['bytes'], 0, ',', '.'); @endphp
+                            <details class="cxe-close" data-cxe-credit-box="{{ $e->id }}">
+                                <summary>Autorizza accredito</summary>
+                                <form data-cxe-review-form="{{ $e->id }}" data-cxe-action="accredita" autocomplete="off">
+                                    <p>Verranno accreditati <strong>{{ $bytes }} Bytes</strong> a <strong>{{ $credits[$e->id]['user_id'] }}</strong>, l'incentivo stabilito nel campione. Poi il caso verrà chiuso.</p>
+                                    <label for="cxeCreditNote{{ $e->id }}">Nota (obbligatoria)</label>
+                                    <textarea id="cxeCreditNote{{ $e->id }}" name="nota" class="form-control" rows="3" maxlength="{{ $store::NOTE_MAX_AUTHORIZATION }}" required></textarea>
+                                    <div class="form-check cxe-confirm">
+                                        <input type="checkbox" class="form-check-input" id="cxeConfirm{{ $e->id }}" name="conferma" required>
+                                        <label class="form-check-label" for="cxeConfirm{{ $e->id }}">Confermo l'accredito di {{ $bytes }} Bytes a {{ $credits[$e->id]['user_id'] }}</label>
+                                    </div>
+                                    <div class="cx-field-error" data-cxe-review-error role="alert"></div>
+                                    <div class="cxe-close-foot">
+                                        <button type="submit" class="cx-btn cx-btn--inline"><i class="bi bi-coin"></i> Autorizza accredito</button>
+                                        <span>L'operazione non si può annullare.</span>
+                                    </div>
+                                </form>
+                            </details>
+                        @endif
+                        @if($canClose && (int) $e->review_status === 2)
                             <details class="cxe-close" data-cxe-close-box="{{ $e->id }}">
                                 <summary>Chiudi verifica</summary>
-                                <form data-cxe-close-form="{{ $e->id }}" autocomplete="off">
+                                <form data-cxe-review-form="{{ $e->id }}" data-cxe-action="chiudi" autocomplete="off">
                                     <label for="cxeReason{{ $e->id }}">Motivazione</label>
                                     <select id="cxeReason{{ $e->id }}" name="motivazione" class="form-select" required>
                                         <option value="">Scegli una motivazione</option>
@@ -57,8 +85,8 @@
                                         @endforeach
                                     </select>
                                     <label for="cxeNote{{ $e->id }}">Nota (obbligatoria)</label>
-                                    <textarea id="cxeNote{{ $e->id }}" name="nota" class="form-control" rows="3" maxlength="{{ $store::NOTE_MAX }}" required></textarea>
-                                    <div class="cx-field-error" data-cxe-close-error role="alert"></div>
+                                    <textarea id="cxeNote{{ $e->id }}" name="nota" class="form-control" rows="3" maxlength="{{ $authorized ? $store::NOTE_MAX_AFTER_AUTHORIZATION : $store::NOTE_MAX }}" required></textarea>
+                                    <div class="cx-field-error" data-cxe-review-error role="alert"></div>
                                     <div class="cxe-close-foot">
                                         <button type="submit" class="cx-btn cx-btn--inline"><i class="bi bi-check2-square"></i> Chiudi verifica</button>
                                         <span>La chiusura è definitiva e non modifica i Bytes.</span>

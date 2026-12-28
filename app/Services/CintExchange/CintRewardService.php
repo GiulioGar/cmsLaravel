@@ -10,9 +10,11 @@ use Illuminate\Support\Facades\Log;
  * Accredito dei Bytes per le interviste complete Cint Exchange: unico punto di scrittura.
  *
  * Regole:
- * - si accredita solo un invito inviato (sent_at valorizzato) con esito completa gia' registrato
+ * - credit(): si accredita solo un invito inviato (sent_at valorizzato) con esito completa gia' registrato
  *   (outcome = 2): la verifica della completa (redirect firmato o Respondent Outcomes) spetta a chi
  *   registra l'esito, non a questo servizio;
+ * - creditAuthorized(): autorizzazione manuale di una completa Cint (CintManualCreditService), con l'esito
+ *   dell'invito letto durante le verifiche: resta invariato e deve essere ancora quello al momento dell'acquisizione;
  * - i Bytes sono quelli concordati in cint_sample_batch_surveys.incentive_bytes per (batch, survey);
  * - utente bannato (t_user_info.active = 8) o incentivo non configurato per (batch, survey): nessun Byte,
  *   l'invito passa direttamente a 3 (da verificare);
@@ -83,6 +85,36 @@ class CintRewardService
      */
     public function credit(int $inviteId): array
     {
+        return $this->process($inviteId, self::OUTCOME_COMPLETE, 'not_a_complete');
+    }
+
+    /**
+     * Accredito autorizzato a mano: stesse protezioni e scritture di credit(), ma l'invito puo' non avere esito o averne
+     * uno diverso da completa. Solo per CintManualCreditService, che verifica il caso prima di chiamarlo.
+     *
+     * L'acquisizione riesce solo se la sessione Cint e' ancora una completa e il suo ultimo messaggio e' quello verificato:
+     * una rettifica gia' registrata (o in corso di registrazione: la lettura attende il lock della sessione) la impedisce.
+     *
+     * @param int|null $outcome      esito attuale dell'invito secondo le verifiche; se nel frattempo e' cambiato si rifiuta
+     * @param string   $respondentId sessione Cint verificata
+     * @param int      $lastEventId  ultimo messaggio della sessione al momento delle verifiche
+     * @return array come credit()
+     * @throws \LogicException se chiamato dentro una transazione aperta
+     */
+    public function creditAuthorized(int $inviteId, ?int $outcome, string $respondentId, int $lastEventId): array
+    {
+        return $this->process($inviteId, $outcome, 'invite_changed',
+            ' AND EXISTS (SELECT 1 FROM cint_exchange_sessions s WHERE s.respondent_id = ? AND s.last_event_id = ?
+                AND s.invite_id = cint_exchange_invites.id AND s.category = ? AND s.is_final = 1)',
+            [$respondentId, $lastEventId, CintOutcomeClassifier::COMPLETE]);
+    }
+
+    /**
+     * @param int|null $outcome        esito che l'invito deve avere, verificato di nuovo nell'acquisizione
+     * @param string   $claimCondition condizione SQL in piu' per l'acquisizione, nella stessa istruzione
+     */
+    private function process(int $inviteId, ?int $outcome, string $mismatch, string $claimCondition = '', array $claimBindings = []): array
+    {
         $db = $this->db();
         if ($db->transactionLevel() > 0) {
             throw new \LogicException('CintRewardService::credit non va chiamato dentro una transazione: '
@@ -107,8 +139,8 @@ class CintRewardService
         if ($invite->sent_at === null) {
             return $this->refuse($out, 'invite_not_sent');
         }
-        if ((int) $invite->outcome !== self::OUTCOME_COMPLETE) {
-            return $this->refuse($out, 'not_a_complete');
+        if (($invite->outcome !== null ? (int) $invite->outcome : null) !== $outcome) {
+            return $this->refuse($out, $mismatch);
         }
 
         $bytes = $db->table('cint_sample_batch_surveys')
@@ -116,7 +148,7 @@ class CintRewardService
             ->value('incentive_bytes');
         if ($bytes === null) {
             // completa valida senza incentivo configurato per (batch, survey): nessun Byte, verifica manuale
-            return $this->markForReview($out, 'incentive_not_found', 'Cint Exchange: completa senza incentivo configurato destinata a verifica manuale');
+            return $this->markForReview($out, $outcome, 'incentive_not_found', 'Cint Exchange: completa senza incentivo configurato destinata a verifica manuale');
         }
         $bytes = (int) $bytes;
         $out['bytes'] = $bytes;
@@ -129,15 +161,15 @@ class CintRewardService
         }
         if ((int) $user->active === self::USER_BANNED) {
             // completa valida, ma utente bannato: nessun Byte, verifica manuale
-            return $this->markForReview($out, 'user_banned', 'Cint Exchange: completa di utente bannato destinata a verifica manuale');
+            return $this->markForReview($out, $outcome, 'user_banned', 'Cint Exchange: completa di utente bannato destinata a verifica manuale');
         }
 
         // ---- 1. acquisizione esclusiva e persistente (InnoDB, autocommit)
         $claimed = $db->update(
             'UPDATE cint_exchange_invites SET credit_status = ?, credit_started_at = ?
               WHERE id = ? AND credit_status = ? AND history_id IS NULL AND credited_at IS NULL
-                AND sent_at IS NOT NULL AND outcome = ?',
-            [self::STATUS_PROCESSING, CintClock::sql(), $inviteId, self::STATUS_NONE, self::OUTCOME_COMPLETE]
+                AND sent_at IS NOT NULL AND outcome <=> ?' . $claimCondition,
+            array_merge([self::STATUS_PROCESSING, CintClock::sql(), $inviteId, self::STATUS_NONE, $outcome], $claimBindings)
         );
         if ($claimed !== 1) {
             // un altro processo ha vinto, oppure l'invito e' cambiato dopo le verifiche
@@ -260,15 +292,15 @@ class CintRewardService
      * Completa valida che non va accreditata in automatico: credit_status 0 -> 3 con un UPDATE condizionale,
      * senza toccare saldo e storico. Se l'invito non e' piu' a 0 restituisce il suo stato attuale.
      */
-    private function markForReview(array $out, string $reason, string $message): array
+    private function markForReview(array $out, ?int $outcome, string $reason, string $message): array
     {
         $db = $this->db();
         $inviteId = $out['invite_id'];
         $marked = $db->update(
             'UPDATE cint_exchange_invites SET credit_status = ?, credit_started_at = ?
               WHERE id = ? AND credit_status = ? AND history_id IS NULL AND credited_at IS NULL
-                AND sent_at IS NOT NULL AND outcome = ?',
-            [self::STATUS_REVIEW, CintClock::sql(), $inviteId, self::STATUS_NONE, self::OUTCOME_COMPLETE]
+                AND sent_at IS NOT NULL AND outcome <=> ?',
+            [self::STATUS_REVIEW, CintClock::sql(), $inviteId, self::STATUS_NONE, $outcome]
         );
         if ($marked !== 1) {
             $now = $db->table('cint_exchange_invites')->where('id', $inviteId)->first();

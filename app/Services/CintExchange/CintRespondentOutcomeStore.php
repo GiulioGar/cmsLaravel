@@ -47,7 +47,17 @@ class CintRespondentOutcomeStore
     ];
     /** Motivazione ammessa solo se l'invito del caso risulta accreditato (credit_status = 2). */
     const RESOLUTION_ALREADY_CREDITED = 'credit_already_done';
+    /**
+     * "Autorizza accredito": non selezionabile a mano. Su un caso ancora da verificare indica un'autorizzazione registrata
+     * (operatore, data, nota) di cui l'accredito o la chiusura non sono andati a buon fine.
+     */
+    const RESOLUTION_AUTHORIZED = 'credit_authorized';
     const NOTE_MAX = 1000;
+    /** Limiti che permettono di conservare in review_note sia l'autorizzazione sia la chiusura successiva. */
+    const NOTE_MAX_AUTHORIZATION = 500;
+    const NOTE_MAX_AFTER_AUTHORIZATION = 400;
+    /** Secondi di attesa del lock di un caso (due operatori sullo stesso caso). */
+    const REVIEW_LOCK_WAIT = 3;
 
     /** @var CintRespondentOutcomeService */
     private $service;
@@ -174,17 +184,100 @@ class CintRespondentOutcomeStore
      *
      * L'autorizzazione spetta al chiamante (CintReviewPermission).
      *
-     * @return string closed | not_found | scheduled | already_closed | not_credited | failed
+     * @return string closed | not_found | scheduled | already_closed | not_credited | note_too_long | busy | failed
      * @throws \InvalidArgumentException motivazione, nota od operatore non validi
      * @throws \LogicException dentro una transazione aperta
      */
     public function closeReview(int $eventId, int $operatorId, string $resolution, string $note, int $now = null): string
     {
-        $this->assertNoTransaction();
-        $note = trim($note);
         if ($operatorId < 1 || !array_key_exists($resolution, self::RESOLUTIONS) || !self::validNote($note)) {
             throw new \InvalidArgumentException('Chiusura della verifica: dati non validi.');
         }
+        $result = $this->withReviewLock($eventId, function () use ($eventId, $operatorId, $resolution, $note, $now) {
+            return $this->close($eventId, $operatorId, $resolution, $note, $now);
+        });
+
+        return $result !== null ? $result : 'busy';
+    }
+
+    /**
+     * Registra chi autorizza l'accredito PRIMA che parta, sul caso ancora da verificare: se il processo si interrompe o la
+     * chiusura fallisce, operatore, data e nota restano. Da chiamare solo dentro withReviewLock() (CintManualCreditService).
+     *
+     * @return bool false se il caso non e' piu' da verificare: l'accredito non deve partire
+     */
+    public function recordAuthorization(int $eventId, int $operatorId, string $note, int $now = null): bool
+    {
+        return $this->updateOpenReview($eventId, ['reviewed_at' => CintRespondentOutcomeService::micro(CintClock::sql($now !== null ? $now : time())),
+            'reviewed_by' => $operatorId, 'review_resolution' => self::RESOLUTION_AUTHORIZED, 'review_note' => trim($note)]);
+    }
+
+    /** Annulla recordAuthorization() quando e' certo che l'autorizzazione non ha prodotto alcun accredito. */
+    public function discardAuthorization(int $eventId): bool
+    {
+        return $this->updateOpenReview($eventId, ['reviewed_at' => null, 'reviewed_by' => null, 'review_resolution' => null, 'review_note' => null]);
+    }
+
+    private function updateOpenReview(int $eventId, array $set): bool
+    {
+        $this->assertNoTransaction();
+
+        return DB::transaction(function () use ($eventId, $set) {
+            $event = DB::table(self::EVENTS)->where('id', $eventId)->lockForUpdate()->first(['review_status']);
+            if (!$event || (int) $event->review_status !== CintRespondentOutcomeService::REVIEW_OPEN) {
+                return false;
+            }
+            DB::table(self::EVENTS)->where('id', $eventId)->update($set);
+
+            return true;
+        }, self::ATTEMPTS);
+    }
+
+    /**
+     * Chiusura del caso dopo un accredito manuale riuscito, con i dati di recordAuthorization().
+     * Da chiamare solo dentro withReviewLock() (CintManualCreditService).
+     *
+     * @return string come closeReview(); not_credited se l'invito non risulta accreditato
+     */
+    public function closeCredited(int $eventId, int $operatorId, string $note, int $now = null): string
+    {
+        return $this->close($eventId, $operatorId, self::RESOLUTION_AUTHORIZED, $note, $now);
+    }
+
+    /**
+     * Esegue $action con il caso riservato a questa connessione: chiusura e accredito manuale dello stesso caso mai insieme.
+     * GET_LOCK e non un lock di riga, perche' l'accredito non puo' stare in una transazione (tabelle MyISAM).
+     *
+     * @return mixed risultato di $action, null se il caso e' occupato
+     * @throws \LogicException dentro una transazione aperta
+     */
+    public function withReviewLock(int $eventId, callable $action)
+    {
+        $this->assertNoTransaction();
+        // i lock di MySQL valgono per tutto il server: il nome comprende il database (massimo 64 caratteri)
+        $name = 'cxreview_' . md5(DB::connection()->getDatabaseName() . ':' . $eventId);
+        if ((int) DB::selectOne('SELECT GET_LOCK(?, ?) AS l', [$name, self::REVIEW_LOCK_WAIT])->l !== 1) {
+            return null;
+        }
+        try {
+            return $action();
+        } finally {
+            try {
+                DB::selectOne('SELECT RELEASE_LOCK(?) AS l', [$name]);
+            } catch (\Throwable $e) {
+                // connessione persa: MySQL ha gia' liberato il lock
+            }
+        }
+    }
+
+    public static function resolutionLabel($resolution): string
+    {
+        return (self::RESOLUTIONS + [self::RESOLUTION_AUTHORIZED => 'Accredito autorizzato'])[$resolution] ?? (string) $resolution;
+    }
+
+    private function close(int $eventId, int $operatorId, string $resolution, string $note, int $now = null): string
+    {
+        $note = trim($note);
         $respondentId = DB::table(self::EVENTS)->where('id', $eventId)->value('respondent_id');
         if ($respondentId === null) {
             return 'not_found';
@@ -201,9 +294,17 @@ class CintRespondentOutcomeStore
                 if ($from !== CintRespondentOutcomeService::REVIEW_OPEN) {
                     return $from === CintRespondentOutcomeService::REVIEW_SCHEDULED ? 'scheduled' : 'already_closed';
                 }
-                if ($set['review_resolution'] === self::RESOLUTION_ALREADY_CREDITED && ($event->invite_id === null
+                if (in_array($set['review_resolution'], [self::RESOLUTION_ALREADY_CREDITED, self::RESOLUTION_AUTHORIZED], true) && ($event->invite_id === null
                     || (int) DB::table('cint_exchange_invites')->where('id', $event->invite_id)->value('credit_status') !== CintRewardService::STATUS_CREDITED)) {
                     return 'not_credited';
+                }
+                // autorizzazione rimasta senza chiusura: chi l'ha data, quando e perche' restano nella nota
+                if ($set['review_resolution'] !== self::RESOLUTION_AUTHORIZED && $event->review_resolution === self::RESOLUTION_AUTHORIZED) {
+                    if (mb_strlen($set['review_note']) > self::NOTE_MAX_AFTER_AUTHORIZATION) {
+                        return 'note_too_long';
+                    }
+                    $set['review_note'] = 'Accredito autorizzato dall\'operatore ' . $event->reviewed_by . ' il ' . CintClock::display($event->reviewed_at)
+                        . ': ' . $event->review_note . "\nChiusura: " . $set['review_note'];
                 }
 
                 return $this->changeReview($eventId, $respondentId, $from, CintRespondentOutcomeService::REVIEW_RESOLVED, $set['reviewed_at'], $set)
@@ -217,9 +318,9 @@ class CintRespondentOutcomeStore
     }
 
     /** Nota della chiusura: almeno un carattere visibile, UTF-8 valido, entro la colonna. */
-    public static function validNote(string $note): bool
+    public static function validNote(string $note, int $max = self::NOTE_MAX): bool
     {
-        return preg_match('/[^\s\p{Z}\p{C}]/u', $note) === 1 && mb_strlen(trim($note)) <= self::NOTE_MAX;
+        return preg_match('/[^\s\p{Z}\p{C}]/u', $note) === 1 && mb_strlen(trim($note)) <= $max;
     }
 
     /*
@@ -355,7 +456,7 @@ class CintRespondentOutcomeStore
         }
 
         return DB::table(self::EVENTS)->where('id', $eventId)->lockForUpdate()
-            ->first(['invite_id', 'review_type', 'review_status', 'review_due_at']);
+            ->first(['invite_id', 'review_type', 'review_status', 'review_due_at', 'reviewed_at', 'reviewed_by', 'review_resolution', 'review_note']);
     }
 
     /** Cambio di stato condizionato a quello letto, con il contatore degli irrisolti. @return bool false se gia' cambiato */

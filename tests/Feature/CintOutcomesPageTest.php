@@ -147,7 +147,7 @@ class CintOutcomesPageTest extends TestCase
 
     public function test_rotte_protette_e_sola_lettura_tranne_le_scadute()
     {
-        foreach (['cintExchange.esiti' => 'GET', 'cintExchange.esiti.dati' => 'GET', 'cintExchange.esiti.comunicazioni' => 'GET', 'cintExchange.esiti.scadute' => 'POST', 'cintExchange.esiti.chiudi' => 'POST'] as $name => $method) {
+        foreach (['cintExchange.esiti' => 'GET', 'cintExchange.esiti.dati' => 'GET', 'cintExchange.esiti.comunicazioni' => 'GET', 'cintExchange.esiti.scadute' => 'POST', 'cintExchange.esiti.chiudi' => 'POST', 'cintExchange.esiti.accredita' => 'POST'] as $name => $method) {
             $route = Route::getRoutes()->getByName($name);
             $this->assertContains('auth.custom', $route->gatherMiddleware(), $name);
             $this->assertContains('web', $route->gatherMiddleware(), $name . ' (CSRF)');
@@ -344,10 +344,10 @@ class CintOutcomesPageTest extends TestCase
         $detail = "/cintExchange/esiti/comunicazioni/$id";
         $this->withSession(['user' => 2]);
         $this->assertStringNotContainsString('data-cxe-close', $this->getJson($list)['html']);
-        $this->assertStringNotContainsString('data-cxe-close-form', $this->getJson($detail)['html']);
+        $this->assertStringNotContainsString('data-cxe-review-form', $this->getJson($detail)['html']);
         $this->withSession(['user' => 1]);
         $this->assertSame(2, substr_count($this->getJson($list)['html'], 'data-cxe-close '), 'solo i casi da verificare, non quello in attesa');
-        $this->assertStringContainsString("data-cxe-close-form=\"$id\"", $this->getJson($detail)['html']);
+        $this->assertStringContainsString("data-cxe-review-form=\"$id\"", $this->getJson($detail)['html']);
 
         // ruolo riletto a ogni richiesta, non dalla sessione
         DB::table('t_users')->where('id', 1)->update(['roles' => 'editor']);
@@ -394,7 +394,7 @@ class CintOutcomesPageTest extends TestCase
             $this->assertStringContainsString('mario &lt;b&gt;', $html);
         }
         $this->assertStringContainsString('Verificato &lt;script&gt;', $detail);
-        $this->assertStringNotContainsString('data-cxe-close-form', $detail);
+        $this->assertStringNotContainsString('data-cxe-review-form', $detail);
     }
 
     // ------------------------------------------------------------------ dettaglio ed errori

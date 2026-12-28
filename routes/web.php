@@ -209,6 +209,8 @@ Route::middleware(['auth.custom'])->group(function () {
             ->middleware('throttle:60,1')->name('cintExchange.esiti.scadute');
         Route::post('/cintExchange/esiti/verifiche/{eventId}/chiudi', [\App\Http\Controllers\CintExchangeOutcomesController::class, 'close'])
             ->where('eventId', '[0-9]{1,18}')->middleware('throttle:30,1')->name('cintExchange.esiti.chiudi');
+        Route::post('/cintExchange/esiti/verifiche/{eventId}/accredita', [\App\Http\Controllers\CintExchangeOutcomesController::class, 'credit'])
+            ->where('eventId', '[0-9]{1,18}')->middleware('throttle:20,1')->name('cintExchange.esiti.accredita');
         Route::get('/cintExchange/esiti/comunicazioni/{eventId}', [\App\Http\Controllers\CintExchangeOutcomesController::class, 'detail'])
             ->where('eventId', '[0-9]{1,18}')->name('cintExchange.esiti.comunicazioni');
         Route::get('/cintExchange/configurazione', [\App\Http\Controllers\CintExchangeController::class, 'configurazione'])->name('cintExchange.configurazione');

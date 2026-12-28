@@ -2,7 +2,6 @@
 @php
     $browser = \App\Services\CintExchange\CintOutcomeBrowser::class;
     $clock = \App\Services\CintExchange\CintClock::class;
-    $resolutions = \App\Services\CintExchange\CintRespondentOutcomeStore::RESOLUTIONS;
 @endphp
 @if(!count($page->items()))
     <div class="cx-section">
@@ -44,7 +43,7 @@
                             <td class="cxe-state">
                                 <span class="cx-pill cxo-pill-xs cx-pill--{{ $state[1] }}">{{ $state[0] }}</span>
                                 @if((int) $r->review_status === 1)<small>fino alle {{ $clock::display($r->review_due_at, 'H:i') }}</small>@endif
-                                @if((int) $r->review_status === 3)<small>{{ $resolutions[$r->review_resolution] ?? $r->review_resolution }}</small><small>{{ $r->operator_name ?: 'operatore ' . $r->reviewed_by }}, {{ $clock::display($r->reviewed_at) }}</small>@endif
+                                @if((int) $r->review_status === 3)<small>{{ \App\Services\CintExchange\CintRespondentOutcomeStore::resolutionLabel($r->review_resolution) }}</small><small>{{ $r->operator_name ?: 'operatore ' . $r->reviewed_by }}, {{ $clock::display($r->reviewed_at) }}</small>@endif
                             </td>
                             <td class="cxs-survey">@include('partials.cint-outcome-cell', ['cell' => 'survey'])</td>
                             <td>@include('partials.cint-outcome-cell', ['cell' => 'uid'])</td>

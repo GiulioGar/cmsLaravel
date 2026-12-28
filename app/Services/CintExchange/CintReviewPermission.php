@@ -11,17 +11,21 @@ use App\Models\User;
  */
 class CintReviewPermission
 {
+    /** "Autorizza accredito": solo admin, non ampliabile da configurazione. */
+    const CREDIT_ROLES = 'admin';
+
     /**
      * @param mixed $sessionUser session('user'): ID di t_users
+     * @param string|null $roles ruoli ammessi; default: quelli della chiusura (configurazione)
      * @return int|null ID dell'operatore autorizzato, null altrimenti
      */
-    public function operatorId($sessionUser): ?int
+    public function operatorId($sessionUser, string $roles = null): ?int
     {
         $id = is_object($sessionUser) ? ($sessionUser->id ?? null) : $sessionUser;
         if (!is_numeric($id) || (int) $id < 1) {
             return null;
         }
-        $allowed = self::roles(config('cint_exchange.review_close_roles'));
+        $allowed = self::roles($roles !== null ? $roles : config('cint_exchange.review_close_roles'));
         $user = $allowed ? User::query()->whereKey((int) $id)->first(['id', 'roles']) : null;
 
         return $user && array_intersect(self::roles($user->roles), $allowed) ? (int) $user->id : null;
