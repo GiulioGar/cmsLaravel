@@ -1,0 +1,389 @@
+<?php
+
+namespace App\Services\CintExchange;
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * Salvataggio transazionale dei messaggi Respondent Outcomes v2 (docs/sql/cint_exchange_respondent_outcomes.sql).
+ * Scrive SOLO in cint_exchange_outcome_events e cint_exchange_sessions: nessun esito registrato sugli inviti, nessun
+ * accredito o storno. Le decisioni di CintRespondentOutcomeService si conservano come proposte.
+ *
+ * - Una transazione per sessione (respondent_id), con i suoi messaggi nell'ordine ricevuto. Ogni transazione blocca una
+ *   sola riga di cint_exchange_sessions: messaggi concorrenti della stessa sessione in fila, sessioni diverse indipendenti.
+ * - La riga di una sessione nuova si crea PRIMA della lettura FOR UPDATE: su una riga assente FOR UPDATE prende solo
+ *   gap lock e due primi messaggi concorrenti andrebbero in deadlock. Il segnaposto (last_event_id = 0) non viene mai
+ *   confermato: nella stessa transazione riceve il primo evento, oppure si annulla tutto.
+ * - Duplicati decisi dal vincolo UNIQUE (respondent_id, fingerprint): si conta la ricezione, sessione e casi invariati.
+ * - Una sessione in errore non blocca le altre; il chiamante vede ok = false e puo' chiedere un nuovo invio: quanto gia'
+ *   salvato risultera' duplicato.
+ *
+ * Log: mai payload, PID, MID o testo delle eccezioni SQL (contiene i valori dei parametri).
+ */
+class CintRespondentOutcomeStore
+{
+    const EVENTS = 'cint_exchange_outcome_events';
+    const SESSIONS = 'cint_exchange_sessions';
+
+    /** Tentativi per transazione (deadlock o attesa del lock scaduta). */
+    const ATTEMPTS = 3;
+    /** Sessioni in errore dopo le quali si interrompe il corpo (es. database non raggiungibile). */
+    const MAX_FAILURES = 5;
+
+    const INT_MAX = 2147483647;
+    const UINT_MAX = 4294967295;
+    const REVENUE_INT_DIGITS = 7;            // DECIMAL(16,9)
+    const RESOLUTION_REDIRECT = 'redirect_credited';
+
+    /** @var CintRespondentOutcomeService */
+    private $service;
+
+    public function __construct(CintRespondentOutcomeService $service = null)
+    {
+        $this->service = $service ?: new CintRespondentOutcomeService();
+    }
+
+    /**
+     * @param int|null $now ricezione (timestamp UTC); default: adesso, con i microsecondi
+     * @return array ok, reason, received, stored, duplicates, invalid, failed (messaggi non salvati), reviews (casi aperti),
+     *               messages (per posizione nel corpo: status stored|duplicate|invalid|failed, event_id, event, decision)
+     * @throws \LogicException dentro una transazione aperta (il commit non sarebbe garantito al ritorno)
+     */
+    public function storeBody(string $body, int $now = null): array
+    {
+        $this->assertNoTransaction();
+        $out = ['ok' => false, 'reason' => null, 'received' => 0, 'stored' => 0, 'duplicates' => 0, 'invalid' => 0,
+            'failed' => 0, 'reviews' => 0, 'messages' => []];
+        $parsed = $this->service->parse($body);
+        if (!$parsed['ok']) {
+            $out['reason'] = $parsed['reason'];
+
+            return $out;
+        }
+        $micro = $now === null ? microtime(true) : (float) $now;
+        $time = (int) floor($micro);
+        $receivedAt = CintClock::sql($time) . sprintf('.%06d', (int) (($micro - $time) * 1000000));
+
+        $out['received'] = count($parsed['messages']);
+        $groups = [];
+        foreach ($parsed['messages'] as $i => $raw) {
+            $n = $this->service->normalize(is_array($raw) ? $raw : []);
+            $errors = $n['ok'] ? self::outOfRange($n['data']) : $n['errors'];
+            if ($errors) {
+                $out['messages'][$i] = self::message('invalid');
+                Log::warning('Cint Exchange: messaggio Respondent Outcomes non valido', ['position' => $i, 'fields' => $errors]);
+                continue;
+            }
+            // prefisso: un respondent_id numerico come chiave diventerebbe un intero
+            $groups['r:' . $n['data']['respondent_id']][$i] = $raw;
+        }
+
+        $failures = 0;
+        foreach ($groups as $key => $messages) {
+            $saved = null;
+            if ($failures < self::MAX_FAILURES) {
+                try {
+                    $saved = DB::transaction(function () use ($key, $messages, $time, $receivedAt) {
+                        return $this->storeSession(substr($key, 2), $messages, $time, $receivedAt);
+                    }, self::ATTEMPTS);
+                } catch (\Throwable $e) {
+                    $failures++;
+                    Log::error('Cint Exchange: sessione Respondent Outcomes non salvata', [
+                        'respondent_id' => substr($key, 2), 'messages' => count($messages)] + self::errorContext($e));
+                }
+            }
+            $out['messages'] += $saved !== null ? $saved : array_fill_keys(array_keys($messages), self::message('failed'));
+        }
+
+        ksort($out['messages']);
+        $counters = ['stored' => 'stored', 'duplicate' => 'duplicates', 'invalid' => 'invalid', 'failed' => 'failed'];
+        foreach ($out['messages'] as $m) {
+            $out[$counters[$m['status']]]++;
+            $out['reviews'] += (int) $m['review'];
+        }
+        $out['ok'] = $out['failed'] === 0;
+        $out['reason'] = $out['ok'] ? null : 'storage';
+
+        return $out;
+    }
+
+    /**
+     * Complete programmate scadute: chiuse se il redirect ha accreditato nel frattempo, altrimenti da verificare.
+     * Ripetibile e concorrente: ogni caso cambia stato una sola volta.
+     *
+     * @return array checked, opened, closed, failed
+     * @throws \LogicException dentro una transazione aperta
+     */
+    public function processDueReviews(int $limit = 500, int $now = null): array
+    {
+        $this->assertNoTransaction();
+        $now = $now !== null ? $now : time();
+        $out = ['checked' => 0, 'opened' => 0, 'closed' => 0, 'failed' => 0];
+        $due = DB::table(self::EVENTS)
+            ->where('review_status', CintRespondentOutcomeService::REVIEW_SCHEDULED)
+            ->where('review_due_at', '<=', CintRespondentOutcomeService::micro(CintClock::sql($now)))
+            ->orderBy('review_due_at')->orderBy('id')->limit(max(1, $limit))
+            ->get(['id', 'respondent_id']);
+
+        foreach ($due as $row) {
+            $out['checked']++;
+            try {
+                $to = DB::transaction(function () use ($row, $now) {
+                    return $this->processDueReview((int) $row->id, $row->respondent_id, $now);
+                }, self::ATTEMPTS);
+            } catch (\Throwable $e) {
+                $out['failed']++;
+                Log::error('Cint Exchange: verifica programmata non elaborata', ['event_id' => (int) $row->id] + self::errorContext($e));
+                if ($out['failed'] >= self::MAX_FAILURES) {
+                    break;
+                }
+                continue;
+            }
+            $out['opened'] += (int) ($to === CintRespondentOutcomeService::REVIEW_OPEN);
+            $out['closed'] += (int) ($to === CintRespondentOutcomeService::REVIEW_AUTO_CLOSED);
+        }
+
+        return $out;
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Dentro la transazione
+    |--------------------------------------------------------------------------
+    */
+
+    private function storeSession(string $respondentId, array $messages, int $time, string $receivedAt): array
+    {
+        DB::insert('INSERT INTO ' . self::SESSIONS . ' (respondent_id, identity_status, marketplace_status, client_status, category,
+                first_event_id, last_event_id, event_count, created_at, updated_at)
+            VALUES (?, ?, 0, 0, ?, 0, 0, 0, ?, ?) ON DUPLICATE KEY UPDATE respondent_id = VALUES(respondent_id)',
+            [$respondentId, CintRespondentOutcomeService::ID_NO_MATCH, CintOutcomeClassifier::UNKNOWN, $receivedAt, $receivedAt]);
+        $session = (array) $this->lockSession($respondentId);
+
+        $results = [];
+        $changed = false;
+        foreach ($messages as $i => $raw) {
+            $r = $this->service->process($raw, self::state($session), $time);
+            if (!$r['ok']) {
+                throw new \RuntimeException('messaggio non piu\' valido');
+            }
+            $eventId = $this->insertEvent($r, $receivedAt);
+            if ($eventId === null) {
+                $results[$i] = self::message('duplicate', null, CintRespondentOutcomeService::EV_DUPLICATE, CintRespondentOutcomeService::D_IGNORE);
+                continue;
+            }
+            $session = self::nextSession($session, $r, $eventId, $receivedAt);
+            $changed = true;
+            $results[$i] = self::message('stored', $eventId, $r['event'], $r['decision'], $r['review'] !== null);
+        }
+        if ((int) $session['last_event_id'] === 0) {
+            throw new \RuntimeException('eventi presenti senza la riga della sessione');
+        }
+        if ($changed) {
+            DB::table(self::SESSIONS)->where('respondent_id', $respondentId)
+                ->update(array_diff_key($session, ['respondent_id' => 1, 'created_at' => 1]));
+        }
+
+        return $results;
+    }
+
+    /** @return int|null id dell'evento, null se il contenuto era gia' ricevuto (contata la ricezione) */
+    private function insertEvent(array $r, string $receivedAt)
+    {
+        $d = $r['data'];
+        $c = $r['classification'];
+        $id = $r['identity'];
+        $warnings = $r['warnings'];
+
+        // valori accessori oltre i limiti della colonna: restano nel payload, senza perdere il messaggio
+        $revenue = $d['revenue_per_interview'];
+        if ($revenue !== null && strlen(explode('.', $revenue['value'])[0]) > self::REVENUE_INT_DIGITS) {
+            $revenue = null;
+            $warnings[] = 'revenue_out_of_range';
+        }
+        $buyerId = $d['buyer_id'];
+        if ($buyerId !== null && $buyerId > self::UINT_MAX) {
+            $buyerId = null;
+            $warnings[] = 'buyer_id_out_of_range';
+        }
+
+        $row = [
+            'respondent_id'         => $d['respondent_id'],
+            'fingerprint'           => $r['fingerprint'],
+            'received_at'           => $receivedAt,
+            'last_received_at'      => $receivedAt,
+            'identity_status'       => $id['status'],
+            'invite_id'             => $id['invite_id'],
+            'claimed_invite_id'     => $id['claimed_invite_id'],
+            'survey_id'             => $id['survey_id'],
+            'parent_session_id'     => $d['parent_session_id'],
+            'marketplace_status'    => $d['marketplace_status'],
+            'client_status'         => $d['client_status'],
+            'category'              => $c['category'],
+            'outcome'               => $c['outcome'],
+            'is_final'              => (int) $c['final'],
+            'entry_date'            => $d['entry_date'],
+            'last_date'             => $d['last_date'],
+            'revenue_value'         => $revenue['value'] ?? null,
+            'revenue_currency'      => $revenue['currency_code'] ?? null,
+            'buyer_id'              => $buyerId,
+            'study_type'            => $d['study_type'],
+            'event'                 => $r['event'],
+            'out_of_order'          => (int) $r['out_of_order'],
+            'reconciliation'        => $r['reconciliation'],
+            'reconciliation_reason' => $d['reconciliation_reason_description'],
+            'decision'              => $r['decision'],
+            'review_type'           => $r['review']['type'] ?? null,
+            'review_status'         => $r['review']['status'] ?? CintRespondentOutcomeService::REVIEW_NONE,
+            'review_due_at'         => $r['review']['due_at'] ?? null,
+            'warnings'              => $warnings ? mb_substr(implode(';', $warnings), 0, 500) : null,
+            'payload'               => CintRespondentOutcomeService::payload($r),
+        ];
+        // righe toccate: 1 = inserita, 2 = gia' presente e aggiornata
+        $affected = DB::affectingStatement(
+            'INSERT INTO ' . self::EVENTS . ' (' . implode(', ', array_keys($row)) . ')
+             VALUES (' . implode(', ', array_fill(0, count($row), '?')) . ')
+             ON DUPLICATE KEY UPDATE receive_count = receive_count + 1,
+                last_received_at = GREATEST(last_received_at, VALUES(last_received_at))',
+            array_values($row)
+        );
+
+        return $affected === 1 ? (int) DB::getPdo()->lastInsertId() : null;
+    }
+
+    private function processDueReview(int $eventId, string $respondentId, int $now)
+    {
+        // stesso ordine di lock del salvataggio: prima la sessione, poi l'evento
+        if (!$this->lockSession($respondentId)) {
+            throw new \RuntimeException('evento senza la riga della sessione');
+        }
+        $event = DB::table(self::EVENTS)->where('id', $eventId)->lockForUpdate()
+            ->first(['invite_id', 'review_type', 'review_status', 'review_due_at']);
+        if (!$event) {
+            return null;
+        }
+        $from = (int) $event->review_status;
+        $invite = $event->invite_id !== null
+            ? DB::table('cint_exchange_invites')->where('id', $event->invite_id)->first() : null;
+        $to = CintRespondentOutcomeService::dueReviewStatus($from, $event->review_type, $event->review_due_at, $invite, $now);
+        if ($to === $from) {
+            return null;
+        }
+        $at = CintRespondentOutcomeService::micro(CintClock::sql($now));
+        $set = ['review_status' => $to];
+        if ($to === CintRespondentOutcomeService::REVIEW_AUTO_CLOSED) {
+            $set += ['reviewed_at' => $at, 'review_resolution' => self::RESOLUTION_REDIRECT];
+        }
+        if (DB::table(self::EVENTS)->where('id', $eventId)->where('review_status', $from)->update($set) !== 1) {
+            return null;
+        }
+        $delta = CintRespondentOutcomeService::unresolvedDelta($from, $to);
+        if ($delta !== 0) {
+            // colonna UNSIGNED: un contatore incoerente fa fallire e annullare la transazione, non diventa negativo
+            DB::update('UPDATE ' . self::SESSIONS . ' SET unresolved_review_count = unresolved_review_count ' . sprintf('%+d', $delta)
+                . ', updated_at = GREATEST(updated_at, ?) WHERE respondent_id = ?', [$at, $respondentId]);
+        }
+
+        return $to;
+    }
+
+    private function lockSession(string $respondentId)
+    {
+        return DB::table(self::SESSIONS)->where('respondent_id', $respondentId)->lockForUpdate()->first();
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | Funzioni pure
+    |--------------------------------------------------------------------------
+    */
+
+    /** Riga della sessione -> stato per process(). Le impronte non servono: i duplicati li decide il vincolo UNIQUE. */
+    private static function state(array $s): ?array
+    {
+        if ((int) $s['last_event_id'] === 0) {
+            return null;
+        }
+
+        return [
+            'last' => ['classification' => ['category' => $s['category'], 'final' => (bool) $s['is_final']],
+                'data' => ['last_date' => $s['last_date']]],
+            'max_last_date' => $s['max_last_date'],
+            'fingerprints' => [],
+        ];
+    }
+
+    /**
+     * Sessione dopo un messaggio nuovo: sempre l'ultimo ricevuto, identificazione compresa (invite_id e identity_status
+     * restano coerenti tra loro; le associazioni precedenti sono nel registro).
+     */
+    private static function nextSession(array $s, array $r, int $eventId, string $receivedAt): array
+    {
+        $d = $r['data'];
+        $max = $s['max_last_date'];
+        if ($d['last_date'] !== null && ($max === null || strcmp($d['last_date'], $max) > 0)) {
+            $max = $d['last_date'];
+        }
+        $review = $r['review'];
+
+        return array_merge($s, [
+            'parent_session_id'  => $d['parent_session_id'],
+            'identity_status'    => $r['identity']['status'],
+            'invite_id'          => $r['identity']['invite_id'],
+            'survey_id'          => $r['identity']['survey_id'],
+            'marketplace_status' => $d['marketplace_status'],
+            'client_status'      => $d['client_status'],
+            'category'           => $r['classification']['category'],
+            'outcome'            => $r['classification']['outcome'],
+            'is_final'           => (int) $r['classification']['final'],
+            'entry_date'         => $d['entry_date'],
+            'last_date'          => $d['last_date'],
+            'max_last_date'      => $max,
+            'reconciliation'     => $r['reconciliation'] !== null ? $r['reconciliation'] : $s['reconciliation'],
+            'first_event_id'     => (int) $s['first_event_id'] ?: $eventId,
+            'last_event_id'      => $eventId,
+            'event_count'        => (int) $s['event_count'] + 1,
+            'out_of_order_count' => (int) $s['out_of_order_count'] + (int) $r['out_of_order'],
+            'unresolved_review_count' => (int) $s['unresolved_review_count'] + ($review === null ? 0
+                : CintRespondentOutcomeService::unresolvedDelta(CintRespondentOutcomeService::REVIEW_NONE, $review['status'])),
+            'last_review_event_id' => $review !== null ? $eventId : $s['last_review_event_id'],
+            'updated_at'         => max($s['updated_at'], $receivedAt),
+        ]);
+    }
+
+    /** Campi essenziali che la colonna rifiuterebbe: il messaggio e' non valido, un nuovo invio non lo salverebbe comunque. */
+    private static function outOfRange(array $d): array
+    {
+        $bad = [];
+        foreach (['marketplace_status', 'client_status'] as $k) {
+            if ($d[$k] > self::INT_MAX) {
+                $bad[] = $k;
+            }
+        }
+        foreach (['entry_date', 'last_date'] as $k) {
+            if ($d[$k] !== null && !preg_match('/^[1-9]\d{3}-/', $d[$k])) {
+                $bad[] = $k;
+            }
+        }
+
+        return $bad;
+    }
+
+    private static function message(string $status, int $eventId = null, string $event = null, string $decision = null, bool $review = false): array
+    {
+        return ['status' => $status, 'event_id' => $eventId, 'event' => $event, 'decision' => $decision, 'review' => $review];
+    }
+
+    private static function errorContext(\Throwable $e): array
+    {
+        return ['error' => get_class($e), 'code' => $e instanceof \PDOException ? ($e->errorInfo[1] ?? null) : null];
+    }
+
+    private function assertNoTransaction(): void
+    {
+        if (DB::transactionLevel() > 0) {
+            throw new \LogicException('CintRespondentOutcomeStore non va chiamato dentro una transazione.');
+        }
+    }
+}

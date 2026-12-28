@@ -83,7 +83,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 3. Database locale: `php artisan migrate` esegue solo le migration Cint mancanti (`2026_12_10_000001`, `2026_12_16_000001` e
    `2026_12_17_000001`, che rinomina in `cint_exchange_invites` la tabella creata dalla prima versione e ignora quella legacy);
    in alternativa lo SQL di produzione (sotto). Controllare con `php artisan migrate:status`.
-4. `php vendor/bin/phpunit --filter Cint` (491 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
+4. `php vendor/bin/phpunit --filter Cint` (505 test; crea e cancella schemi `cms_cintx_*`, servono i permessi CREATE DATABASE).
 5. Browser: Cint Exchange › Opportunità → "Simula campione automatico" → "Prepara campione" → "Campioni".
 
 ### Configurazioni locali escluse da Git (da ripristinare a parte)
@@ -347,16 +347,16 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 - payload: solo `PAYLOAD_FIELDS` + `pid_present` (nessun PID, user_id, email, campi ignoti);
 - nessun accredito o storno automatico; `record_outcome` resta una proposta (outcome scrivibile solo se NULL).
 
-**Struttura SQL APPROVATA (18/12/2026), da eseguire solo a mano**: `docs/sql/cint_exchange_respondent_outcomes.sql` (MySQL 5.7, InnoDB, nessuna FK,
+**Struttura SQL APPROVATA (18/12/2026), CREATA A MANO IN PRODUZIONE** (comunicato il 28/12/2026: MySQL 5.7.42, due tabelle InnoDB verificate e vuote): `docs/sql/cint_exchange_respondent_outcomes.sql` (MySQL 5.7, InnoDB, nessuna FK,
 nessuna modifica alle tabelle esistenti; tabelle qualificate `millebytesdb.`; verifiche preventive 0.1-0.4 e controlli 3.1-3.2 in sola lettura;
 tutte le date DATETIME(6), normalizzate dal servizio come 'Y-m-d H:i:s.uuuuuu' UTC con troncamento oltre i microsecondi).
 - Impronta: SHA-256 del messaggio normalizzato con il PID incluso (PID diversi = messaggi distinti); il PID non è in payload, risultati o log.
 - `unresolved_review_count` mantenuto: aggiornato nella stessa transazione del registro con `unresolvedDelta(da, a)` dopo UPDATE condizionati; query di controllo 3.2.
-- I test usano solo lo schema isolato `cms_cintx_ro_test`; lo script è verificato staticamente (qualificazione, assenza di DROP/ALTER/DML, DATETIME(6)), mai eseguito.
+- I test usano solo lo schema isolato `cms_cintx_ro_test`; lo script è verificato staticamente (qualificazione, assenza di DROP/ALTER/DML, DATETIME(6)); `CintRespondentOutcomeStoreTest` ne esegue le CREATE in uno schema usa e getta.
 - 18/12/2026: script ESEGUITO solo in uno schema usa e getta (`cms_cintx_ro_sqlcheck`, millebytesdb sostituito, poi eliminato) con
   `tests/cintExchange/respondent_outcomes/check_sql_isolated.php`, su MariaDB 10.4.28 locale (XAMPP): 2 tabelle InnoDB Dynamic utf8mb4_unicode_ci,
   36 + 22 colonne come da script, 11 DATETIME(6) (microsecondi conservati in scrittura/lettura), 8 + 5 indici, UNIQUE rifiuta il duplicato (1062),
-  CREATE ripetute falliscono (1050). Non provato su MySQL 5.7: in produzione leggere prima la verifica 0.1. Mai eseguito su millebytesdb.
+  CREATE ripetute falliscono (1050). Su MySQL 5.7.42 è stato poi eseguito a mano in produzione.
 1. `cint_exchange_outcome_events` — registro: UNIQUE (`respondent_id`, `fingerprint`) con `receive_count`; identificazione (`invite_id` certo,
    `claimed_invite_id`), esito, RPI, `event` / `out_of_order` / `reconciliation` / `decision`; caso di verifica persistente
    (`review_type`, `review_status` 0 nessuno / 1 programmato / 2 da verificare / 3 verificato / 4 chiuso da redirect,
@@ -364,9 +364,17 @@ tutte le date DATETIME(6), normalizzate dal servizio come 'Y-m-d H:i:s.uuuuuu' U
 2. `cint_exchange_sessions` — stato corrente per `respondent_id`: ultimo ricevuto, `max_last_date`, contatori, `unresolved_review_count`
    e `last_review_event_id` (i casi precedenti restano aperti nel registro).
 - Coda di verifica: `review_status = 1 AND review_due_at <= now` → `dueReviewStatus()` → 4 oppure 2; elenco operatore su `review_status = 2`.
-- Fase successiva (dopo approvazione): store transazionale (INSERT ... ON DUPLICATE KEY UPDATE + sessione FOR UPDATE), endpoint webhook dedicato
-  con firma `X-Lucid-Signature` e chiave propria, risposta 2xx immediata; sottoscrizione `POST /supply/respondent-outcomes/v2/subscriptions/{supplier-code}`
-  solo a mano, filtro con client 26, 28, 38; quella delle Opportunities invariata.
+- **Store transazionale (28/12/2026)**: `CintRespondentOutcomeStore`, scrive solo nelle due tabelle; inviti, accrediti e storico mai toccati, decisioni salvate come proposte.
+  - `storeBody()`: una transazione per sessione (fino a 3 tentativi), riga della sessione creata prima del `SELECT ... FOR UPDATE` (evita il deadlock
+    tra due primi messaggi), `INSERT ... ON DUPLICATE KEY UPDATE` nel registro, contatore dei casi irrisolti nella stessa transazione.
+  - La sessione rispecchia sempre l'ultimo messaggio ricevuto, identificazione compresa; `reconciliation` conserva l'ultima comunicata.
+  - Una sessione in errore non annulla le altre: `ok = false`, `reason = storage`, il nuovo invio ritrova come duplicati i messaggi già salvati. Stop dopo 5 sessioni in errore.
+  - Stati fuori da INT o date con anno < 1000: messaggio non valido (solo log). RPI o `buyer_id` oltre la colonna: colonna NULL, avviso in `warnings`, valore nel payload.
+  - `processDueReviews()`: complete programmate scadute → 4 (`review_resolution = redirect_credited`) oppure 2. **Nessuno la richiama ancora**: da decidere (niente cron).
+  - Test: `tests/Feature/CintRespondentOutcomeStoreTest.php` (14, con processi concorrenti via `store_worker.php`), solo su MariaDB locale.
+- Fase successiva (solo su richiesta): endpoint webhook dedicato con firma `X-Lucid-Signature` e chiave propria, risposta 2xx rapida (durata dello store su corpi
+  grandi non ancora misurata); chiusura dei casi da parte dell'operatore (2 → 3, valori di `review_resolution` da definire); sottoscrizione
+  `POST /supply/respondent-outcomes/v2/subscriptions/{supplier-code}` solo a mano, filtro con client 26, 28, 38; quella delle Opportunities invariata.
 
 ### Prossimo sviluppo
 1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash
