@@ -10,8 +10,9 @@ use Tests\TestCase;
 
 /**
  * Verifica dei redirect Cint di ritorno. Chiavi, PID, MID e survey fittizi; nessun database, nessuna API.
- * Lo schema di firma verificato e' PRESUNTO (vedi CintRedirectVerifier): i test controllano che sia applicato
- * in modo rigoroso e che resti dichiarato non confermato, non che coincida con quello reale di Cint.
+ * Lo schema di firma e' quello documentato da Cint: la corrispondenza con gli esempi ufficiali e' verificata in
+ * CintSha1OfficialExampleTest. Qui si controlla che sia applicato in modo rigoroso e che resti dichiarato non
+ * confermato fino al collaudo di un redirect reale.
  * Il vettore di riferimento e' stato calcolato con .NET HMACSHA1 (17/12/2026); gli altri URL sono firmati
  * con CintEntryLinkSigner, gia' verificato indipendentemente in CintEntryLinkSignerTest.
  */
@@ -35,7 +36,7 @@ class CintRedirectVerifierTest extends TestCase
         return new CintRedirectVerifier(new CintEntryLinkSigner(self::HASH_KEY));
     }
 
-    /** Firma come lo schema presunto: URL + "&" + hash=... */
+    /** Firma come lo schema documentato: URL + "&" + hash=... */
     private function signed(string $url): string
     {
         return (new CintEntryLinkSigner(self::HASH_KEY))->sign($url);

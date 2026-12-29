@@ -14,6 +14,17 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 > esiste (verificato dall'utente il 17/12): va eseguito il nuovo
 > `tests/cintExchange/create_cint_exchange_tables_2026_12_17.sql`. Anche `t_user_info.pid` NON è un PID Cint (token push).
 
+### Firma SHA-1: algoritmo documentato e verificato (29/12/2026)
+- Documentazione ufficiale pubblica: https://help.cint.com/docs/fr/sha-1-hashing. Vale sia per gli Entry Link sia per i redirect di
+  ritorno: HMAC-SHA1 dell'URL completo fino al `&` prima di `hash=` compreso, Base64 URL-safe senza padding.
+- `CintEntryLinkSigner` e `CintRedirectVerifier` erano già conformi: **nessuna modifica alla logica**. I due esempi ufficiali
+  coincidono, ricontrollati anche con openssl. `verify()` ammette solo i nostri endpoint: l'esempio ufficiale di redirect è verificato
+  sulla firma, il percorso completo su un nostro URL fittizio firmato con openssl e la chiave d'esempio di Cint.
+- **Blocchi invariati**: `SIGNATURE_SCHEME_CONFIRMED` e `CintManualCreditService::ENABLED` restano `false` fino al collaudo di un
+  redirect effettivo, che deve confermare Hash Key dell'account, nome del parametro (`hash` è il predefinito, personalizzabile da
+  Cint) e URL ricevuto identico a quello firmato.
+- Test: `tests/Unit/CintSha1OfficialExampleTest.php` (5).
+
 ### Comando della sottoscrizione Respondent Outcomes v2 (28/12/2026, mai eseguito contro Cint)
 - `php artisan cint-exchange:outcomes-subscription payload|show|create` (`create` richiede `--confirm`). Separato da
   `cint-exchange:subscription` (Opportunities), non modificato. Indirizzo da `CINT_EXCHANGE_OUTCOMES_CALLBACK_URL`: solo HTTPS e
@@ -21,7 +32,8 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 - La POST di Cint sostituisce la sottoscrizione esistente: `create` fa prima la GET e invia la POST **solo** se l'assenza è certa
   (HTTP 404, oppure JSON `null`, `{}` o `[]`). Sottoscrizione diversa o risposta non riconosciuta: si ferma. Identica: nessuna modifica.
   Dopo la POST rilegge e confronta indirizzo e filtro. Nessuna opzione per sostituire o eliminare.
-- Non documentato da Cint: risposta della GET senza sottoscrizione. Se in produzione risultasse "non riconosciuta", adattare `state()`.
+- GET senza sottoscrizione: **404 "suppliercode not found"**, confermato da Cint (Rina, email del 10/12/2026). È già il caso "assente" di `state()`.
+  Un Supplier Code errato nel `.env` potrebbe dare la stessa risposta: controllarlo prima di `create`.
 - Tra GET e POST resta un intervallo minimo in cui un altro sistema potrebbe creare una sottoscrizione: Cint non offre una POST condizionata.
 - Test: `tests/Feature/CintExchangeOutcomesSubscriptionCommandTest.php` (10).
 
@@ -153,7 +165,7 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 - Test: `tests/Feature/CintExchangeEntryLinkTest.php` (26 test, solo risposte simulate). Il PUT Update **non è mai stato provato dal vivo**.
 
 ### Firma degli Entry Link (17/12/2026, `CintEntryLinkSigner`)
-- Esempio ufficiale https://hash.lucidhq.engineering/: HMAC-SHA1 dell'intero URL UTF-8 **compreso il & finale** (aggiunto se manca),
+- Documentazione ufficiale https://help.cint.com/docs/fr/sha-1-hashing (strumento: https://hash.lucidhq.engineering/): HMAC-SHA1 dell'intero URL UTF-8 **compreso il & finale** (aggiunto se manca),
   Base64 URL-safe senza padding (`+`→`-`, `/`→`_`, `=` rimosso), `hash=` come ultimo parametro.
 - Chiave da `config('cint_exchange.hash_key')` (`CINT_EXCHANGE_HASH_KEY`); mai argomento di metodo, mai nelle eccezioni, nascosta a var_dump.
 - Rifiuta: chiave mancante, URL non https / relativi / senza parametri / con frammento, spazi o controlli, UTF-8 non valido,
@@ -204,10 +216,10 @@ Ultimo aggiornamento: 17/12/2026 (tabella inviti rinominata in `cint_exchange_in
 - Non gestiti: MAID (la doc lo dice obbligatorio ma da omettere se non disponibile), domande "dummy"/SEL non calcolate.
 - Test: `tests/Unit/CintEntryLinkBuilderTest.php` (23 test; hash e firme attesi calcolati con .NET).
 
-### Verifica dei redirect di ritorno (17/12/2026, `CintRedirectVerifier`, NON collegato, schema di firma NON confermato)
-- **Da confermare con Cint prima di qualsiasi uso per gli accrediti:** la firma dei redirect in ingresso non è nella documentazione
-  pubblica (solo Supplier Portal) e i redirect dell'account **non contengono un parametro hash**. Lo schema applicato è presunto,
-  simmetrico agli Entry Link: HMAC-SHA1 con la Hash Key dell'URL ricevuto fino al `&` prima di `hash=` compreso, Base64url, hash ultimo.
+### Verifica dei redirect di ritorno (17/12/2026, `CintRedirectVerifier`; schema documentato e verificato il 29/12/2026, collaudo reale da fare)
+- Schema documentato da Cint (vedi "Firma SHA-1" in alto), uguale agli Entry Link: HMAC-SHA1 con la Hash Key dell'URL ricevuto fino al `&`
+  prima di `hash=` compreso, Base64url, hash ultimo. I redirect dell'account non contengono `hash`: lo aggiunge Cint.
+  **Prima di qualsiasi accredito serve il collaudo di un redirect effettivo.**
   `SIGNATURE_SCHEME_CONFIRMED = false` e ogni risultato riporta `signature_scheme_confirmed = false`.
 - Solo `https://cint.millebytes.com/{complete_it,screenout_it,quotafull_it}.php` (host, schema e path esatti); URL verificato così
   come ricevuto, senza decodifica né riordino. Rifiuti: firma mancante, duplicata (anche `HASH`, `%68ash`), non ultima, malformata
@@ -452,8 +464,7 @@ tutte le date DATETIME(6), normalizzate dal servizio come 'Y-m-d H:i:s.uuuuuu' U
   (solo a mano, filtro con client 26, 28, 38); storni.
 
 ### Prossimo sviluppo
-1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy), ottenere da Cint la specifica dell'hash
-   (Supplier Portal), poi PID/MID per invito sul LiveLink.
+1. **Link personalizzati**: decidere i redirect (nuovi endpoint o script legacy; specifica dell'hash acquisita il 29/12/2026), poi PID/MID per invito sul LiveLink.
 2. **Esportazione CSV / Copia** (stato 1 → 2, ripetibile, formato di Gestione Campioni), poi conferma d'invio (2 → 3, `sent_at`).
 3. Esiti (Respondent Outcomes) e accredito Bytes idempotente solo per le complete.
 

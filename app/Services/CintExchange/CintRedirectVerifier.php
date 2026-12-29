@@ -7,18 +7,15 @@ use Illuminate\Support\Facades\Log;
 /**
  * Verifica dei redirect di ritorno Cint Exchange verso cint.millebytes.com.
  *
- * ATTENZIONE - SCHEMA DI FIRMA NON CONFERMATO (17/12/2026)
- * Documentato (help.cint.com/v1/docs/collecting-data-from-redirects): "All redirects returned to our Supplier
- * Partners will include a hash signature appended to the URL, generated using the Suppliers secret key";
- * l'esempio ufficiale lo mostra come ultimo parametro "hash" di 27 caratteri Base64url. Per questo i redirect
- * configurati sull'account non lo contengono: lo aggiunge Cint.
- * NON documentato pubblicamente: la stringa esatta firmata e l'algoritmo (rimandati alla Partner Security
- * Guide / articolo SHA-1 Hashing del Supplier Portal, con login).
- * Questo servizio applica uno schema PRESUNTO, simmetrico a quello degli Entry Link (CintEntryLinkSigner):
- *   hash = Base64url(HMAC-SHA1(Hash Key, URL ricevuto fino al "&" che precede hash= compreso)),
- *   hash ultimo parametro. Finche' SIGNATURE_SCHEME_CONFIRMED e' false ogni risultato riporta
- *   signature_scheme_confirmed = false e il chiamante NON deve usarlo per accreditare.
- *   Per confermarlo servono la specifica ufficiale e almeno un redirect reale firmato da Cint come test.
+ * SCHEMA DI FIRMA DOCUMENTATO, NON ANCORA COLLAUDATO SU UN REDIRECT REALE (29/12/2026)
+ * Documentazione ufficiale pubblica: https://help.cint.com/docs/fr/sha-1-hashing (Entry Link e redirect di ritorno):
+ *   hash = Base64url senza padding di HMAC-SHA1(Hash Key, URL completo fino al "&" che precede hash= compreso).
+ * Verificato con gli esempi ufficiali della pagina in tests/Unit/CintSha1OfficialExampleTest.php.
+ * L'hash lo aggiunge Cint: i redirect configurati sull'account non lo contengono
+ * (help.cint.com/v1/docs/collecting-data-from-redirects).
+ * Resta da collaudare con un redirect effettivo: Hash Key dell'account, nome del parametro (hash e' il predefinito,
+ * Cint puo' personalizzarlo) e URL ricevuto identico a quello firmato. Finche' SIGNATURE_SCHEME_CONFIRMED e' false
+ * ogni risultato riporta signature_scheme_confirmed = false e il chiamante NON deve usarlo per accreditare.
  *
  * Regole:
  * - l'URL si verifica cosi' come e' stato ricevuto: nessuna decodifica, nessun riordino dei parametri;
@@ -32,7 +29,7 @@ use Illuminate\Support\Facades\Log;
  */
 class CintRedirectVerifier
 {
-    /** Da portare a true solo con la specifica ufficiale e un test su un redirect reale. */
+    /** Specifica ufficiale verificata; da portare a true solo dopo il collaudo di un redirect reale. */
     const SIGNATURE_SCHEME_CONFIRMED = false;
 
     const SCHEME = 'https';

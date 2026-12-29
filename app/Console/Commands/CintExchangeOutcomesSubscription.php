@@ -17,8 +17,9 @@ use Illuminate\Http\Client\Response;
  *   create   GET, poi POST SOLO se Cint dichiara che non ne esiste una, poi GET di controllo. Richiede --confirm
  *
  * Cint ammette una sola sottoscrizione per Supplier Code e la POST SOSTITUISCE quella esistente, senza avvisare:
- * per questo create si ferma se ne trova una e anche se la risposta della GET non e' riconosciuta (la risposta in
- * assenza di sottoscrizione non e' documentata). Nessuna opzione forza la sostituzione e nessuna azione elimina.
+ * per questo create si ferma se ne trova una e anche se la risposta della GET non e' riconosciuta. In assenza di
+ * sottoscrizione Cint risponde 404 "suppliercode not found" (confermato da Cint per email il 10/12/2026).
+ * Nessuna opzione forza la sostituzione e nessuna azione elimina.
  */
 class CintExchangeOutcomesSubscription extends Command
 {

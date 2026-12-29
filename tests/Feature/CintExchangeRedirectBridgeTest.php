@@ -134,7 +134,7 @@ class CintExchangeRedirectBridgeTest extends TestCase
         ], $attrs));
     }
 
-    /** Redirect Cint firmato (schema presunto di CintRedirectVerifier). */
+    /** Redirect Cint firmato (schema documentato, vedi CintRedirectVerifier). */
     private function redirect(int $inviteId, string $endpoint = 'complete', string $ms = '3', string $cs = '10', string $user = 'U1'): string
     {
         $survey = DB::table('cint_exchange_invites')->where('id', $inviteId)->value('survey_id') ?: self::SURVEY;

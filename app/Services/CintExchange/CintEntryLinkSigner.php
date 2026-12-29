@@ -3,7 +3,8 @@
 namespace App\Services\CintExchange;
 
 /**
- * Firma degli Entry Link Cint Exchange (esempio ufficiale: https://hash.lucidhq.engineering/).
+ * Firma degli Entry Link Cint Exchange. Documentazione ufficiale: https://help.cint.com/docs/fr/sha-1-hashing
+ * (esempi verificati in tests/Unit/CintSha1OfficialExampleTest.php); strumento: https://hash.lucidhq.engineering/.
  *
  * - messaggio: l'intero URL in UTF-8, compreso il carattere & finale (aggiunto se manca);
  * - HMAC-SHA1 con la Hash Key (CINT_EXCHANGE_HASH_KEY -> config cint_exchange.hash_key);

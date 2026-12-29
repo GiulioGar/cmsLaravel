@@ -86,6 +86,7 @@ class CintExchangeOutcomesSubscriptionCommandTest extends TestCase
     {
         $cases = [
             [200, $this->subscription('https://altro.example.it/esiti'), 0, 'Sottoscrizione presente'],
+            [404, 'suppliercode not found', 0, 'Nessuna sottoscrizione presente'],   // confermata da Cint (10/12/2026)
             [404, '{"message":"not found"}', 0, 'Nessuna sottoscrizione presente'],
             [200, '{}', 0, 'Nessuna sottoscrizione presente'],
             [200, 'null', 0, 'Nessuna sottoscrizione presente'],

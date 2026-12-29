@@ -12,7 +12,7 @@ Preparata il 28/12/2026 sul commit `afa463d0`. Nulla di quanto segue è stato es
 
 | # | Impedimento | Effetto | Cosa serve |
 |---|---|---|---|
-| I1 | **Schema di firma dei redirect non confermato** | Redirect mai registrati, `start.php` bloccato, nessun accredito | Specifica di Cint **e** un redirect reale firmato (sezione 5) |
+| I1 | **Firma dei redirect non collaudata su un redirect reale** (algoritmo documentato e verificato con l'esempio ufficiale il 29/12/2026) | Redirect mai registrati, `start.php` bloccato, nessun accredito | Un redirect reale firmato (sezione 5) |
 | I2 | ~~Conferma d'invio non sviluppata~~ **Risolto in locale il 28/12/2026** («Conferma invio» nell'elenco dei campioni), da pubblicare | – | – |
 | I3 | ~~Sottoscrizione Respondent Outcomes senza comando~~ **Risolto in locale il 28/12/2026** (`cint-exchange:outcomes-subscription`), da pubblicare | – | – |
 | I4 | **Le pagine di ritorno nuove hanno gli stessi nomi di quelle legacy** su `cint.millebytes.com` | Pubblicarle interrompe la vecchia integrazione, se ancora in uso | Conferma che la vecchia integrazione è ferma |
@@ -25,7 +25,7 @@ I1, I4 e I5 impediscono il test end-to-end. Respondent Outcomes si può attivare
 
 ## 2. Attività nel CMS
 
-- [ ] Suite Cint verde sul commit da pubblicare: `php vendor/bin/phpunit --filter Cint` (574 test al 28/12/2026).
+- [ ] Suite Cint verde sul commit da pubblicare: `php vendor/bin/phpunit --filter Cint` (579 test attesi al 29/12/2026).
 - [ ] Push su `main` **[OK]**.
 - [ ] Verificare che gli operatori autorizzati abbiano il ruolo `admin` in `t_users.roles`.
 - [ ] Dopo la pubblicazione, in Configurazione: test connessione (lettura reale verso Cint), incentivo, cambio USD/EUR e soglia di rendimento. I valori salvati in locale (incentivo 12%) non arrivano con i file: vanno reinseriti.
@@ -177,7 +177,7 @@ Nel `.env` di `cmsNew`, a mano **[OK]** (poi `config:clear` se la configurazione
 |---|---|---|
 | `CINT_EXCHANGE_API_KEY`, `CINT_EXCHANGE_SUPPLIER_CODE`, `CINT_EXCHANGE_CALLBACK_URL` | sì | Già necessarie a Opportunities: verificare soltanto |
 | `CINT_EXCHANGE_OUTCOMES_CALLBACK_URL` | sì, per creare la sottoscrizione | `https://stats.primisoft.com/cms_tr/webhook_outcomes.php`. **Assente anche nel `.env` locale** |
-| `CINT_EXCHANGE_HASH_KEY` | sì | Fornita da Cint: firma gli Entry Link e, secondo lo schema presunto, i redirect |
+| `CINT_EXCHANGE_HASH_KEY` | sì | Fornita da Cint: firma gli Entry Link e i redirect di ritorno |
 | `CINT_EXCHANGE_PID_KEY` | sì | Almeno 32 caratteri. **Permanente**: cambiarla cambia tutti i PID. Conservarne una copia sicura |
 | `CINT_EXCHANGE_ACCESS_LINK_KEY` | sì | Almeno 32 caratteri. Cambiarla invalida i link già esportati. **Assente anche nel `.env` locale** |
 | `CINT_EXCHANGE_REDIRECT_BRIDGE_KEY` | sì | Almeno 32 caratteri, stesso valore di `cint_bridge.config.php`. Senza, i due endpoint rispondono 404. **Assente anche nel `.env` locale** |
@@ -193,9 +193,9 @@ Nel `.env` di `cmsNew`, a mano **[OK]** (poi `config:clear` se la configurazione
 ## 5. Verifiche da effettuare con Cint
 
 Domande per il referente Cint:
-1. **Firma dei redirect** (I1): stringa esatta firmata, algoritmo, codifica, posizione di `hash`. Il nostro schema presunto: HMAC-SHA1 con la Hash Key sull'URL fino al `&` prima di `hash=` compreso, Base64 URL-safe senza `=`.
+1. ~~Firma dei redirect~~ **Risolta il 29/12/2026**: algoritmo documentato in https://help.cint.com/docs/fr/sha-1-hashing e verificato con gli esempi ufficiali (`tests/Unit/CintSha1OfficialExampleTest.php`). Da chiedere solo se per il nostro account il parametro è quello predefinito, `hash`.
 2. **RSFN o TSFN** (I5): quale dei due restituisce il numero della survey dell'invito.
-3. Esiste già una sottoscrizione **Respondent Outcomes** per il nostro Supplier Code? Se ne può avere una sola e una nuova la sostituisce.
+3. Esiste già una sottoscrizione **Respondent Outcomes** per il nostro Supplier Code? Se ne può avere una sola e una nuova la sostituisce. (La risposta in assenza è già nota: 404 "suppliercode not found", Rina, email del 10/12/2026.)
 4. Il filtro vuoto `[{}]` comprende le riconciliazioni 11, 26, 28 e 38?
 5. Una riconciliazione può arrivare **senza PID e MID**, o prima del redirect? In quali casi (caso C1)?
 6. PID e MID sono vuoti solo con 236 o anche con 237? Le FAQ citano solo il 236. Esistono altri casi legati alla privacy?
@@ -204,14 +204,14 @@ Domande per il referente Cint:
 - [ ] **Verifica della firma senza pubblicare nulla**: recuperare un URL di ritorno reale completo di `hash` (dal log degli accessi di `cint.millebytes.com` o da Cint) e controllarlo in locale con `CintRedirectVerifier::verify()`. L'URL contiene identificativi personali: non condividerlo.
   - Motivo `signature_invalid`: schema errato, oppure Hash Key diversa da quella usata da Cint.
   - Esito positivo, o un motivo che inizia con `param_`: la firma corrisponde.
-- [ ] Solo con specifica **e** verifica riuscita si può proporre `SIGNATURE_SCHEME_CONFIRMED = true` **[OK]**.
+- [ ] La specifica è acquisita: solo con la verifica riuscita su un redirect reale si può proporre `SIGNATURE_SCHEME_CONFIRMED = true` **[OK]**.
 
 ## 6. Attivazione Respondent Outcomes
 
 Prerequisiti: sezioni 3.1, 3.2 e 4 completate. Non dipende da I1. I messaggi ricevuti prima di «Conferma invio» risultano "Invito non risultante come inviato".
 
 - [ ] `webhook_outcomes.php` aperto con GET: risposta 405. POST senza firma: 401. Un 500 indica un problema di caricamento del CMS.
-- [ ] **Leggere** la sottoscrizione attuale **[OK]**: `php artisan cint-exchange:outcomes-subscription show`. Se esiste, salvarla e fermarsi: potrebbe servire alla vecchia integrazione. Se la risposta è "non riconosciuta", fermarsi: la documentazione non dice cosa risponde Cint quando non esiste alcuna sottoscrizione.
+- [ ] **Leggere** la sottoscrizione attuale **[OK]**: `php artisan cint-exchange:outcomes-subscription show`. Se esiste, salvarla e fermarsi: potrebbe servire alla vecchia integrazione. In assenza Cint risponde 404 "suppliercode not found" (confermato il 10/12/2026): controllare però che il Supplier Code nel `.env` sia corretto, perché un codice errato potrebbe dare la stessa risposta. Se la risposta è "non riconosciuta", fermarsi.
 - [ ] Controllare il body, senza chiamate: `php artisan cint-exchange:outcomes-subscription payload`.
 - [ ] Creare la sottoscrizione **[OK]**: `php artisan cint-exchange:outcomes-subscription create --confirm`. Il comando rilegge prima la sottoscrizione e invia la POST solo se non ne esiste una; non può sostituirla né eliminarla. Filtro indicato dalle FAQ Cint per ricevere tutti gli esiti:
 
