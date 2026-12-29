@@ -46,6 +46,58 @@
     --pn-shadow: 0 1px 2px rgba(15,30,61,.04), 0 2px 8px rgba(15,30,61,.04);
 }
 
+/* ---------- Tipi di intervista (questionari Ciro) ---------- */
+.pn-kinds{
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .8rem 1.5rem;
+    margin-bottom: 1rem;
+    padding: .8rem 1.2rem;
+    background: var(--pn-surface);
+    border: 1px solid var(--pn-line);
+    border-radius: var(--pn-radius);
+    box-shadow: var(--pn-shadow);
+}
+.pn-kinds.is-filtered{ background: var(--pn-accent-soft); border-color: var(--pn-accent-line); }
+.pn-kinds-note{ font-size: .88rem; font-weight: 700; color: var(--pn-ink); }
+.pn-kinds-list{ display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; margin-top: .25rem; }
+.pn-kind{ font-size: .8rem; color: var(--pn-muted); }
+.pn-kind i{ margin-right: .35rem; color: var(--pn-cross); }
+.pn-kind--real i{ color: var(--pn-complete); }
+.pn-kind b{ color: var(--pn-text); }
+.pn-kind.is-off{ text-decoration: line-through; opacity: .7; }
+.pn-kinds-switches{ display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; }
+.pn-switch{
+    display: inline-flex;
+    align-items: center;
+    gap: .55rem;
+    padding: .3rem 0;
+    border: 0;
+    background: none;
+    font-size: .84rem;
+    font-weight: 600;
+    color: var(--pn-text);
+}
+.pn-switch:disabled{ opacity: .5; cursor: not-allowed; }
+.pn-switch:focus-visible{ outline: 2px solid var(--pn-accent); outline-offset: 4px; border-radius: 8px; }
+.pn-switch-track{ position: relative; width: 38px; height: 22px; border-radius: 99px; background: #b6c2d2; transition: background-color .2s; }
+.pn-switch-track::after{
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(15,30,61,.3);
+    transition: transform .2s;
+}
+.pn-switch[aria-checked="true"] .pn-switch-track{ background: var(--pn-accent); }
+.pn-switch[aria-checked="true"] .pn-switch-track::after{ transform: translateX(16px); }
+
 /* ---------- Card base ---------- */
 .pn-card{
     background: var(--pn-surface);

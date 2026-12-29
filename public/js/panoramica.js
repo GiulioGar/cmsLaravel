@@ -10,7 +10,8 @@
     var currentFamilyPrefix = null;
     var currentCross = '';
     var currentCountry = config.country || '';
-    var countryRequest = 0;
+    var excludedKinds = config.excluded || []; // Ciro: 'synthetic' e/o 'test'
+    var scopeRequest = 0;
     var trendMode = 'daily';
     var lastData = null;
     var trendChart = null;
@@ -214,7 +215,7 @@
             + '&sid=' + encodeURIComponent(config.sid)
             + '&question_id=' + encodeURIComponent(questionId)
             + (currentCross ? '&cross=' + encodeURIComponent(currentCross) : '')
-            + countryParam();
+            + scopeParams();
 
         fetch(url, { headers: { 'Accept': 'application/json' } })
             .then(function (r) { return r.json(); })
@@ -303,7 +304,7 @@
             + '?prj=' + encodeURIComponent(config.prj)
             + '&sid=' + encodeURIComponent(config.sid)
             + '&prefix=' + encodeURIComponent(prefix)
-            + countryParam();
+            + scopeParams();
 
         fetch(url, { headers: { 'Accept': 'application/json' } })
             .then(function (r) { return r.json(); })
@@ -721,7 +722,7 @@
                 + '?prj=' + encodeURIComponent(config.prj)
                 + '&sid=' + encodeURIComponent(config.sid)
                 + '&question_id=' + encodeURIComponent(q.id)
-                + countryParam();
+                + scopeParams();
         }
     }
 
@@ -849,7 +850,7 @@
         if (dist.base > 0) {
             html += '<div class="pn-collapsible' + (exitDistOpen ? ' is-open' : '') + '">'
                 + '<button type="button" class="pn-exit-sub pn-collapse-head" id="pnExitDistToggle" aria-expanded="' + (exitDistOpen ? 'true' : 'false') + '" aria-controls="pnExitDistBody">'
-                + '<span>Risposta all\'ultima domanda nel File Dati</span>'
+                + '<span>Risposta all\'ultima domanda da sistema</span>'
                 + '<i class="fas fa-chevron-down pn-collapse-caret"></i>'
                 + '</button>'
                 + '<div class="pn-exit-dist-body" id="pnExitDistBody">' + renderDistribution(data.question, dist, statusKey, totalStatus, title) + '</div>'
@@ -2118,10 +2119,11 @@
     }
 
     /* ---------------------------------------------------------------
-       Paese (ricerche multicountry)
+       Filtri di pagina: paese (multicountry) e tipi di intervista (Ciro)
     --------------------------------------------------------------- */
-    function countryParam() {
-        return currentCountry ? '&country=' + encodeURIComponent(currentCountry) : '';
+    function scopeParams() {
+        return (currentCountry ? '&country=' + encodeURIComponent(currentCountry) : '')
+            + (excludedKinds.length ? '&exclude=' + encodeURIComponent(excludedKinds.join(',')) : '');
     }
 
     // indicazione del paese in valutazione (intestazione e domanda aperta);
@@ -2137,14 +2139,24 @@
         });
     }
 
-    // KPI, elenco domande e incroci sono calcolati dal server: si richiede la
-    // pagina del paese e si sostituiscono solo quelle parti, senza ricaricare
     function switchCountry(code) {
         currentCountry = code === 'total' ? '' : code;
         showCountry();
-        var requestId = ++countryRequest;
-        currentRequest++; // scarta le analisi del paese precedente ancora in corso
-        var query = '?prj=' + encodeURIComponent(config.prj) + '&sid=' + encodeURIComponent(config.sid) + countryParam();
+        reloadScope();
+    }
+
+    function toggleExcluded(kind) {
+        var position = excludedKinds.indexOf(kind);
+        if (position === -1) { excludedKinds.push(kind); } else { excludedKinds.splice(position, 1); }
+        reloadScope();
+    }
+
+    // KPI, elenco domande e incroci sono calcolati dal server: si richiede la
+    // pagina filtrata e si sostituiscono solo quelle parti, senza ricaricare
+    function reloadScope() {
+        var requestId = ++scopeRequest;
+        currentRequest++; // scarta le analisi del filtro precedente ancora in corso
+        var query = '?prj=' + encodeURIComponent(config.prj) + '&sid=' + encodeURIComponent(config.sid) + scopeParams();
 
         try { history.replaceState(null, '', query + window.location.hash); } catch (e) { /* ignore */ }
         $('pnLoading').classList.remove('d-none');
@@ -2155,8 +2167,8 @@
                 return r.text();
             })
             .then(function (html) {
-                if (requestId !== countryRequest) { return; }
-                replaceCountryParts(new DOMParser().parseFromString(html, 'text/html'));
+                if (requestId !== scopeRequest) { return; }
+                replaceScopeParts(new DOMParser().parseFromString(html, 'text/html'));
                 $('pnLoading').classList.add('d-none');
 
                 if (currentQuestionId !== null) {
@@ -2166,17 +2178,19 @@
                 }
             })
             .catch(function () {
-                if (requestId !== countryRequest) { return; }
+                if (requestId !== scopeRequest) { return; }
                 $('pnLoading').classList.add('d-none');
-                showError('Impossibile caricare i dati del paese. Ricarica la pagina.');
+                showError('Impossibile caricare i dati filtrati. Ricarica la pagina.');
             });
     }
 
-    function replaceCountryParts(doc) {
+    function replaceScopeParts(doc) {
         var list = $('pnQuestionList');
         var openFamilies = [].slice.call(list.querySelectorAll('.pn-qfamily.is-open')).map(function (f) {
             return f.getAttribute('data-family');
         });
+
+        replaceKinds(doc);
 
         ['.pn-kpis', '#pnQuestionList', '#pnCrossSelect', '#pnDigestBody'].forEach(function (selector) {
             var source = doc.querySelector(selector);
@@ -2194,11 +2208,30 @@
         });
         applySidebarFilter();
 
-        // un incrocio puo' non esistere nel paese scelto
+        // un incrocio puo' non esistere con i filtri scelti
         var known = [].some.call($('pnCrossSelect').options, function (opt) { return opt.value === currentCross; });
         if (!known) { currentCross = ''; }
         syncCrossSelect();
     }
+
+    // barra dei tipi di intervista (solo Ciro), mantenendo il fuoco sull'interruttore usato
+    function replaceKinds(doc) {
+        var source = doc.querySelector('#pnKinds');
+        var target = $('pnKinds');
+        if (!source || !target) { return; }
+
+        var focused = target.contains(document.activeElement) ? document.activeElement.getAttribute('data-pn-exclude') : null;
+        target.className = source.className;
+        target.innerHTML = source.innerHTML;
+        if (focused) { target.querySelector('[data-pn-exclude="' + focused + '"]').focus(); }
+    }
+
+    document.addEventListener('click', function (event) {
+        var button = event.target.closest('[data-pn-exclude]');
+        if (!button) { return; }
+        button.setAttribute('aria-checked', button.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
+        toggleExcluded(button.getAttribute('data-pn-exclude'));
+    });
 
     document.addEventListener('fco:country', function (event) {
         switchCountry(event.detail.code);

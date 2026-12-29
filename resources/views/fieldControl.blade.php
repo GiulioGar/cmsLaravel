@@ -305,6 +305,7 @@
         }
 
         $panelIrValue = is_numeric($pData['redemption'] ?? null) ? $pData['redemption'] : 0;
+        $isSpecial = isset($specialCounts[$panelName]);
 
         $afieldSections[$panelName] = [
             'is_total' => false,
@@ -317,6 +318,10 @@
             'complete' => (int) ($pData['complete'] ?? 0),
             'pct' => null,
             'missing' => null,
+            'special' => $isSpecial,
+            'icon' => $panelMeta[$panelName]['icon'],
+            // peso del panel sulle complete della ricerca
+            'share' => !$isSpecial && !empty($counts['complete']) ? round(($pData['complete'] ?? 0) / $counts['complete'] * 100, 1) : null,
         ];
     }
 
@@ -671,7 +676,7 @@
                 </ul>
             </div>
 
-            <div class="card-body fco-stage">
+            <div class="card-body fco-stage" data-fc-animate>
                 <div class="tab-content" data-fco-pane="total">
                     @foreach ($afieldSections as $sectionName => $section)
                         <div class="tab-pane fade {{ $loop->first ? 'show active' : '' }}" id="afield-tab-{{ $loop->index }}">
@@ -753,8 +758,8 @@
 
     <!-- Controllo Quote -->
     <div class="col-12 col-xl-6">
-        <div class="card shadow-sm quota-card-modern h-100">
-            <div class="card-header quota-card-header d-flex align-items-center justify-content-between">
+        <div class="card shadow-sm quota-card-modern h-100" data-fc-animate>
+            <div class="card-header quota-card-header d-flex flex-wrap gap-2 align-items-center justify-content-between">
                 <div class="d-flex align-items-center">
                     <i class="fas fa-chart-line me-2"></i>
                     <h6 class="mb-0"><b>Controllo Quote</b></h6>
@@ -1129,7 +1134,7 @@
                     <div class="fc-qedit-total-box">
                         <span class="fc-qedit-total-icon"><i class="fas fa-users"></i></span>
                         <div class="fc-qedit-total-text">
-                            <span class="fc-qedit-total-label">Interviste totali</span>
+                            <span class="fc-qedit-total-label">{{ !empty($quotaTargetsData['real_only']) ? 'Interviste totali reali' : 'Interviste totali' }}</span>
                             <div class="fc-qedit-total-edit">
                                 <input type="number" min="0" class="form-control form-control-sm fc-qedit-total-input"
                                        id="quotaTotalInterviewsInput"

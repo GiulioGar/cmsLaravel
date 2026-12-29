@@ -8,6 +8,7 @@ use App\Services\PrimisApiService;
 use App\Services\PanoramicaService;
 use App\Services\PanoramicaDigestService;
 use App\Services\MulticountryService;
+use App\Services\CiroSurveyService;
 
 class PanoramicaController extends Controller
 {
@@ -29,6 +30,8 @@ class PanoramicaController extends Controller
             $country = '';
         }
         $panoramica->setCountry($country);
+        $panoramica->setExcludedKinds((string) $request->query('exclude', ''));
+        $kindCounts = $panoramica->getKindCounts($prj, $sid);
 
         $questions = $panoramica->getQuestionCatalog($primis, $prj, $sid);
         $summary = $panoramica->getSummary($prj, $sid);
@@ -42,6 +45,8 @@ class PanoramicaController extends Controller
             'ricercheInCorso' => $ricercheInCorso,
             'multiCountry' => $multiCountry,
             'country' => $country,
+            'kindCounts' => $kindCounts,
+            'excluded' => $kindCounts ? $panoramica->excludedKinds() : [],
             'questions' => $questions,
             'summary' => $summary,
             'digest' => $digest,
@@ -61,6 +66,7 @@ class PanoramicaController extends Controller
         }
 
         $panoramica->setCountry((string) $request->query('country', ''));
+        $panoramica->setExcludedKinds((string) $request->query('exclude', ''));
 
         $catalog = $panoramica->getQuestionCatalog($primis, $prj, $sid);
         $question = $panoramica->findQuestion($catalog, $questionId);
@@ -107,6 +113,13 @@ class PanoramicaController extends Controller
         $panoramica->setCountry($country);
         $suffix = preg_match('/^[A-Z]{3}$/', $country) ? '_' . $country : '';
 
+        $panoramica->setExcludedKinds((string) $request->query('exclude', ''));
+        if ($panoramica->getKindCounts($prj, $sid)) {
+            foreach ($panoramica->excludedKinds() as $kind) {
+                $suffix .= '_senza_' . strtolower(CiroSurveyService::SPECIAL_KINDS[$kind]['label']);
+            }
+        }
+
         $filename = 'risposte_aperte_' . $sid . '_q' . $questionId . $suffix . '.csv';
 
         return response()->streamDownload(function () use ($panoramica, $prj, $sid, $question) {
@@ -129,6 +142,7 @@ class PanoramicaController extends Controller
         }
 
         $panoramica->setCountry((string) $request->query('country', ''));
+        $panoramica->setExcludedKinds((string) $request->query('exclude', ''));
 
         $catalog = $panoramica->getQuestionCatalog($primis, $prj, $sid);
         $members = array_values(array_filter($catalog, function ($q) use ($prefix) {

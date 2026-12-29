@@ -111,6 +111,23 @@ class CiroSurveyServiceTest extends TestCase
         $this->assertSame([2, 1, 1], [$summary['specialCounts']['Collaudo']['contatti'], $summary['specialCounts']['Collaudo']['complete'], $summary['specialCounts']['Collaudo']['over_quota']]);
     }
 
+    public function test_totale_delle_quote_solo_reali()
+    {
+        $quota = ['total_interviews' => 1800, 'total_by_leg' => ['variable_name' => 'ciroint', 'values' => ['1' => 600, '2' => 600, '3' => 600]], 'targets' => []];
+
+        $this->assertSame(600, CiroSurveyService::realTotal($quota));
+
+        $changed = CiroSurveyService::withRealTotal($quota, 750);
+        $this->assertSame(750, CiroSurveyService::realTotal($changed));
+        $this->assertSame(1950, $changed['total_interviews']);
+        $this->assertSame('{"1":750,"2":600,"3":600}', json_encode($changed['total_by_leg']['values']));
+
+        // ricerche non Ciro, anche divise per un'altra variabile
+        $this->assertNull(CiroSurveyService::realTotal(['total_interviews' => 300]));
+        $this->assertNull(CiroSurveyService::realTotal(['total_by_leg' => ['variable_name' => 'cella', 'values' => ['1' => 100]]]));
+        $this->assertNull(CiroSurveyService::realTotal(null));
+    }
+
     public function test_scomposizione_del_nome()
     {
         $this->assertSame(['target' => 'ciroq12x3', 'option' => 10, 'leg' => '2'], CiroSurveyService::parseQuotaName('ciroq12x3_10_2', []));

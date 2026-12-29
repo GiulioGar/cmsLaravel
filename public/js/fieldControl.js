@@ -36,6 +36,81 @@
         });
     }
 
+    /* Numeri che salgono fino al valore finale (gia' presente nell'HTML) */
+    function animateCounts(root) {
+        if (!root || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            return;
+        }
+
+        root.querySelectorAll('[data-fcount]').forEach(function (el) {
+            const target = parseFloat(el.getAttribute('data-fcount')) || 0;
+            const decimals = parseInt(el.getAttribute('data-decimals') || '0', 10);
+
+            if (!el.dataset.finalText) {
+                el.dataset.finalText = el.textContent;
+            }
+
+            // elemento in una scheda nascosta, oppure niente da animare
+            if (el.offsetParent === null || target <= 0) {
+                return;
+            }
+
+            const start = performance.now();
+            const run = (el.fcountRun || 0) + 1;
+            el.fcountRun = run;
+
+            requestAnimationFrame(function step(now) {
+                if (el.fcountRun !== run) {
+                    return;
+                }
+
+                const t = Math.min(1, Math.max(0, now - start) / 900);
+
+                if (t >= 1) {
+                    el.textContent = el.dataset.finalText;
+                    return;
+                }
+
+                const parts = (target * (1 - Math.pow(1 - t, 3))).toFixed(decimals).split('.');
+                parts[0] = parts[0].replace(/\B(?=(\d{3})+$)/g, '.');
+                el.textContent = parts.join(',');
+                requestAnimationFrame(step);
+            });
+        });
+    }
+
+    /* Andamento Field e Controllo Quote: le animazioni partono quando il riquadro e' visibile */
+    function initAnimatedCards() {
+        const cards = document.querySelectorAll('[data-fc-animate]');
+
+        if ('IntersectionObserver' in window) {
+            const observer = new IntersectionObserver(function (entries) {
+                entries.forEach(function (entry) {
+                    entry.target.classList.toggle('fc-wait', !entry.isIntersecting);
+
+                    if (entry.isIntersecting) {
+                        observer.unobserve(entry.target);
+                        animateCounts(entry.target);
+                    }
+                });
+            }, { threshold: 0.15 });
+
+            cards.forEach(function (card) { observer.observe(card); });
+        }
+
+        document.addEventListener('shown.bs.tab', function (event) {
+            const pane = document.querySelector(event.target.getAttribute('href'));
+
+            if (pane && pane.closest('[data-fc-animate]')) {
+                animateCounts(pane);
+            }
+        });
+
+        document.addEventListener('fco:country', function () {
+            setTimeout(function () { cards.forEach(animateCounts); }, 0);
+        });
+    }
+
     function initProgressBars() {
         document.querySelectorAll('.kpi-progressfill').forEach(function (bar) {
             const pct = parseFloat(bar.getAttribute('data-pct') || '0');
@@ -2300,6 +2375,7 @@ function initDropdowns() {
         initTooltips();
         initDropdowns();
         initProgressBars();
+        initAnimatedCards();
         initCharts();
         initDailyCharts();
         bindResetBloccate();

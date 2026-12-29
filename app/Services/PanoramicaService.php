@@ -9,8 +9,9 @@ use Illuminate\Support\Facades\Cache;
  *
  * Tutte le analisi leggono i file .sre in un solo passaggio e accumulano solo
  * contatori (mai le interviste intere), per restare leggeri anche con
- * migliaia di file. Attribuzione dell'uscita: ultima domanda nel File Dati
- * (ultima riga utile del .sre), coerente con fieldControl.
+ * migliaia di file. Attribuzione dell'uscita: ultima domanda da sistema
+ * (prima riga del .sre), come la vista predefinita di fieldControl; se l'intervista
+ * non ha una risposta a quella domanda, ultima domanda nel File Dati.
  */
 class PanoramicaService
 {
@@ -37,10 +38,20 @@ class PanoramicaService
     /** @var string Codice ISO3 del paese analizzato nelle ricerche multicountry ('' = tutti) */
     private $country = '';
 
+    /** @var CiroSurveyService */
+    private $ciro;
+
+    /** @var string[] tipi di intervista Ciro esclusi dall'analisi (chiavi di CiroSurveyService::SPECIAL_KINDS) */
+    private $excludedKinds = [];
+
     private $fileLists = [];
 
-    public function __construct(FieldControlSreService $sre, PanoramicaSdlService $sdl, MulticountryService $multicountry)
+    /** @var array file .sre => tipo di intervista, gia' letti in questa richiesta */
+    private $fileKinds = [];
+
+    public function __construct(FieldControlSreService $sre, PanoramicaSdlService $sdl, MulticountryService $multicountry, CiroSurveyService $ciro)
     {
+        $this->ciro = $ciro;
         $this->sre = $sre;
         $this->sdl = $sdl;
         $this->multicountry = $multicountry;
@@ -51,8 +62,66 @@ class PanoramicaService
         $this->country = preg_match('/^[A-Z]{3}$/', $code) ? $code : '';
     }
 
-    /** File .sre da analizzare, limitati al paese scelto */
+    /** @param string $kinds tipi separati da virgola (es. "synthetic,test"); quelli sconosciuti sono ignorati */
+    public function setExcludedKinds(string $kinds): void
+    {
+        $this->excludedKinds = array_values(array_intersect(array_keys(CiroSurveyService::SPECIAL_KINDS), explode(',', $kinds)));
+    }
+
+    public function excludedKinds(): array
+    {
+        return $this->excludedKinds;
+    }
+
+    /** Interviste reali, sintetiche e di collaudo del paese scelto, prima delle esclusioni; null se non e' Ciro. */
+    public function getKindCounts(string $prj, string $sid): ?array
+    {
+        $inspection = $this->ciro->inspect($prj, $sid);
+        if (!$inspection['is_ciro']) {
+            return null;
+        }
+
+        return Cache::remember("panoramica_kinds_v1_{$prj}_{$sid}_{$this->country}", now()->addMinutes(5), function () use ($prj, $sid, $inspection) {
+            $counts = array_fill_keys(CiroSurveyService::SYNTH_OPTIONS, 0);
+            foreach ($this->countryFiles($prj, $sid) as $file) {
+                $counts[$this->fileKind($file, $inspection)]++;
+            }
+
+            return $counts;
+        });
+    }
+
+    private function fileKind(string $file, array $inspection): string
+    {
+        if (!isset($this->fileKinds[$file])) {
+            $this->fileKinds[$file] = $this->ciro->readSre($file, $inspection)['kind'];
+        }
+
+        return $this->fileKinds[$file];
+    }
+
+    /** Parte finale delle chiavi di cache: ogni combinazione di filtri ha i suoi risultati */
+    private function filterKey(): string
+    {
+        return $this->country . ($this->excludedKinds ? '_no-' . implode('-', $this->excludedKinds) : '');
+    }
+
+    /** File .sre da analizzare: paese scelto, senza i tipi di intervista esclusi */
     private function sreFiles(string $prj, string $sid): array
+    {
+        $files = $this->countryFiles($prj, $sid);
+        $inspection = $this->excludedKinds ? $this->ciro->inspect($prj, $sid) : null;
+
+        if (!$inspection || !$inspection['is_ciro']) {
+            return $files;
+        }
+
+        return array_values(array_filter($files, function ($file) use ($inspection) {
+            return !in_array($this->fileKind($file, $inspection), $this->excludedKinds, true);
+        }));
+    }
+
+    private function countryFiles(string $prj, string $sid): array
     {
         // il filtro paese legge ogni file: una volta sola per richiesta
         $key = "{$prj}|{$sid}|{$this->country}";
@@ -170,7 +239,7 @@ class PanoramicaService
      */
     public function getSummary(string $prj, string $sid): array
     {
-        $cacheKey = "panoramica_summary_v5_{$prj}_{$sid}_{$this->country}";
+        $cacheKey = "panoramica_summary_v6_{$prj}_{$sid}_{$this->filterKey()}";
 
         return Cache::remember($cacheKey, now()->addMinutes(5), function () use ($prj, $sid) {
             $files = $this->sreFiles($prj, $sid);
@@ -184,7 +253,7 @@ class PanoramicaService
             ];
             $perQuestion = [];
             // [stato][qid][indice opzione] => conteggio: risposta data all'ultima
-            // domanda del File Dati da chi non ha completato (solo domande a scelta)
+            // domanda di chi non ha completato (solo domande a scelta)
             $exitAnswers = [];
             // [qid][indice opzione] => conteggio su tutti quelli arrivati alla domanda:
             // per differenza si ricava cosa scelgono quelli che proseguono, e quindi
@@ -393,7 +462,7 @@ class PanoramicaService
      */
     public function getPanelMap(string $prj, string $sid): array
     {
-        $cacheKey = "panoramica_panel_map_v2_{$prj}_{$sid}_{$this->country}";
+        $cacheKey = "panoramica_panel_map_v2_{$prj}_{$sid}_{$this->filterKey()}";
 
         return Cache::remember($cacheKey, now()->addMinutes(5), function () use ($prj, $sid) {
             $files = $this->sreFiles($prj, $sid);
@@ -767,6 +836,12 @@ class PanoramicaService
             $qid = (int) $parts[1];
             $rows[$qid] = $parts;
             $exitQid = $qid;
+        }
+
+        // con Ciro le righe sono ordinate per ID e non per posizione: l'ultima non e' quella di uscita
+        $systemQid = (int) ($header[$columns['last_question_code']] ?? 0);
+        if (isset($rows[$systemQid])) {
+            $exitQid = $systemQid;
         }
 
         $rawDate = $header[$columns['end_date']] ?? '';

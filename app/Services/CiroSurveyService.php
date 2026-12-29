@@ -134,6 +134,28 @@ class CiroSurveyService
         return $answers;
     }
 
+    /** Totale delle interviste reali nella sezione "quota" del config.json (null se non e' divisa per ciroint). */
+    public static function realTotal($quota): ?int
+    {
+        $byLeg = is_array($quota) ? ($quota['total_by_leg'] ?? null) : null;
+
+        return ($byLeg['variable_name'] ?? null) === self::LEG_VARIABLE && isset($byLeg['values'][self::REAL_LEG])
+            ? (int) $byLeg['values'][self::REAL_LEG]
+            : null;
+    }
+
+    /**
+     * Cambia il totale delle reali lasciando invariati sintetiche e collaudo. Il totale complessivo resta la
+     * somma dei rami, come lo scrive Ciro: se fosse piu' basso chiuderebbe il field prima dell'obiettivo.
+     */
+    public static function withRealTotal(array $quota, int $value): array
+    {
+        $quota['total_by_leg']['values'][self::REAL_LEG] = $value;
+        $quota['total_interviews'] = (int) array_sum($quota['total_by_leg']['values']);
+
+        return $quota;
+    }
+
     /**
      * Righe di t_quota_status di un solo ramo.
      * - total_interviews_<ramo> diventa il totale; il totale dei tre rami e gli altri rami spariscono;

@@ -149,6 +149,10 @@ foreach ($sidebarEntries as $i => $entry) {
         @include('partials.country-bar', ['countries' => $multiCountry['countries'], 'selected' => $country])
     @endif
 
+    @if(!empty($kindCounts))
+        @include('partials.panoramica-kinds')
+    @endif
+
     <div class="pn-layout">
         {{-- Menu laterale domande --}}
         <aside class="pn-sidebar">
@@ -303,7 +307,7 @@ foreach ($sidebarEntries as $i => $entry) {
                                 <div class="pn-exit" id="pnExitDetail"></div>
                                 <div class="pn-exit-summary" id="pnExitSummary"></div>
                             </div>
-                            <div class="pn-card-foot">Interviste ferme su questa domanda (ultima domanda nel File Dati)</div>
+                            <div class="pn-card-foot">Interviste ferme su questa domanda (ultima domanda da sistema)</div>
                         </div>
                     </section>
                 </div>
@@ -416,7 +420,8 @@ foreach ($sidebarEntries as $i => $entry) {
         familyUrl: @json(route('panoramica.family')),
         exportOpenUrl: @json(route('panoramica.exportOpen')),
         pageUrl: @json(route('panoramica.index')),
-        country: @json($country ?? '')
+        country: @json($country ?? ''),
+        excluded: @json($excluded)
     };
 </script>
 @if(!empty($multiCountry))

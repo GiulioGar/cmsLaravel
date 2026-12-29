@@ -472,11 +472,13 @@ class FieldControlSreService
      * config.json, con l'indice originale nell'array (necessario per
      * modificarle/eliminarle in modo puntuale con updateQuotaTarget() e
      * deleteQuotaTarget()). total_interviews e' gestito a parte perche'
-     * non e' un elemento dell'array targets ma un valore singolo.
+     * non e' un elemento dell'array targets ma un valore singolo. Con Ciro
+     * total_interviews somma reali, sintetiche e collaudo: qui si restituisce
+     * solo il totale delle reali (real_only = true).
      */
     public function getQuotaTargetsList(string $prj, string $sid): array
     {
-        $empty = ['total_interviews' => null, 'targets' => []];
+        $empty = ['total_interviews' => null, 'real_only' => false, 'targets' => []];
 
         $resourcesDirectory = $this->resolveResourcesDirectory($prj, $sid);
         if (!$resourcesDirectory) {
@@ -498,7 +500,8 @@ class FieldControlSreService
             return $empty;
         }
 
-        $totalInterviews = $config['quota']['total_interviews'] ?? null;
+        $realTotal = CiroSurveyService::realTotal($config['quota'] ?? null);
+        $totalInterviews = $realTotal ?? ($config['quota']['total_interviews'] ?? null);
         $targets = $config['quota']['targets'] ?? [];
 
         if (!is_array($targets)) {
@@ -526,6 +529,7 @@ class FieldControlSreService
 
         return [
             'total_interviews' => $totalInterviews !== null ? (int) $totalInterviews : null,
+            'real_only' => $realTotal !== null,
             'targets' => $list,
         ];
     }
@@ -925,7 +929,8 @@ class FieldControlSreService
 
     /**
      * Aggiorna quota.total_interviews (il totale complessivo, non legato a
-     * una singola domanda/opzione/panel).
+     * una singola domanda/opzione/panel). Con Ciro $value e' il totale delle
+     * interviste reali: vedi CiroSurveyService::withRealTotal().
      */
     public function updateQuotaTotalInterviews(string $prj, string $sid, int $value): array
     {
@@ -941,7 +946,9 @@ class FieldControlSreService
                 $config['quota'] = [];
             }
 
-            $config['quota']['total_interviews'] = $value;
+            $config['quota'] = CiroSurveyService::realTotal($config['quota']) !== null
+                ? CiroSurveyService::withRealTotal($config['quota'], $value)
+                : array_merge($config['quota'], ['total_interviews' => $value]);
 
             return ['success' => true, 'config' => $config];
         });
