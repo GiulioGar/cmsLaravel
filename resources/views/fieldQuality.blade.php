@@ -461,17 +461,12 @@ body { font-family: 'Inter', system-ui, sans-serif; }
         if ($h > 0) { return sprintf('%02d:%02d:%02d', $h, $m, $sec); }
         return sprintf('%02d:%02d', $m, $sec);
     };
-    $loiRatioByIid    = array_map(fn($l) => $l['ratio']    ?? null,   $loiCriteriaByIid);
-    $loiTooSlowByIid  = array_map(fn($l) => !empty($l['too_slow']),   $loiCriteriaByIid);
-    $loiSurveyRefQCount  = $loiSurveyMeta['refQCount'];
-    $loiSurveyRefType    = $loiSurveyMeta['refType'];
-    $loiSurveyRefFullSec = $loiSurveyMeta['refFullSec'];
-    $loiSurveySampleSize = $loiSurveyMeta['sampleSize'];
-    $loiSurveyExcluded   = $loiSurveyMeta['excluded'];
-    $loiSurveyCoverage   = $loiSurveyMeta['coverage'];
+    $ivByIid     = array_column($completeInterviews, null, 'iid');
+    $loiSecByIid = array_column($completeInterviews, 'loiSec', 'iid');
+    $checkNames  = ['speed' => 'Durata', 'open' => 'Aperte', 'grid' => 'Griglie'];
 
-    /* Mediana LOI osservata (tutte le interviste valide, esclude <60s e >=2700s) */
-    $_obsLois = array_values(array_filter($loiSecByIid, fn($s) => $s >= 60 && $s < 2700));
+    /* Durata mediana di tutte le interviste */
+    $_obsLois = array_values(array_filter($loiSecByIid, fn($s) => $s > 0));
     sort($_obsLois);
     $_obsN = count($_obsLois);
     $_obsMedianSec = $_obsN > 0
@@ -485,7 +480,8 @@ body { font-family: 'Inter', system-ui, sans-serif; }
     /* $allOpenRows e $fakeOpenRows già ordinati dal controller (fake-first, poi IID) */
     usort($completeInterviews, fn($a, $b) => (int)$a['iid'] <=> (int)$b['iid']);
     usort($loiData,            fn($a, $b) => (int)$a['iid'] <=> (int)$b['iid']);
-    usort($scaleData,          fn($a, $b) => (int)$a['iid'] <=> (int)$b['iid']);
+    $gridRows = array_values(array_filter($completeInterviews, fn($iv) => !empty($iv['grid']['same'])));
+    usort($gridRows, fn($a, $b) => [$b['grid']['same'] / $b['grid']['counted'], $b['grid']['same'], (int)$a['iid']] <=> [$a['grid']['same'] / $a['grid']['counted'], $a['grid']['same'], (int)$b['iid']]);
 @endphp
 
 <!-- ================================================================
@@ -568,19 +564,11 @@ body { font-family: 'Inter', system-ui, sans-serif; }
                 <div style="margin-top:8px;">
                     <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
                         <div style="font-size:11px;color:oklch(50% 0.02 250);display:flex;align-items:center;gap:3px;">
-                            Mediana osservata
+                            Durata mediana
                             <span class="dq-loi-info-pop" data-loi-key="obs"
                                   style="cursor:help;color:oklch(60% 0.08 250);font-size:12px;line-height:1;">ⓘ</span>
                         </div>
                         <div style="font-size:15px;font-weight:700;color:oklch(25% 0.02 250);font-variant-numeric:tabular-nums;">{{ $loiObsMedianFmt }}</div>
-                    </div>
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;">
-                        <div style="font-size:11px;color:oklch(50% 0.02 250);display:flex;align-items:center;gap:3px;">
-                            Riferimento norm.
-                            <span class="dq-loi-info-pop" data-loi-key="ref"
-                                  style="cursor:help;color:oklch(60% 0.08 250);font-size:12px;line-height:1;">ⓘ</span>
-                        </div>
-                        <div style="font-size:15px;font-weight:700;color:oklch(25% 0.02 250);font-variant-numeric:tabular-nums;">{{ $loiMediaFormatted }}</div>
                     </div>
                 </div>
             </div>
@@ -596,7 +584,7 @@ body { font-family: 'Inter', system-ui, sans-serif; }
                 </div>
                 <div class="dq-distrib-legend">
                     <div style="font-size:11px;color:oklch(45% 0.02 250);"><span class="dq-distrib-dot" style="background:oklch(55% 0.13 150);"></span>Regolare {{ $pctHigh }}%</div>
-                    <div style="font-size:11px;color:oklch(45% 0.02 250);"><span class="dq-distrib-dot" style="background:oklch(58% 0.14 75);"></span>Incerta {{ $pctAccept }}%</div>
+                    <div style="font-size:11px;color:oklch(45% 0.02 250);"><span class="dq-distrib-dot" style="background:oklch(58% 0.14 75);"></span>Da controllare {{ $pctAccept }}%</div>
                     <div style="font-size:11px;color:oklch(45% 0.02 250);"><span class="dq-distrib-dot" style="background:oklch(55% 0.17 25);"></span>Anomala {{ $pctLow }}%</div>
                 </div>
             </div>
@@ -613,7 +601,7 @@ body { font-family: 'Inter', system-ui, sans-serif; }
                         <th class="dq-th">Interviste</th>
                         <th class="dq-th">Score medio</th>
                         <th class="dq-th">Regolare</th>
-                        <th class="dq-th">Incerta</th>
+                        <th class="dq-th">Da controllare</th>
                         <th class="dq-th">Anomala</th>
                         <th class="dq-th">Durata mediana</th>
                     </tr>
@@ -656,7 +644,7 @@ body { font-family: 'Inter', system-ui, sans-serif; }
                 <select id="flt-iv-tier" class="dq-filter-select">
                     <option value="">Tutte le qualità</option>
                     <option value="regolare">Regolare</option>
-                    <option value="incerta">Incerta</option>
+                    <option value="incerta">Da controllare</option>
                     <option value="anomala">Anomala</option>
                 </select>
                 <div style="display:flex;align-items:center;gap:6px;">
@@ -699,24 +687,18 @@ body { font-family: 'Inter', system-ui, sans-serif; }
                 @foreach($completeInterviews as $interview)
                 @php
                     $ivSc    = $interview['score'] !== null ? (int) $interview['score'] : null;
-                    $ivTier  = $ivSc === null ? 'na' : ($ivSc >= 70 ? 'regolare' : ($ivSc >= 50 ? 'incerta' : 'anomala'));
+                    $ivTier  = $interview['tier'];
                     $ivRingColor = $ivTier === 'regolare' ? 'oklch(52% 0.15 150)'
                                  : ($ivTier === 'incerta' ? 'oklch(58% 0.15 75)'
                                  : ($ivTier === 'anomala' ? 'oklch(58% 0.19 25)' : 'oklch(70% 0.01 250)'));
                     $ivStatoCls = $ivTier === 'regolare' ? 'dq-stato-high'
                                 : ($ivTier === 'incerta' ? 'dq-stato-accept'
                                 : ($ivTier === 'anomala' ? 'dq-stato-low' : 'dq-stato-unknown'));
-                    $ivCapApplied    = !empty($interview['quality_score_cap']['applied']);
-                    $ivCapBaseScore  = $interview['quality_score_caps']['base_score'] ?? null;
-                    $ivCovLabel   = $interview['quality_coverage']['label'] ?? 'Non valutabile';
-                    $mot          = $interview['quality_motivation'] ?? [];
-                    $ivMotData    = array_values(array_filter([
-                        ['label'=>'Copertura', 'text'=>$ivCovLabel],
-                        ($mot['open']  ?? null) !== null ? ['label'=>'Open',  'text'=>$mot['open']]  : null,
-                        ($mot['scale'] ?? null) !== null ? ['label'=>'Scale', 'text'=>$mot['scale']] : null,
-                        ($mot['loi']   ?? null) !== null ? ['label'=>'LOI',   'text'=>$mot['loi']]   : null,
-                        $ivCapApplied            ? ['label'=>'Cap',   'text'=>'Ridotto da ' . $ivCapBaseScore . ' per anomalia rilevata'] : null,
-                    ]));
+                    $ivMotData = array_map(fn($l) => ['label' => $l['area'], 'text' => '−' . $l['points'] . ($l['points'] === 1 ? ' punto. ' : ' punti. ') . $l['text']], $interview['losses']);
+                    if (!$ivMotData) {
+                        $ivMotData[] = ['label' => 'Esito', 'text' => $ivSc === null ? 'Mancano i dati per dare un voto' : 'Nessun problema trovato'];
+                    }
+                    $ivMotData[] = ['label' => 'Controlli', 'text' => implode(', ', array_intersect_key($checkNames, array_filter($interview['checks']))) ?: 'Nessuno possibile'];
                     $ivPanelLow = strtolower($interview['panel'] ?? '');
                     $ivUserInfo = $userInfoByUid->get($interview['uid']);
                     $ivFullName = $ivUserInfo ? trim(($ivUserInfo->first_name ?? '') . ' ' . ($ivUserInfo->second_name ?? '')) : '';
@@ -915,8 +897,6 @@ body { font-family: 'Inter', system-ui, sans-serif; }
                         <div class="dq-section-title">Controllo LOI</div>
                         <div style="font-size:12px;color:oklch(45% 0.02 250);margin-top:2px;">
                             Durata mediana: <strong>{{ $loiObsMedianFmt }}</strong>
-                            &nbsp;·&nbsp;
-                            Riferimento LOI normalizzato: <strong>{{ $loiMediaFormatted }}</strong>
                         </div>
                     </div>
                 </div>
@@ -924,7 +904,7 @@ body { font-family: 'Inter', system-ui, sans-serif; }
                     <input id="flt-loi-search" placeholder="Cerca ID…" class="dq-filter-input" style="width:130px;">
                     <button id="flt-loi-btn" class="dq-btn dq-btn-outline" style="font-size:12px;padding:6px 10px;">
                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
-                        &lt;50% mediana
+                        Meno di metà del tempo tipico
                     </button>
                     <button id="flt-loi-sort" class="dq-btn dq-btn-amber" style="font-size:12px;padding:6px 10px;">
                         LOI &darr;
@@ -940,56 +920,33 @@ body { font-family: 'Inter', system-ui, sans-serif; }
                             <th class="dq-th">ID</th>
                             <th class="dq-th">UID</th>
                             <th class="dq-th">LOI</th>
-                            <th class="dq-th" title="Passaggi effettuati dall'intervistato / riferimento P95 dello studio (include schermate di esposizione stimolo).">Passaggi / rif.</th>
-                            <th class="dq-th">Valutazione LOI</th>
+                            <th class="dq-th">Tempo tipico</th>
+                            <th class="dq-th">Valutazione</th>
                         </tr>
                     </thead>
                     <tbody>
                     @foreach($loiData as $item)
                     @php
                         $lIid        = $item['iid'];
-                        $lRatio      = $loiRatioByIid[$lIid]  ?? null;
-                        $lSec        = $loiSecByIid[$lIid]    ?? 0;
-                        $lCrit       = $loiCriteriaByIid[$lIid] ?? [];
-                        $lEval       = $lCrit['evaluation']       ?? 'not_evaluable';
-                        $lEvalLabel  = $lCrit['evaluation_label'] ?? 'Non valutabile';
-                        $lQAnswered  = $item['questionsAnswered'] ?? null;
-                        $lQCount     = $lQAnswered !== null
-                            ? $lQAnswered . ' / ' . ($loiSurveyRefQCount ?? '?')
-                            : '—';
-                        $lExpSec     = $lCrit['expected_seconds']   ?? null;
-                        $lRefFull    = $loiSurveyRefFullSec          ?? null;
-                        $lPct        = $lRatio !== null ? number_format($lRatio * 100, 1, ',', '.') . '%' : '—';
-                        $lUnavail    = $lCrit['unavailable_reason']  ?? null;
-                        $lAbsMin     = !empty($lCrit['absolute_minimum_triggered']);
-                        $lCovLabel   = $loiSurveyCoverage !== null ? ((int)($loiSurveyCoverage * 100)) . '%' : '—';
-                        $lRefTypeLabel = ($loiSurveyRefType === 'normalized_cohort_90') ? 'coorte 90%'
-                                       : (($loiSurveyRefType === 'normalized_cohort_80') ? 'coorte 80%' : '—');
-                        /* Costruisce il JSON dei dati per il popover LOI */
+                        $lIv      = $ivByIid[$lIid] ?? [];
+                        $lSpeed   = $lIv['speed'] ?? null;
+                        $lSec     = $loiSecByIid[$lIid] ?? 0;
+                        $lLoss    = collect($lIv['losses'] ?? [])->firstWhere('area', 'Durata');
+                        $lPoints  = $lLoss['points'] ?? 0;
+                        $lBadge   = $lSpeed === null ? ['bg-secondary', 'Non valutabile']
+                                  : ($lPoints === 0 ? ['bg-success', 'Nella norma']
+                                  : ($lPoints < 30 ? ['bg-warning text-dark', 'Veloce'] : ['bg-danger', 'Molto veloce']));
                         $lLoiInfo = json_encode([
-                            'actualSec'   => $lSec,
-                            'actualFmt'   => $fmtLoi($lSec),
-                            'q'           => $lQAnswered,
-                            'refQ'        => $loiSurveyRefQCount,
-                            'expSec'      => $lExpSec,
-                            'expFmt'      => ($lExpSec !== null && $lExpSec > 0) ? $fmtLoi((int)round($lExpSec)) : null,
-                            'refFullSec'  => $lRefFull,
-                            'refFullFmt'  => ($lRefFull !== null && $lRefFull > 0) ? $fmtLoi((int)round($lRefFull)) : null,
-                            'pct'         => $lPct,
-                            'refType'     => $loiSurveyRefType,
-                            'refTypeLabel'=> $lRefTypeLabel,
-                            'sampleSize'  => $loiSurveySampleSize,
-                            'excluded'    => $loiSurveyExcluded,
-                            'eval'        => $lEval,
-                            'evalLabel'   => $lEvalLabel,
-                            'unavail'     => $lUnavail,
-                            'absMin'      => $lAbsMin,
+                            'actual'  => $fmtLoi($lSec),
+                            'typical' => $lSpeed ? $fmtLoi(round($lSpeed['expected'])) : null,
+                            'pct'     => $lSpeed ? round($lSpeed['ratio'] * 100) . '%' : null,
+                            'points'  => $lPoints,
                         ], JSON_UNESCAPED_UNICODE);
                     @endphp
                     <tr class="dq-row"
                         data-iid="{{ $lIid }}"
                         data-uid="{{ $item['uid'] }}"
-                        data-ratio="{{ $lRatio ?? '' }}"
+                        data-ratio="{{ $lSpeed['ratio'] ?? '' }}"
                         data-loi-sec="{{ $lSec }}">
                         <td class="dq-td" style="font-weight:600;padding:10px 14px;">{{ $lIid }}</td>
                         <td class="dq-td dq-td-mono" style="padding:10px 14px;">
@@ -1009,17 +966,9 @@ body { font-family: 'Inter', system-ui, sans-serif; }
                             @endif
                         </td>
                         <td class="dq-td" style="font-variant-numeric:tabular-nums;padding:10px 14px;">{{ $item['loi'] }}</td>
-                        <td class="dq-td" style="font-variant-numeric:tabular-nums;padding:10px 14px;color:oklch(50% 0.02 250);">{{ $lQCount }}</td>
+                        <td class="dq-td" style="font-variant-numeric:tabular-nums;padding:10px 14px;color:oklch(50% 0.02 250);">{{ $lSpeed ? $fmtLoi(round($lSpeed['expected'])) : '—' }}</td>
                         <td class="dq-td" style="padding:10px 14px;">
-                            @if($lEval === 'ok')
-                                <span class="badge bg-success dq-loi-badge" data-loi-info='{{ $lLoiInfo }}' style="cursor:pointer;font-size:11px;">{{ $lEvalLabel }}</span>
-                            @elseif($lEval === 'suspicious')
-                                <span class="badge bg-warning text-dark dq-loi-badge" data-loi-info='{{ $lLoiInfo }}' style="cursor:pointer;font-size:11px;">{{ $lEvalLabel }}</span>
-                            @elseif($lEval === 'verify')
-                                <span class="badge bg-danger dq-loi-badge" data-loi-info='{{ $lLoiInfo }}' style="cursor:pointer;font-size:11px;">{{ $lEvalLabel }}</span>
-                            @else
-                                <span class="badge bg-secondary dq-loi-badge" data-loi-info='{{ $lLoiInfo }}' style="cursor:pointer;font-size:11px;">{{ $lEvalLabel }}</span>
-                            @endif
+                            <span class="badge {{ $lBadge[0] }} dq-loi-badge" data-loi-info='{{ $lLoiInfo }}' style="cursor:pointer;font-size:11px;">{{ $lBadge[1] }}</span>
                         </td>
                     </tr>
                     @endforeach
@@ -1035,84 +984,45 @@ body { font-family: 'Inter', system-ui, sans-serif; }
             <div class="dq-card-header dq-border-green">
                 <div class="dq-header-left">
                     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="oklch(45% 0.12 145)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-                    <span class="dq-section-title">Qualità griglie</span>
+                    <div><div class="dq-section-title">Qualità griglie</div><div style="font-size:12px;color:oklch(45% 0.02 250);margin-top:2px;">Interviste con la stessa risposta su tutte le righe</div></div>
                 </div>
                 <input id="flt-scale-search" placeholder="Cerca ID…" class="dq-filter-input" style="width:130px;">
             </div>
 
-            @if(count($scaleData) > 0)
+            @if(count($gridRows) > 0)
             <div class="dq-table-scroll">
                 <table id="tbl-scale" class="dq-table">
                     <thead class="dq-thead">
                         <tr>
                             <th class="dq-th">ID</th>
                             <th class="dq-th">UID</th>
-                            <th class="dq-th">Domanda</th>
-                            <th class="dq-th">Qualità</th>
-                            <th class="dq-th" style="width:36px;"></th>
+                            <th class="dq-th">Tutte uguali</th>
+                            <th class="dq-th">Domande</th>
+                            <th class="dq-th">Punti</th>
                         </tr>
                     </thead>
                     <tbody>
-                    @foreach($scaleData as $scale)
-                    @php
-                        $sqLabel    = ($scale['code'] !== 'unknown') ? 'Dom. ' . $scale['code'] : 'Dom. ' . $scale['questionId'];
-                        $sqDetail   = $scaleQsByIidQid[$scale['iid']][$scale['questionId']] ?? null;
-                        $sqLevel    = $sqDetail['level']   ?? null;
-                        $sqReasons  = $sqDetail['reasons'] ?? [];
-                        $sqAnomaly  = in_array($sqLevel, ['Sospetta', 'Da Verificare']);
-                        $sqBadgeCls = $sqLevel === 'Normale'        ? 'dq-badge-scale-normale'
-                                    : ($sqLevel === 'Sospetta'      ? 'dq-badge-scale-sospetta'
-                                    : ($sqLevel === 'Da Verificare' ? 'dq-badge-scale-daverif' : ''));
-                    @endphp
-                    <tr class="dq-row" data-iid="{{ $scale['iid'] }}" data-uid="{{ $scale['uid'] }}">
-                        <td class="dq-td" style="font-weight:600;padding:10px 14px;">{{ $scale['iid'] }}</td>
+                    @foreach($gridRows as $gRow)
+                    @php $gLoss = collect($gRow['losses'])->firstWhere('area', 'Griglie'); @endphp
+                    <tr class="dq-row" data-iid="{{ $gRow['iid'] }}" data-uid="{{ $gRow['uid'] }}">
+                        <td class="dq-td" style="font-weight:600;padding:10px 14px;">{{ $gRow['iid'] }}</td>
                         <td class="dq-td dq-td-mono" style="padding:10px 14px;">
-                            @php $sPanel = $scale['panel'] ?? ''; @endphp
-                            <span class="dq-panel-badge {{ $sPanel === 'Interactive' ? 'dq-panel-badge-in' : 'dq-panel-badge-out' }}"
-                                  data-bs-toggle="tooltip" data-bs-title="{{ $sPanel ?: '—' }}">
-                                @if($sPanel === 'Interactive')
-                                    <i class="bi bi-person-fill"></i>
-                                @else
-                                    <i class="bi bi-globe"></i>
-                                @endif
-                            </span>
-                            @if($sPanel === 'Interactive')
-                                <a href="{{ url('user/' . $scale['uid']) }}" target="_blank" rel="noopener" class="dq-uid-link">{{ $scale['uid'] }}</a>
+                            @if(($gRow['panel'] ?? '') === 'Interactive')
+                                <a href="{{ url('user/' . $gRow['uid']) }}" target="_blank" rel="noopener" class="dq-uid-link">{{ $gRow['uid'] }}</a>
                             @else
-                                {{ $scale['uid'] }}
+                                {{ $gRow['uid'] }}
                             @endif
                         </td>
-                        <td class="dq-td" style="padding:10px 14px;">
-                            <span class="fq-codice-pop"
-                                  data-codice="{{ $sqLabel }}"
-                                  data-qtext="{{ $scale['tooltip'] }}"
-                                  data-qid="{{ $scale['questionId'] }}"
-                                  style="cursor:pointer;text-decoration:underline dotted #aaa;text-underline-offset:3px;font-size:13px;">
-                                {{ $sqLabel }}
-                            </span>
-                        </td>
-                        <td class="dq-td" style="padding:10px 14px;">
-                            @if($sqLevel !== null)
-                                <span class="{{ $sqBadgeCls }}">{{ $sqLevel }}</span>
-                            @else
-                                <span style="color:oklch(55% 0.02 250);font-size:12px;">N/D</span>
-                            @endif
-                        </td>
-                        <td class="dq-td" style="padding:10px 14px;text-align:center;">
-                            @if($sqAnomaly && !empty($sqReasons))
-                            <button type="button" class="dq-scale-info-btn dq-info-btn"
-                                data-fq-reasons="{{ json_encode($sqReasons) }}">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
-                            </button>
-                            @endif
-                        </td>
+                        <td class="dq-td" style="padding:10px 14px;white-space:nowrap;"><strong>{{ $gRow['grid']['same'] }}</strong> su {{ $gRow['grid']['counted'] }}</td>
+                        <td class="dq-td" style="padding:10px 14px;font-size:12px;overflow-wrap:anywhere;">{{ implode(', ', array_map(fn($q) => $questionMap[$q]['code'] ?? $q, $gRow['grid']['questions'])) }}</td>
+                        <td class="dq-td {{ $gLoss ? 'dq-text-red' : '' }}" style="padding:10px 14px;white-space:nowrap;">{{ $gLoss ? '−' . $gLoss['points'] : '0' }}</td>
                     </tr>
                     @endforeach
                     </tbody>
                 </table>
             </div>
             @else
-            <div style="padding:24px;color:oklch(55% 0.02 250);font-style:italic;">Nessuna griglia da visualizzare.</div>
+            <div style="padding:24px;color:oklch(55% 0.02 250);font-style:italic;">Nessuna griglia compilata con una sola risposta.</div>
             @endif
         </section>
 
@@ -1300,22 +1210,10 @@ document.addEventListener('DOMContentLoaded', function () {
     /* ---- Popover card Durate LOI ---- */
     var _loiPopContent = {
         obs: {
-            title: 'Mediana osservata',
+            title: 'Durata mediana',
             body: '<div style="padding:6px 2px;font-size:12px;line-height:1.6;">'
-                + 'Il <strong>tempo tipico reale</strong> impiegato dai rispondenti per completare il questionario.<br><br>'
-                + 'Include tutti i completati, anche chi ha seguito percorsi più corti (meno domande), '
-                + 'quindi può risultare più bassa del riferimento.'
-                + '</div>',
-        },
-        ref: {
-            title: 'Riferimento normalizzato',
-            body: '<div style="padding:6px 2px;font-size:12px;line-height:1.6;">'
-                + 'Il <strong>tempo atteso</strong> stimato per chi risponde a tutte le domande del questionario.<br><br>'
-                + 'Ogni durata viene corretta in base alla lunghezza del percorso seguito, '
-                + 'poi si calcola la mediana di questi valori corretti. '
-                + 'È il valore usato per giudicare se un\'intervista è troppo veloce.<br><br>'
-                + '<em style="color:#888;">Se i due valori divergono, è normale: '
-                + 'indica che c\'è routing e molti rispondenti vedono solo una parte delle domande.</em>'
+                + 'Metà delle interviste dura meno, metà di più.<br><br>'
+                + 'Per il voto ogni intervista è confrontata con chi ha fatto un numero simile di domande.'
                 + '</div>',
         },
     };
@@ -1347,17 +1245,17 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     /* ---- Popover motivazioni interviste (hover) ---- */
-    document.querySelectorAll('.dq-info-btn:not(.dq-scale-info-btn)').forEach(function (el) {
+    document.querySelectorAll('.dq-info-btn[data-fq-mot]').forEach(function (el) {
         var items = [];
         try { items = JSON.parse(el.dataset.fqMot || '[]'); } catch(e) {}
 
-        var labelColor = { Open:'oklch(45% 0.12 255)', Scale:'oklch(45% 0.12 145)', LOI:'oklch(45% 0.12 80)', Cap:'oklch(45% 0.16 25)' };
+        var labelColor = { Aperte:'oklch(45% 0.12 255)', Griglie:'oklch(45% 0.12 145)', Durata:'oklch(45% 0.12 80)' };
 
         var rows = items.map(function(item) {
             var esc = (item.text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
             var col = labelColor[item.label] || 'oklch(50% 0.02 250)';
             return '<div style="display:flex;gap:10px;align-items:baseline;padding:5px 0;border-bottom:1px solid oklch(93% 0.006 250);">'
-                 + '<span style="font-size:10px;font-weight:700;color:' + col + ';text-transform:uppercase;min-width:38px;flex-shrink:0;">' + item.label + '</span>'
+                 + '<span style="font-size:10px;font-weight:700;color:' + col + ';text-transform:uppercase;min-width:64px;flex-shrink:0;">' + item.label + '</span>'
                  + '<span style="font-size:12px;color:oklch(28% 0.02 250);line-height:1.5;">' + esc + '</span>'
                  + '</div>';
         }).join('');
@@ -1371,7 +1269,7 @@ document.addEventListener('DOMContentLoaded', function () {
             content: content,
             trigger: 'hover focus',
             placement: 'left',
-            title: '<span style="font-size:12px;font-weight:700;color:oklch(28% 0.02 250);">Motivazioni</span>',
+            title: '<span style="font-size:12px;font-weight:700;color:oklch(28% 0.02 250);">Perché questo voto</span>',
             sanitize: false
         });
     });
@@ -1381,37 +1279,9 @@ document.addEventListener('DOMContentLoaded', function () {
         var d = {};
         try { d = JSON.parse(el.dataset.loiInfo || '{}'); } catch(e) {}
 
-        function fmtMotivation(eval, pct, unavail, absMin) {
-            if (absMin) {
-                return 'Completata in meno di 60 secondi (minimo assoluto).';
-            }
-            var unavailMap = {
-                'insufficient_reference_sample': 'Campione di riferimento insufficiente.',
-                'invalid_question_count':        'Numero passaggi non disponibile.',
-                'invalid_loi':                   'Durata non valida.',
-                'invalid_reference':             'Riferimento non calcolabile.',
-                'excessively_slow':              'Durata superiore a 1,67× il riferimento (eccessivamente lenta).',
-            };
-            if (unavail) { return unavailMap[unavail] || unavail; }
-            var p = (pct && pct !== '—') ? pct : null;
-            if (eval === 'ok')         { return p ? 'Ha impiegato il ' + p + ' del tempo atteso; soglia OK ≥70%.' : 'OK.'; }
-            if (eval === 'suspicious') { return p ? 'Ha impiegato il ' + p + ' del tempo atteso; soglia Sospetta ≥50% e <70%.' : 'Sospetta.'; }
-            if (eval === 'verify')     { return p ? 'Ha impiegato il ' + p + ' del tempo atteso; soglia Da verificare <50%.' : 'Da verificare.'; }
-            return p ? 'Ha impiegato il ' + p + ' del tempo atteso.' : '—';
-        }
-
-        var rows = [];
-        if (d.actualFmt)   { rows.push(['LOI effettiva', d.actualFmt]); }
-        if (d.q !== null && d.refQ !== null) {
-            rows.push(['Passaggi effettuati', d.q + ' / ' + d.refQ + ' (rif.)']);
-        }
-        if (d.expFmt)      { rows.push(['LOI attesa', d.expFmt]); }
-        if (d.pct && d.pct !== '—') { rows.push(['% del tempo atteso', d.pct]); }
-        if (d.refFullFmt)  { rows.push(['Riferimento normalizzato', d.refFullFmt]); }
-        if (d.sampleSize)  { rows.push(['Numerosità coorte', d.sampleSize]); }
-        if (d.refTypeLabel && d.refTypeLabel !== '—') { rows.push(['Coorte', d.refTypeLabel]); }
-
-        rows.push(['Motivazione', fmtMotivation(d.eval, d.pct, d.unavail, d.absMin)]);
+        var rows = [['Durata', d.actual]];
+        if (d.typical) { rows.push(['Tempo tipico', d.typical], ['Rispetto al tipico', d.pct], ['Punti tolti', d.points]); }
+        else { rows.push(['Voto', 'Mancano i dati per un confronto']); }
 
         var html = rows.map(function(r) {
             return '<div style="display:flex;gap:8px;padding:3px 0;border-bottom:1px solid oklch(93% 0.006 250);">'
@@ -1426,30 +1296,8 @@ document.addEventListener('DOMContentLoaded', function () {
             content:   content,
             trigger:   'hover focus',
             placement: 'left',
-            title:     '<span style="font-size:12px;font-weight:700;color:oklch(28% 0.02 250);">Dettaglio LOI</span>',
+            title:     '<span style="font-size:12px;font-weight:700;color:oklch(28% 0.02 250);">Dettaglio durata</span>',
             sanitize:  false,
-        });
-    });
-
-    /* ---- Popover motivi griglia (Sospetta / Da Verificare) ---- */
-    document.querySelectorAll('.dq-scale-info-btn').forEach(function (el) {
-        var reasons = [];
-        try { reasons = JSON.parse(el.dataset.fqReasons || '[]'); } catch(e) {}
-        var rows = reasons.map(function(r) {
-            var esc = (r || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-            return '<div style="padding:4px 0;border-bottom:1px solid oklch(93% 0.006 250);font-size:12px;color:oklch(28% 0.02 250);line-height:1.5;">'
-                 + '&bull; ' + esc + '</div>';
-        }).join('');
-        var content = rows
-            ? '<div style="min-width:220px;max-width:300px;padding:2px 0;">' + rows + '</div>'
-            : '<span style="font-size:12px;color:oklch(55% 0.02 250);font-style:italic;">Nessun dettaglio</span>';
-        new bootstrap.Popover(el, {
-            html: true,
-            content: content,
-            trigger: 'hover focus',
-            placement: 'left',
-            title: '<span style="font-size:12px;font-weight:700;color:oklch(28% 0.02 250);">Anomalie rilevate</span>',
-            sanitize: false
         });
     });
 

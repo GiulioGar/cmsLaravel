@@ -65,7 +65,7 @@ class InterviewSimilarityService
     // =========================================================================
 
     /** Legge le sole interviste complete (status 3). */
-    public function readInterviews(array $files): array
+    public function readInterviews(array $files, array $statuses = [3]): array
     {
         $interviews = [];
         foreach ($files as $file) {
@@ -73,7 +73,7 @@ class InterviewSimilarityService
             if (!$lines) {
                 continue;
             }
-            $interview = $this->parseInterview($lines);
+            $interview = $this->parseInterview($lines, $statuses);
             if ($interview !== null) {
                 $interview['file'] = basename($file);
                 $interviews[] = $interview;
@@ -86,11 +86,11 @@ class InterviewSimilarityService
     /**
      * Chiavi delle risposte: c12 singola, m12 multipla, n12 aperta numerica, s12.4 riga di scala.
      */
-    public function parseInterview(array $lines): ?array
+    public function parseInterview(array $lines, array $statuses = [3]): ?array
     {
         $head   = explode(';', trim((string) array_shift($lines)));
         $offset = $head[0] === '2.0' ? 0 : -1;
-        if ((int) ($head[8 + $offset] ?? 0) !== 3) {
+        if (!in_array((int) ($head[8 + $offset] ?? 0), $statuses, true)) {
             return null;
         }
 
