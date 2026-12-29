@@ -7,7 +7,7 @@
         </div>
     </div>
 
-    <div class="card-body fc-exit-body" id="exitCard{{ $sfx }}" data-exit-source="file">
+    <div class="card-body fc-exit-body" id="exitCard{{ $sfx }}" data-exit-source="system">
         <div class="fc-exit-toolbar">
             <ul class="nav fc-exit-status-tabs" id="exit-status-nav{{ $sfx }}">
                 @foreach ($exitStatusTabs as $statusCode => $meta)
@@ -24,11 +24,11 @@
             </ul>
 
             <div class="fc-exit-source-toggle" role="group" aria-label="Fonte ultima domanda">
-                <button type="button" class="fc-exit-source-btn is-active" data-exit-source-btn="file"
+                <button type="button" class="fc-exit-source-btn" data-exit-source-btn="file"
                         data-bs-toggle="tooltip" data-bs-placement="top" title="Conta per ultima domanda nel File Dati">
                     <i class="fas fa-file-lines"></i>
                 </button>
-                <button type="button" class="fc-exit-source-btn" data-exit-source-btn="system"
+                <button type="button" class="fc-exit-source-btn is-active" data-exit-source-btn="system"
                         data-bs-toggle="tooltip" data-bs-placement="top" title="Conta per ultima domanda da sistema (.sre)">
                     <i class="fas fa-microchip"></i>
                 </button>

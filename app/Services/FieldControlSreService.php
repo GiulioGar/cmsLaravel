@@ -1245,7 +1245,11 @@ class FieldControlSreService
     |--------------------------------------------------------------------------
     */
 
-    public function parseSreFile(string $file): array
+    /**
+     * @param array|null $ciro CiroSurveyService::inspect() se il questionario e' Ciro: tipo di intervista e
+     *                         dispositivo si leggono dalle domande SYNTH e DEVICE (il tag device= non c'e' piu')
+     */
+    public function parseSreFile(string $file, ?array $ciro = null): array
     {
         $line = $this->readFirstLineFromSre($file);
         $data = $this->parseSreLine($line);
@@ -1255,6 +1259,9 @@ class FieldControlSreService
         }
 
         $columns = $this->getSreColumnMap($data);
+        $ciroData = $ciro !== null
+            ? app(CiroSurveyService::class)->readSre($file, $ciro)
+            : ['kind' => CiroSurveyService::KIND_REAL, 'device' => null];
 
         return [
             'file' => $file,
@@ -1268,7 +1275,8 @@ class FieldControlSreService
             'status_code' => (int) $this->getSreValue($data, $columns['status'], -1),
             'last_question_code' => (int) $this->getSreValue($data, $columns['last_question_code'], 0),
             'last_file_question_code' => $this->extractLastQuestionCodeFromFile($file),
-            'device' => $this->normalizeDevice($this->extractTaggedFieldValue($data, 'device')),
+            'device' => $ciroData['device'] ?? $this->normalizeDevice($this->extractTaggedFieldValue($data, 'device')),
+            'kind' => $ciroData['kind'],
         ];
     }
 
@@ -1299,6 +1307,8 @@ class FieldControlSreService
     {
         $parsedList = [];
         $uidsToCheck = [];
+        $ciro = app(CiroSurveyService::class)->inspect($prj, $sid);
+        $ciro = $ciro['is_ciro'] ? $ciro : null;
 
         /*
         |--------------------------------------------------------------------------
@@ -1306,7 +1316,7 @@ class FieldControlSreService
         |--------------------------------------------------------------------------
         */
         foreach ($files as $file) {
-            $parsed = $this->parseSreFile($file);
+            $parsed = $this->parseSreFile($file, $ciro);
 
             if (empty($parsed)) {
                 continue;
@@ -1401,6 +1411,9 @@ class FieldControlSreService
                 }
             }
 
+            // Ciro: sintetiche e collaudo non appartengono a nessun panel
+            $panel = CiroSurveyService::SPECIAL_KINDS[$parsed['kind']]['label'] ?? $panel;
+
             unset($parsed['_uid_interactive']);
             $parsed['panel'] = $panel;
 
@@ -1418,7 +1431,25 @@ class FieldControlSreService
     |--------------------------------------------------------------------------
     */
 
+    /**
+     * counts e panelCounts contengono solo le interviste reali (costi, stime e dati salvati si basano su questi);
+     * sintetiche e collaudo dei questionari Ciro sono in specialCounts, con la stessa struttura di panelCounts.
+     */
     public function summarizeInterviews(array $interviews, int $totalFiles): array
+    {
+        $special = array_filter($interviews, function ($interview) {
+            return isset(CiroSurveyService::SPECIAL_KINDS[$interview['kind'] ?? '']);
+        });
+
+        if (!$special) {
+            return $this->countInterviews($interviews, $totalFiles) + ['specialCounts' => []];
+        }
+
+        return $this->countInterviews(array_diff_key($interviews, $special), $totalFiles - count($special))
+            + ['specialCounts' => $this->countInterviews($special, count($special))['panelCounts']];
+    }
+
+    private function countInterviews(array $interviews, int $totalFiles): array
     {
         $counts = [
             'complete' => 0,
@@ -1652,10 +1683,11 @@ public function buildDataSummaryByDateFromInterviews(array $interviews): array
      *
      * $source distingue la fonte della "domanda di uscita" (stessa
      * distinzione gia' nota per il Log Attivita', vedi buildLogDataFromInterviews()):
-     * - 'file' (default): usa last_file_question_code ("ultima domanda nel
+     * - 'file': usa last_file_question_code ("ultima domanda nel
      *   File Dati", verificata scorrendo l'ultima riga del .sre), con
      *   fallback su last_question_code solo se il file non ha un valore valido.
-     * - 'system': usa sempre last_question_code ("ultima domanda da sistema").
+     * - 'system': usa sempre last_question_code ("ultima domanda da sistema"); e' la vista predefinita
+     *   della card Uscite.
      *
      * Ritorna [status_code => [panel => [label => count]]].
      */

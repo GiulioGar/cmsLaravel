@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use App\Models\PanelControl;
 use App\Services\PrimisApiService;
+use App\Services\CiroSurveyService;
 use App\Services\FieldControlSreService;
 use App\Services\MulticountryService;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -40,6 +41,15 @@ private function buildStimaEFattibilita(string $prj, string $sid, PrimisApiServi
     $summary = $sreService->summarizeInterviews($interviews, count($files));
     $counts = $summary['counts'];
     $panelCounts = $summary['panelCounts'];
+    $specialCounts = $summary['specialCounts'];
+
+    // Ciro: da qui in poi (stime, trend, uscite, paesi) contano solo le interviste reali
+    $allInterviews = $interviews;
+    if ($specialCounts) {
+        $interviews = array_values(array_filter($interviews, function ($interview) {
+            return $interview['kind'] === CiroSurveyService::KIND_REAL;
+        }));
+    }
 
     $abilitati = DB::table('t_respint as r')
         ->join('t_user_info as u', 'u.user_id', '=', 'r.uid')
@@ -53,16 +63,18 @@ private function buildStimaEFattibilita(string $prj, string $sid, PrimisApiServi
         ? round((($counts['complete'] + $counts['bad_quality']) / $denominator) * 100, 2)
         : 0;
 
-    foreach ($panelCounts as $panelName => &$panel) {
+    $conRedemption = function (array $panel) {
         $panelDenominator = $panel['contatti'] - $panel['sospese'] - $panel['bloccate'] - $panel['over_quota'];
 
         $panel['redemption'] = ($panelDenominator > 0)
             ? round((($panel['complete'] + $panel['bad_quality']) / $panelDenominator) * 100, 2)
             : 0;
-    }
-    unset($panel);
 
-    $panelCounts = $this->sortPanelsForDisplay($panelCounts);
+        return $panel;
+    };
+
+    $panelCounts = $this->sortPanelsForDisplay(array_map($conRedemption, $panelCounts));
+    $specialCounts = array_map($conRedemption, $specialCounts);
 
     $utentiDisponibili = $this->getUtentiDisponibili($sid, $panelData);
     $mediaRedPanel = $this->calcolaMediaRedPanel();
@@ -133,8 +145,10 @@ private function buildStimaEFattibilita(string $prj, string $sid, PrimisApiServi
         'panelData' => $panelData,
         'questionMap' => $questionMap,
         'interviews' => $interviews,
+        'allInterviews' => $allInterviews,
         'counts' => $counts,
         'panelCounts' => $panelCounts,
+        'specialCounts' => $specialCounts,
         'abilitati' => $abilitati,
         'redemption' => $redemption,
         'utentiDisponibili' => $utentiDisponibili,
@@ -164,6 +178,7 @@ public function index(Request $request, PrimisApiService $primis, FieldControlSr
     $interviews = $stima['interviews'];
     $counts = $stima['counts'];
     $panelCounts = $stima['panelCounts'];
+    $specialCounts = $stima['specialCounts'];
     $abilitati = $stima['abilitati'];
     $redemption = $stima['redemption'];
     $utentiDisponibili = $stima['utentiDisponibili'];
@@ -181,6 +196,16 @@ public function index(Request $request, PrimisApiService $primis, FieldControlSr
     $countrySummary = $multiCountry
         ? app(MulticountryService::class)->summarize($multiCountry, $interviews)
         : null;
+
+    $isCiro = app(CiroSurveyService::class)->inspect($prj, $sid, $questionMap)['is_ciro'];
+    // Quote di sintetiche e collaudo: solo da consultare, fuori da stime e fattibilita'
+    $quotaSpecial = [];
+    foreach ($isCiro ? CiroSurveyService::SPECIAL_KINDS : [] as $kind) {
+        $rows = $this->getQuotaData($prj, $sid, $sreService, $questionMap, $kind['leg']);
+        if ($rows->isNotEmpty()) {
+            $quotaSpecial[$kind['label']] = $rows;
+        }
+    }
 
     $redirections = $sreService->getRedirectionsList($prj, $sid);
     $quotaTargetsData = $sreService->getQuotaTargetsList($prj, $sid);
@@ -205,9 +230,10 @@ public function index(Request $request, PrimisApiService $primis, FieldControlSr
         0 => ['key' => 'sospese', 'label' => 'Sospese', 'title' => 'Domanda sospese', 'subtitle' => 'principali domande di sospensione', 'icon' => 'fa-pause', 'emptyTitle' => 'Nessuna intervista sospesa da analizzare', 'emptySubtitle' => "Quando ci saranno interviste in corso/sospese, qui vedrai a che domanda sono ferme."],
     ];
 
-    // Doppia fonte per la "domanda di uscita": 'file' (ultima domanda nel
-    // File Dati, default) e 'system' (ultima domanda da sistema, campo
-    // "ultima domanda" del .sre) - toggle lato UI nella card Uscite.
+    // Doppia fonte per la "domanda di uscita": 'system' (ultima domanda da
+    // sistema, campo "ultima domanda" del .sre, default) e 'file' (ultima
+    // domanda nel File Dati: con Ciro e' poco affidabile, perche' le righe sono
+    // ordinate per ID e non per posizione) - toggle lato UI nella card Uscite.
     $exitSources = ['file', 'system'];
 
     extract($this->buildExitData($interviews, $questionMap, $exitStatusTabs, $exitSources, $sreService));
@@ -217,7 +243,7 @@ public function index(Request $request, PrimisApiService $primis, FieldControlSr
     | LOG & TIME SERIES
     |--------------------------------------------------------------------------
     */
-    $logData = $sreService->buildLogDataFromInterviews($interviews, $questionMap);
+    $logData = $sreService->buildLogDataFromInterviews($stima['allInterviews'], $questionMap);
     $dataSummaryByPanel = $sreService->buildDataSummaryByDateFromInterviews($interviews);
     $dataSummaryByPanel = $this->sortPanelsForDisplay($dataSummaryByPanel);
 
@@ -268,6 +294,7 @@ public function index(Request $request, PrimisApiService $primis, FieldControlSr
         'redemption',
         'irInteractive',
         'panelCounts',
+        'specialCounts',
         'utentiDisponibili',
         'stimaInterviste',
         'panelRateInfo',
@@ -279,6 +306,7 @@ public function index(Request $request, PrimisApiService $primis, FieldControlSr
         'exitCountsByKeyBySource',
         'hasExitDataByStatusBySource',
         'quotaData',
+        'quotaSpecial',
         'stimaVincolataDaQuote',
         'quotaVincolante',
         'logData',
@@ -293,6 +321,7 @@ public function index(Request $request, PrimisApiService $primis, FieldControlSr
         'panelCosts',
         'countrySummary',
         'countryViews',
+        'isCiro',
         'sreService'
     ));
 }
@@ -1889,23 +1918,70 @@ private function getOndate24h(string $sid, string $prj, int $utentiDisponibili):
     ];
 }
 
-    private function getQuotaData($prj, $sid, FieldControlSreService $sreService, array $questionMap = [])
+    private function getQuotaData($prj, $sid, FieldControlSreService $sreService, array $questionMap = [], string $ciroLeg = CiroSurveyService::REAL_LEG)
     {
         $quotaConfig = $this->getQuotaConfig($prj, $sid, $sreService, $questionMap);
 
-        return DB::table('t_quota_status')
+        $rows = DB::table('t_quota_status')
             ->where('survey_id', $sid)
             ->orderBy('id', 'asc')
             ->select('target_name as quota', 'target_value as totale', 'current_value as entrate')
-            ->get()
-            ->map(function ($item) use ($quotaConfig, $questionMap) {
+            ->get();
+
+        // Ciro triplica le quote (reali, sintetiche, collaudo): si prende un ramo solo, di norma le reali
+        $ciro = app(CiroSurveyService::class);
+        $isCiro = $ciro->inspect((string) $prj, (string) $sid, $questionMap)['is_ciro'];
+        if ($isCiro) {
+            $rows = $ciro->legRows($rows, array_keys($quotaConfig['ciro_targets'] ?? []), $ciroLeg);
+        }
+
+        return $rows
+            ->map(function ($item) use ($quotaConfig, $questionMap, $isCiro) {
                 $item->missing = max(0, $item->totale - $item->entrate);
                 $item->quota_raw = $item->quota;
-                $quotaMeta = $this->formatQuotaName($item->quota, $quotaConfig, $questionMap);
+                $quotaMeta = ($isCiro ? $this->formatCiroQuotaName($item->quota, $quotaConfig, $questionMap) : null)
+                    ?? $this->formatQuotaName($item->quota, $quotaConfig, $questionMap);
                 $item->quota = $quotaMeta['label'];
                 $item->quota_tooltip = $quotaMeta['tooltip'];
                 return $item;
             });
+    }
+
+    /**
+     * Etichetta di una quota Ciro: codice della domanda e testo della risposta al posto di "Ciroq0x1".
+     * Null = quota non generata da Ciro, vale formatQuotaName().
+     */
+    private function formatCiroQuotaName($quotaName, array $quotaConfig, array $questionMap): ?array
+    {
+        if (preg_match('/^total_interviews_\d+\z/', (string) $quotaName)) {
+            return ['label' => 'Interviste Totali', 'tooltip' => null];
+        }
+
+        $targets = $quotaConfig['ciro_targets'] ?? [];
+        $parts = CiroSurveyService::parseQuotaName((string) $quotaName, array_keys($targets));
+        if ($parts === null) {
+            return null;
+        }
+
+        $target = $targets[$parts['target']] ?? [];
+        $question = $questionMap[(int) ($target['question_id'] ?? 0)] ?? [];
+        $code = trim((string) ($question['code'] ?? $target['description'] ?? '')) ?: $parts['target'];
+        $questionText = trim(strip_tags((string) ($question['text'] ?? '')));
+        $option = trim(strip_tags((string) ($question['options'][$parts['option']] ?? '')));
+
+        $tooltip = null;
+        if ($questionText !== '' || $option !== '') {
+            $tooltip = '<div class="quota-tooltip-card">'
+                . ($questionText !== '' ? '<div class="quota-tooltip-question">' . e($questionText) . '</div>' : '')
+                . ($questionText !== '' && $option !== '' ? '<div class="quota-tooltip-divider"></div>' : '')
+                . ($option !== '' ? '<div class="quota-tooltip-option">' . e($option) . '</div>' : '')
+                . '</div>';
+        }
+
+        return [
+            'label' => $code . ' - ' . ($option !== '' ? $option : 'Risposta ' . ($parts['option'] + 1)),
+            'tooltip' => $tooltip,
+        ];
     }
 
     private function formatQuotaName($quotaName, array $quotaConfig = [], array $questionMap = [])
@@ -2066,7 +2142,15 @@ private function getOndate24h(string $sid, string $prj, int $utentiDisponibili):
         $legGroups = $this->buildQuotaLegGroupsFromConfig(data_get($config, 'quota.targets', []));
         $targetDetails = $this->buildQuotaTargetDetailsFromConfig(data_get($config, 'quota.targets', []), $questionMap);
 
+        $ciroTargets = [];
+        foreach ((array) data_get($config, 'quota.targets', []) as $target) {
+            if (data_get($target, 'leg.variable_name') === CiroSurveyService::LEG_VARIABLE && !empty($target['name'])) {
+                $ciroTargets[(string) $target['name']] = $target;
+            }
+        }
+
         return [
+            'ciro_targets' => $ciroTargets,
             'total_by_leg_variable_name' => $variableName !== '' ? $variableName : null,
             'total_by_leg_groups' => $legGroups,
             'target_details' => $targetDetails,

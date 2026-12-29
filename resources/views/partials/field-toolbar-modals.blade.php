@@ -40,7 +40,7 @@
                             </label>
                         @endif
 
-                        @forelse($panelCounts as $panelName => $panelRow)
+                        @forelse($panelCounts + ($specialCounts ?? []) as $panelName => $panelRow)
                             @php $panelComplete = data_get($panelRow, 'complete'); @endphp
                             <label class="fc-dl-choice" for="panel_{{ $loop->index }}">
                                 <input class="form-check-input" type="radio" name="panel" id="panel_{{ $loop->index }}" value="{{ $panelName }}" required @if($loop->count === 1) checked @endif>

@@ -15,6 +15,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register()
     {
+        // una sola istanza per richiesta: l'SDL di una ricerca si legge una volta sola
+        $this->app->singleton(\App\Services\CiroSurveyService::class);
+
         // Cint Exchange: costruttori con default espliciti (chiavi lette solo quando servono)
         $this->app->bind(\App\Services\CintExchange\CintOutcomeService::class, function () {
             return new \App\Services\CintExchange\CintOutcomeService();

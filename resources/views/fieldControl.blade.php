@@ -1,7 +1,7 @@
 @extends('layouts.main')
 
 @section('head')
-<link rel="stylesheet" href="{{ asset('css/fieldControl.css') }}">
+<link rel="stylesheet" href="{{ asset('css/fieldControl.css') }}?v={{ @filemtime(public_path('css/fieldControl.css')) }}">
 @if(\App\Services\MulticountryService::isMulticountry($panelData->paese ?? null))
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.2.3/css/flag-icons.min.css">
 <link rel="stylesheet" href="{{ asset('css/field-countries.css') }}?v={{ @filemtime(public_path('css/field-countries.css')) }}">
@@ -222,6 +222,8 @@
             $panelMeta[$pName] = ['icon' => 'fa-solid fa-building-user', 'css' => 'fc-panel-external', 'tooltip' => null];
         }
     }
+    $panelMeta['Sintetiche'] = ['icon' => 'fa-solid fa-robot', 'css' => 'fc-panel-special', 'tooltip' => 'Interviste sintetiche di Ciro: non sommate al Totale, ai costi e alle stime'];
+    $panelMeta['Collaudo'] = ['icon' => 'fa-solid fa-flask', 'css' => 'fc-panel-special', 'tooltip' => 'Collaudi automatici di Ciro: non sommati al Totale, ai costi e alle stime'];
 
     // Azione Rapida "Costi" visibile solo se nella ricerca e' coinvolto
     // almeno un panel esterno (niente costi su Interactive/Da lista).
@@ -294,7 +296,8 @@
         'last_activity_at' => $counts['last_activity_at'] ?? null,
     ];
 
-    foreach ($panelCounts as $panelName => $pData) {
+    // Sintetiche e collaudo (Ciro) hanno una scheda propria, solo se presenti
+    foreach ($panelCounts + $specialCounts as $panelName => $pData) {
         $pContatti = max(1, (int) ($pData['contatti'] ?? 0));
         $pPerc = [];
         foreach ($outcomeKeys as $k) {
@@ -464,12 +467,15 @@
                     <div class="fc-header-eyebrow"><i class="fas fa-folder-open me-1"></i>Ricerca</div>
                     <div class="fc-header-idvalue">#{{ $panelData->sur_id ?? 'N/A' }}</div>
                     <div class="fc-header-name">{{ $panelData->description ?? 'No description available' }}</div>
-                    <div class="fc-header-subrow">
+                    <div class="fc-header-subrow{{ $isCiro ? ' is-ciro' : '' }}">
                         <div class="fc-header-subitem"><span class="fc-header-subkey">Cliente</span><span class="fc-header-subval">{{ $panelData->cliente ?? 'N/A' }}</span></div>
                         @if($multiCountry)
                         <div class="fc-header-subitem"><span class="fc-header-subkey">Paesi</span><span class="fc-header-subval fc-header-countries">@foreach($multiCountry['countries'] as $country)<span class="fc-header-country"><span class="fi fi-{{ $country['flag'] }}"></span> {{ $country['name'] }}</span>@endforeach</span></div>
                         @else
                         <div class="fc-header-subitem"><span class="fc-header-subkey">Paese</span><span class="fc-header-subval">@if($paeseFlag)<span class="fc-header-flag">{{ $paeseFlag }}</span>@endif{{ $panelData->paese ?? 'N/A' }}</span></div>
+                        @endif
+                        @if($isCiro)
+                        <div class="fc-header-subitem"><span class="fc-header-subkey">Sistema</span><span class="fc-header-subval"><img src="{{ asset('img/logoCiro.png') }}" class="fc-header-ciro" height="16" alt="Ciro Surveys" data-bs-toggle="tooltip" title="Questionario programmato con Ciro Surveys"></span></div>
                         @endif
                     </div>
                 </div>
@@ -753,115 +759,34 @@
                     <i class="fas fa-chart-line me-2"></i>
                     <h6 class="mb-0"><b>Controllo Quote</b></h6>
                 </div>
-                <span class="quota-header-badge">Live</span>
+                <div class="d-flex align-items-center gap-2">
+                    @if(!empty($quotaSpecial))
+                        <ul class="nav nav-pills fc-mini-tabs" aria-label="Tipo di interviste">
+                            <li class="nav-item"><a class="nav-link fc-mini-tab-link active" data-bs-toggle="pill" href="#quota-kind-0">Reali</a></li>
+                            @foreach ($quotaSpecial as $kindLabel => $kindRows)
+                                <li class="nav-item"><a class="nav-link fc-mini-tab-link" data-bs-toggle="pill" href="#quota-kind-{{ $loop->iteration }}">{{ $kindLabel }}</a></li>
+                            @endforeach
+                        </ul>
+                    @endif
+                    <span class="quota-header-badge">Live</span>
+                </div>
             </div>
 
             <div class="card-body p-2">
-                <div class="table-responsive quota-table-container" style="max-height: 350px; overflow-y: auto;">
-                    <table class="table table-sm quota-table-modern align-middle mb-0">
-                        <thead class="sticky-header quota-table-head">
-                            <tr>
-                                <th><i class="fa-solid fa-layer-group me-1"></i>Quota</th>
-                                <th class="text-center"><i class="fa-solid fa-bullseye me-1"></i>Totale</th>
-                                <th class="text-center"><i class="fa-solid fa-arrow-trend-up me-1"></i>Entrate / IR</th>
-                                <th class="text-center"><i class="fa-solid fa-triangle-exclamation me-1"></i>Missing</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                        @if($quotaData->isEmpty())
-                            <tr>
-                                <td colspan="4" class="p-0">
-                                    <div class="fc-empty-inline">
-                                        <div class="fc-empty-icon sm">
-                                            <i class="fas fa-layer-group"></i>
-                                        </div>
-                                        <div>
-                                            <div class="fc-empty-title sm">Quote non impostate</div>
-                                            <div class="fc-empty-subtitle sm">
-                                                Imposta le quote per visualizzare il controllo avanzamento.
-                                            </div>
-                                        </div>
-                                    </div>
-                                </td>
-                            </tr>
-                        @else
-            @php
-                $totaleContatti = (int) ($counts['contatti'] ?? 0);
-            @endphp
-
-            @foreach ($quotaData as $quota)
-                @php
-                    $totale = (int) $quota->totale;
-                    $entrate = (int) $quota->entrate;
-                    $missing = (int) $quota->missing;
-                    $quotaLabel = (string) $quota->quota;
-
-                    $isTotalRow = $quotaLabel === 'Interviste Totali';
-
-                    $irPercent = 0;
-                    if ($entrate > 0 && $totaleContatti > 0) {
-                        $irPercent = round(($entrate / $totaleContatti) * 100, 1);
-                    }
-                @endphp
-
-                <tr class="quota-row {{ $isTotalRow ? 'quota-row-total' : '' }}">
-                    <td>
-                        <div class="quota-name-wrap">
-                            <div class="quota-name">
-                                <span>{{ $quotaLabel }}</span>
-                                @if(!empty($quota->quota_tooltip))
-                                    <span class="quota-name-help"
-                                        data-bs-toggle="tooltip"
-                                        data-bs-html="true"
-                                        data-bs-custom-class="quota-tooltip"
-                                        title="{{ $quota->quota_tooltip }}">
-                                        <i class="fa-solid fa-circle-info"></i>
-                                    </span>
-                                @endif
+                @if(empty($quotaSpecial))
+                    @include('partials.field-quota-table', ['rows' => $quotaData, 'totaleContatti' => (int) ($counts['contatti'] ?? 0)])
+                @else
+                    <div class="tab-content">
+                        <div class="tab-pane fade show active" id="quota-kind-0">
+                            @include('partials.field-quota-table', ['rows' => $quotaData, 'totaleContatti' => (int) ($counts['contatti'] ?? 0)])
+                        </div>
+                        @foreach ($quotaSpecial as $kindLabel => $kindRows)
+                            <div class="tab-pane fade" id="quota-kind-{{ $loop->iteration }}">
+                                @include('partials.field-quota-table', ['rows' => $kindRows, 'totaleContatti' => (int) ($specialCounts[$kindLabel]['contatti'] ?? 0)])
                             </div>
-                        </div>
-                    </td>
-
-                    <td class="text-center">
-                        <span class="quota-total-pill">
-                            {{ $totale }}
-                        </span>
-                    </td>
-
-                    <td class="text-center">
-                        <div class="quota-entrate-inline-row">
-                            <span class="quota-entrate-pill {{ $entrate <= 0 ? 'is-zero' : '' }}">
-                                @if($entrate > 0)
-                                    <i class="fas fa-check-circle me-1"></i>
-                                @else
-                                    <i class="fas fa-minus-circle me-1"></i>
-                                @endif
-                                {{ $entrate }}
-                            </span>
-
-                            <span class="quota-entrate-percent-pill {{ $entrate > 0 ? 'is-positive' : 'is-zero' }}">
-                                {{ $irPercent > 0 ? number_format($irPercent, 1) : '0' }}%
-                            </span>
-                        </div>
-                    </td>
-
-                    <td class="text-center">
-                        @if ($missing > 0)
-                            <span class="quota-missing-pill is-danger">
-                                <i class="fas fa-exclamation-circle me-1"></i>{{ $missing }}
-                            </span>
-                        @else
-                            <span class="quota-missing-pill is-ok">
-                                <i class="fas fa-check me-1"></i>0
-                            </span>
-                        @endif
-                    </td>
-                </tr>
-            @endforeach
-        @endif
-                        </tbody>
-                    </table>
-                </div>
+                        @endforeach
+                    </div>
+                @endif
             </div>
         </div>
     </div>
@@ -1037,7 +962,7 @@
                 <input type="text" class="log-filter-input" id="logFilterUid" placeholder="UID">
                 <select class="log-filter-select" id="logFilterPanel">
                     <option value="">Tutti i panel</option>
-                    @foreach ($panelCounts as $panelName => $pData)
+                    @foreach ($panelCounts + $specialCounts as $panelName => $pData)
                         <option value="{{ $panelName }}">{{ $panelName }}</option>
                     @endforeach
                 </select>

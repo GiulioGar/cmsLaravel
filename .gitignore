@@ -21,3 +21,4 @@ yarn-error.log
 
 desktop.ini
 /storage/logs/*.log
+/tests/cintExchange/redirections/
