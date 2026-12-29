@@ -10,46 +10,6 @@ table.dataTable thead th {
     vertical-align: middle;
 }
 
-/* Indicatore stato ricerca: verde tema con onda se live, grigio se offline */
-.sv-state-dot{
-  position: absolute;
-  left: 2px;
-  top: 50%;
-  width: 10px;
-  height: 10px;
-  margin-top: -5px;
-  border-radius: 50%;
-}
-
-.sv-state-dot--live{
-  background: radial-gradient(circle at 32% 30%, #b4f0a3 0%, #3cb521 55%, #2f8a3c 100%);
-  box-shadow: 0 0 0 2px rgba(60,181,33,.18), 0 0 7px rgba(60,181,33,.55);
-}
-
-.sv-state-dot--live::after{
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: 1.5px solid #3cb521;
-  opacity: 0;
-  animation: svLiveWave 2s ease-out infinite;
-}
-
-.sv-state-dot--off{
-  background: radial-gradient(circle at 32% 30%, #f1f5f9 0%, #cbd5e1 55%, #a8b4c4 100%);
-  box-shadow: 0 0 0 2px rgba(148,163,184,.16);
-}
-
-@keyframes svLiveWave{
-  0%        { transform: scale(1);   opacity: .8; }
-  70%, 100% { transform: scale(2.2); opacity: 0; }
-}
-
-@media (prefers-reduced-motion: reduce){
-  .sv-state-dot--live::after{ animation: none; }
-}
-
 /* Definizione dell'animazione */
 @keyframes blink {
   50% { opacity: 0; }
@@ -128,7 +88,7 @@ table.surveys-table tbody tr:hover{
   align-items: center;
   justify-content: flex-start;
   min-width: 86px;
-  padding-left: 16px;
+  padding-left: 6px;
   font-weight: 800;
   color: #0f172a;
   text-decoration: none;
@@ -452,7 +412,7 @@ table.dataTable tbody tr:hover{
 
 
 /* ===== Righe: il colore indica lo stato della ricerca =====
-   Live = bianco pieno + barra verde a sinistra; chiusa = fondo freddo
+   Live = bianco pieno + barra verde luminosa a sinistra; chiusa = fondo freddo
    leggero e testo attenuato; hover verde tenue uguale per tutte. */
 table.surveys-table tbody td{
   border-bottom: 1px solid #edf1f6;
@@ -461,27 +421,49 @@ table.surveys-table tbody td{
 table.surveys-table tbody tr.sv-row-active td{
   background: #ffffff !important;
 }
+/* Barra di stato: sulle ricerche live una luce la percorre, a cascata riga dopo riga (--i da drawCallback) */
+table.surveys-table tbody td:first-child{ position: relative; }
+table.surveys-table tbody td:first-child::before{
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 5px;
+  bottom: 5px;
+  width: 4px;
+  border-radius: 0 6px 6px 0;
+  background: #dbe2ea;
+  transition: width .2s ease, top .2s ease, bottom .2s ease;
+}
+table.surveys-table tbody tr.sv-row-active td:first-child::before{
+  background: linear-gradient(180deg, #3cb521 0 35%, #d9ffcb 50%, #3cb521 65% 100%) 0 0 / 100% 300%;
+  box-shadow: 0 0 9px rgba(60,181,33,.6);
+  animation: svLiveBar 2.8s calc(var(--i, 0) * .14s) linear infinite;
+}
 table.surveys-table tbody tr.sv-row-active td:first-child{
-  box-shadow: inset 3px 0 0 #3cb521;
+  background: linear-gradient(90deg, rgba(60,181,33,.13), rgba(60,181,33,0) 70%), #ffffff !important;
+}
+table.surveys-table tbody tr:hover td:first-child::before{ width: 7px; top: 0; bottom: 0; }
+table.surveys-table tbody tr:not(.sv-row-active):hover td:first-child::before{ background: #94a3b8; }
+
+/* Comparsa delle righe a ogni caricamento della tabella */
+table.surveys-table tbody tr{ animation: svRowIn .4s calc(var(--i, 0) * 28ms) ease-out backwards; }
+
+@keyframes svLiveBar{ from{ background-position: 0 100%; } to{ background-position: 0 0; } }
+@keyframes svRowIn{ from{ opacity: 0; transform: translateY(8px); } }
+
+@media (prefers-reduced-motion: reduce){
+  table.surveys-table tbody tr,
+  table.surveys-table tbody tr.sv-row-active td:first-child::before{ animation: none; }
 }
 table.surveys-table tbody tr:not(.sv-row-active) td{
   background: #f8fafc !important;
   color: #64748b;
-}
-table.surveys-table tbody tr:not(.sv-row-active) td:first-child{
-  box-shadow: inset 3px 0 0 #dbe2ea;
 }
 table.surveys-table tbody tr:not(.sv-row-active) .sv-desc{ color: #64748b; }
 table.surveys-table tbody tr:not(.sv-row-active) .link-sur-id{ color: #475569; }
 
 table.surveys-table tbody tr:hover td{
   background: #f3faf1 !important;
-}
-table.surveys-table tbody tr.sv-row-active:hover td:first-child{
-  box-shadow: inset 4px 0 0 #2f9a19;
-}
-table.surveys-table tbody tr:not(.sv-row-active):hover td:first-child{
-  box-shadow: inset 4px 0 0 #94a3b8;
 }
 
 /* ===== Primis status ===== */
@@ -808,7 +790,7 @@ table.surveys-table thead th:nth-child(9){ width: 5%; padding-right: .4rem; }
 table.surveys-table .link-sur-id{
   min-width: 0;
   max-width: 100%;
-  padding-left: 20px;
+  padding-left: 8px;
   white-space: normal;
   overflow-wrap: anywhere;
   text-align: left;

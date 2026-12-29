@@ -494,15 +494,13 @@ class SurveyController extends Controller
                     return $make('na', 'fa-minus-circle', 'non presente');
                 })
 
-            // Indicatore di stato accanto a sur_id
+            // Codice ricerca con link a FieldControl
             ->editColumn('sur_id', function($row) {
                 // 1) Ricaviamo il codice (sur_id) e lo “escapiamo” per sicurezza
                 $codice = e($row->sur_id);
 
-                // 2) Indicatore di stato: verde se live (stato=0), grigio se offline
-                $live = (int) $row->stato === 0;
-                $dot = '<span class="sv-state-dot sv-state-dot--' . ($live ? 'live' : 'off') . '"'
-                    . ' role="img" aria-label="' . ($live ? 'Ricerca live' : 'Ricerca offline') . '"></span>';
+                // 2) Lo stato si vede dalla barra della riga (sv-row-active): qui resta solo per gli screen reader
+                $stato = '<span class="visually-hidden">' . ((int) $row->stato === 0 ? 'Ricerca live' : 'Ricerca chiusa') . '</span>';
 
                 // 3) Creiamo l’URL dove passiamo prj e sid
                 //    Ad esempio: /fieldControl?prj=XXX&sid=YYY
@@ -513,7 +511,7 @@ class SurveyController extends Controller
 
                 // 4) Costruiamo il link con un effetto hover (class bootstrap o stile personalizzato)
                 //    Mettiamo "title" per un tooltip, e un eventuale classe per hover
-                $link = "<a href=\"{$url}\" class=\"link-sur-id\" title=\"Vai a FieldControl\">{$dot}{$codice}</a>";
+                $link = "<a href=\"{$url}\" class=\"link-sur-id\" title=\"Vai a FieldControl\">{$codice}{$stato}</a>";
 
                 return $link;
             })

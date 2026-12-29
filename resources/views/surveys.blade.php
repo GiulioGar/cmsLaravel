@@ -110,6 +110,10 @@ $(document).ready(function() {
             },
         ],
             drawCallback: function() {
+        // ritardo progressivo delle animazioni di riga (surveys.css)
+        this.api().rows({ page: 'current' }).nodes().to$().each(function (i) {
+            this.style.setProperty('--i', Math.min(i, 20));
+        });
         initBootstrapTooltips();
           },
         language: {
