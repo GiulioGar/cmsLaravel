@@ -530,7 +530,9 @@
                     data: ['Contatti', 'Complete', 'IR']
                 },
                 tooltip: {
-                    trigger: 'axis'
+                    trigger: 'axis',
+                    className: 'tip-chart',
+                    textStyle: { color: '#f1f5f9' }
                 },
                 xAxis: {
                     type: 'category',

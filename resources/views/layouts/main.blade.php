@@ -38,6 +38,8 @@
 
     @yield('head')
 
+    <link rel="stylesheet" href="{{ asset('css/tooltips.css') }}?v={{ @filemtime(public_path('css/tooltips.css')) }}">
+
 
 
 </head>

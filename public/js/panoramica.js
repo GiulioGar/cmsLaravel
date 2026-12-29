@@ -368,7 +368,7 @@
             animationDuration: 300,
             grid: { left: 8, right: 56, top: 8, bottom: 8, containLabel: true },
             tooltip: {
-                trigger: 'axis', axisPointer: { type: 'shadow' },
+                trigger: 'axis', className: 'tip-chart', textStyle: { color: '#f1f5f9' }, axisPointer: { type: 'shadow' },
                 formatter: function (items) {
                     var r = ranked[items[0].dataIndex];
                     return '<b>' + esc(familyItemLabel(r.item)) + '</b> · base ' + fmtInt(r.item.dist.base)
@@ -1293,7 +1293,7 @@
             animationDuration: 300,
             grid: { left: 8, right: 56, top: 8, bottom: 8, containLabel: true },
             tooltip: {
-                trigger: 'axis', axisPointer: { type: 'shadow' },
+                trigger: 'axis', className: 'tip-chart', textStyle: { color: '#f1f5f9' }, axisPointer: { type: 'shadow' },
                 formatter: function (items) {
                     var i = items[0].dataIndex;
                     var label = i === 0 ? 'Totale' : groups[i - 1].label;
@@ -1484,7 +1484,7 @@
             animationDuration: 300,
             grid: { left: 8, right: 16, top: 40, bottom: 8, containLabel: true },
             legend: { data: legendNames || undefined, top: 0, left: 0, type: 'scroll', icon: 'roundRect', itemWidth: 12, itemHeight: 8, textStyle: baseTextStyle() },
-            tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: tooltipFormatter },
+            tooltip: { trigger: 'axis', className: 'tip-chart', textStyle: { color: '#f1f5f9' }, axisPointer: { type: 'shadow' }, formatter: tooltipFormatter },
             xAxis: { type: 'value', max: 100, splitLine: { lineStyle: { color: '#eef2f6' } }, axisLabel: { color: '#64748b', formatter: '{value}%' } },
             yAxis: {
                 type: 'category', inverse: true, data: categories,
@@ -1591,7 +1591,7 @@
             animationDuration: 300,
             grid: { left: 8, right: 40, top: 30, bottom: 8, containLabel: true },
             legend: { top: 0, left: 0, icon: 'roundRect', itemWidth: 12, itemHeight: 8, textStyle: baseTextStyle() },
-            tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: tooltipFormatter },
+            tooltip: { trigger: 'axis', className: 'tip-chart', textStyle: { color: '#f1f5f9' }, axisPointer: { type: 'shadow' }, formatter: tooltipFormatter },
             xAxis: { type: 'value', scale: true, splitLine: { lineStyle: { color: '#eef2f6' } }, axisLabel: { color: '#64748b' } },
             yAxis: {
                 type: 'category', inverse: true, data: categories,
@@ -1920,7 +1920,7 @@
                 tooltip: { show: true }
             },
             tooltip: {
-                trigger: 'axis', axisPointer: { type: 'shadow' },
+                trigger: 'axis', className: 'tip-chart', textStyle: { color: '#f1f5f9' }, axisPointer: { type: 'shadow' },
                 formatter: function (items) {
                     var i = items[0].dataIndex;
                     var html = '<b>' + fmtDay(days[i]) + '</b> · base ' + fmtInt(bases[i]);
@@ -2032,7 +2032,7 @@
             animationDuration: 300,
             grid: { left: 46, right: 16, top: 24, bottom: 44 },
             tooltip: {
-                trigger: 'axis', axisPointer: { type: 'shadow' },
+                trigger: 'axis', className: 'tip-chart', textStyle: { color: '#f1f5f9' }, axisPointer: { type: 'shadow' },
                 formatter: function (items) {
                     var i = items[0].dataIndex;
                     return '<b>' + fmtDay(days[i]) + '</b> · base ' + fmtInt(bases[i]) + '<br>' + esc(label) + ': <b>'
@@ -2067,7 +2067,7 @@
             animationDuration: 350,
             grid: { left: 46, right: 12, top: 24, bottom: 44 },
             tooltip: {
-                trigger: 'axis', axisPointer: { type: 'shadow' },
+                trigger: 'axis', className: 'tip-chart', textStyle: { color: '#f1f5f9' }, axisPointer: { type: 'shadow' },
                 formatter: function (items) {
                     var i = items[0].dataIndex;
                     return '<b>' + fmtDay(days[i]) + '</b> · base ' + fmtInt(ns[i]) + '<br>Media: <b>' + fmtNum(items[0].value) + '</b>';

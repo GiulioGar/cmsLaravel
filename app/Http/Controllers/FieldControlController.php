@@ -1935,16 +1935,75 @@ private function getOndate24h(string $sid, string $prj, int $utentiDisponibili):
             $rows = $ciro->legRows($rows, array_keys($quotaConfig['ciro_targets'] ?? []), $ciroLeg);
         }
 
-        return $rows
+        $rows = $rows
             ->map(function ($item) use ($quotaConfig, $questionMap, $isCiro) {
                 $item->missing = max(0, $item->totale - $item->entrate);
                 $item->quota_raw = $item->quota;
                 $quotaMeta = ($isCiro ? $this->formatCiroQuotaName($item->quota, $quotaConfig, $questionMap) : null)
                     ?? $this->formatQuotaName($item->quota, $quotaConfig, $questionMap);
-                $item->quota = $quotaMeta['label'];
-                $item->quota_tooltip = $quotaMeta['tooltip'];
+                $info = $this->resolveQuotaAnswer($item->quota_raw, $quotaConfig, $questionMap, $isCiro);
+                $item->quota = $info['answer'] ?? $quotaMeta['label'];
+                $item->quota_info = $info ?? ['description' => trim(strip_tags((string) $quotaMeta['tooltip']))];
                 return $item;
             });
+
+        // Stessa risposta in domande diverse (es. "Si'"): si aggiunge il codice domanda per distinguerle
+        $repeated = $rows->countBy('quota');
+        $rows->each(function ($item) use ($repeated) {
+            if ($repeated[$item->quota] > 1 && !empty($item->quota_info['code'])) {
+                $item->quota .= ' (' . $item->quota_info['code'] . ')';
+            }
+        });
+
+        return $rows;
+    }
+
+    /**
+     * Domanda e risposta SDL di una riga di t_quota_status "<quota>_<risposta>": l'ultimo numero e'
+     * l'indice della risposta, non la sua posizione in option_id. Null se la risposta non e' ricavabile.
+     *
+     * @return array|null answer, code, question
+     */
+    private function resolveQuotaAnswer(string $quotaName, array $quotaConfig, array $questionMap, bool $isCiro): ?array
+    {
+        $parts = $isCiro
+            ? CiroSurveyService::parseQuotaName($quotaName, array_keys($quotaConfig['ciro_targets'] ?? []))
+            : null;
+
+        if ($parts === null) {
+            if (!preg_match('/^(.+)_(\d+)\z/', $quotaName, $m)) {
+                return null;
+            }
+            $parts = ['target' => $m[1], 'option' => (int) $m[2]];
+        }
+        if ($parts['option'] === null) {
+            return null;
+        }
+
+        foreach ($quotaConfig['targets'] ?? [] as $target) {
+            if ((string) ($target['name'] ?? '') !== $parts['target']
+                || !in_array($parts['option'], array_map('intval', (array) ($target['option_id'] ?? [])), true)) {
+                continue;
+            }
+
+            $question = $questionMap[(int) ($target['question_id'] ?? 0)] ?? [];
+            $answer = $this->plainSdlText($question['options'][$parts['option']] ?? '');
+
+            return $answer === '' ? null : [
+                'answer' => $answer,
+                'code' => $this->plainSdlText($question['code'] ?? ''),
+                'question' => $this->plainSdlText($question['text'] ?? ''),
+            ];
+        }
+
+        return null;
+    }
+
+    private function plainSdlText($text): string
+    {
+        $text = html_entity_decode(strip_tags(str_replace('<', ' <', (string) $text)), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return trim(preg_replace('/\s+/u', ' ', $text));
     }
 
     /**
@@ -2154,6 +2213,7 @@ private function getOndate24h(string $sid, string $prj, int $utentiDisponibili):
         }
 
         return [
+            'targets' => array_filter((array) data_get($config, 'quota.targets', []), 'is_array'),
             'ciro_targets' => $ciroTargets,
             'total_by_leg_variable_name' => $variableName !== '' ? $variableName : null,
             'total_by_leg_groups' => $legGroups,

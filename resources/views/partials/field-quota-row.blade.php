@@ -9,13 +9,10 @@
 <div class="cq-row {{ $isTotal ? 'cq-total' : 'cq-item' }} {{ $missing === 0 ? 'is-done' : '' }}" role="row" style="--i: {{ $position }}">
     <div class="cq-name" role="cell">
         <div class="cq-label">
-            <span>{{ $quota->quota }}</span>
-            @if(!empty($quota->quota_tooltip))
-                <span class="quota-name-help" data-bs-toggle="tooltip" data-bs-html="true"
-                      data-bs-custom-class="quota-tooltip" title="{{ $quota->quota_tooltip }}">
-                    <i class="fa-solid fa-circle-info"></i>
-                </span>
-            @endif
+            <span data-bs-toggle="tooltip" data-bs-html="true" data-bs-custom-class="quota-tooltip"
+                  title="{{ view('partials.field-quota-tooltip', ['info' => $quota->quota_info] + compact('quota', 'fmtIt', 'entrate', 'totale', 'missing', 'quotaPct', 'quotaIr'))->render() }}">
+                {{ $quota->quota }}<span class="quota-name-help"><i class="fa-solid fa-circle-info"></i></span>
+            </span>
         </div>
         <div class="cq-progress">
             <div class="cq-track"><div class="cq-fill" style="width: {{ min(100, $quotaPct) }}%"></div></div>
