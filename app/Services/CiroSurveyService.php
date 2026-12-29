@@ -111,6 +111,20 @@ class CiroSurveyService
         ];
     }
 
+    /** Solo i file .sre delle interviste reali; se il questionario non e' Ciro l'elenco non cambia. */
+    public function realFiles(array $files, string $prj, string $sid): array
+    {
+        $inspection = $this->inspect($prj, $sid);
+
+        if (!$inspection['is_ciro']) {
+            return $files;
+        }
+
+        return array_values(array_filter($files, function ($file) use ($inspection) {
+            return $this->readSre($file, $inspection)['kind'] === self::KIND_REAL;
+        }));
+    }
+
     /** Indice scelto per ogni domanda trovata (-1 = risposta non valida); si ferma quando le ha lette tutte. */
     private function choiceAnswers(string $file, array $ids): array
     {
@@ -157,6 +171,35 @@ class CiroSurveyService
     }
 
     /**
+     * Quota aggiunta dal CMS, scritta come quelle generate da Ciro: con "leg" Primis conta il valore
+     * separatamente per reali, sintetiche e collaudo. Fuori da Ciro la quota non cambia.
+     */
+    public static function withLeg(array $target, array $quota): array
+    {
+        if (self::realTotal($quota) === null) {
+            return $target;
+        }
+
+        $leg = null;
+        foreach ((array) ($quota['targets'] ?? []) as $existing) {
+            if (($existing['leg']['variable_name'] ?? null) === self::LEG_VARIABLE) {
+                $leg = $existing['leg'];
+                break;
+            }
+        }
+
+        $target['leg'] = $leg ?? [
+            'variable_name' => self::LEG_VARIABLE,
+            'value' => array_map('strval', array_keys($quota['total_by_leg']['values'])),
+        ];
+
+        // stesso ordine dei campi di Ciro
+        $order = ['question_id', 'parameter_name', 'parameter_value', 'name', 'description', 'option_id', 'value', 'leg'];
+
+        return array_merge(array_intersect_key(array_flip($order), $target), $target);
+    }
+
+    /**
      * Righe di t_quota_status di un solo ramo.
      * - total_interviews_<ramo> diventa il totale; il totale dei tre rami e gli altri rami spariscono;
      * - delle quote divise per ciroint resta il ramo richiesto;
@@ -188,20 +231,22 @@ class CiroSurveyService
     }
 
     /**
-     * Scompone "<quota>_<risposta>_<ramo>"; null se non e' una quota divisa per ciroint.
+     * Scompone "<quota>_<risposta>_<ramo>", o "<quota>_<ramo>" per le quote su un parametro (option null);
+     * null se non e' una quota divisa per ciroint.
      *
-     * @return array|null target, option (int), leg
+     * @return array|null target, option (int|null), leg
      */
     public static function parseQuotaName(string $name, array $legTargets): ?array
     {
-        if (!preg_match('/^(.+)_(\d+)_(\d+)\z/', $name, $m)) {
-            return null;
+        if (preg_match('/^(.+)_(\d+)_(\d+)\z/', $name, $m)
+            && (in_array($m[1], $legTargets, true) || preg_match('/^ciroq\d+x\d+\z/', $m[1]))) {
+            return ['target' => $m[1], 'option' => (int) $m[2], 'leg' => $m[3]];
         }
-        if (!in_array($m[1], $legTargets, true) && !preg_match('/^ciroq\d+x\d+\z/', $m[1])) {
-            return null;
+        if (preg_match('/^(.+)_(\d+)\z/', $name, $m) && in_array($m[1], $legTargets, true)) {
+            return ['target' => $m[1], 'option' => null, 'leg' => $m[2]];
         }
 
-        return ['target' => $m[1], 'option' => (int) $m[2], 'leg' => $m[3]];
+        return null;
     }
 
     private static function result(array $codes): array

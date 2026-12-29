@@ -1964,6 +1964,10 @@ private function getOndate24h(string $sid, string $prj, int $utentiDisponibili):
         }
 
         $target = $targets[$parts['target']] ?? [];
+        if ($parts['option'] === null) {
+            return ['label' => trim((string) ($target['description'] ?? '')) ?: $parts['target'], 'tooltip' => null];
+        }
+
         $question = $questionMap[(int) ($target['question_id'] ?? 0)] ?? [];
         $code = trim((string) ($question['code'] ?? $target['description'] ?? '')) ?: $parts['target'];
         $questionText = trim(strip_tags((string) ($question['text'] ?? '')));

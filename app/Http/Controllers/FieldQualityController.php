@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use App\Services\PrimisApiService;
 use App\Services\FieldControlSreService;
+use App\Services\CiroSurveyService;
 use Illuminate\Support\Facades\Log;
 use App\Models\UserQuality;
 
@@ -83,7 +84,7 @@ class FieldQualityController extends Controller
         }
 
         // 1) Parsing file .sre — singolo pass per file
-        $parsed             = $this->parseSreFiles($directory);
+        $parsed             = $this->parseSreFiles($directory, (string) $prj, (string) $sid);
         $completeInterviews = $parsed['interviews'];
         $loiData            = $parsed['loiData'];
         $openQuestionsData  = $parsed['openQuestions'];
@@ -249,7 +250,7 @@ class FieldQualityController extends Controller
         $openQids    = []; // qid => true
         $filesScanned = 0;
 
-        foreach (glob($directory . '/*.sre') as $file) {
+        foreach ($this->interviewFiles($directory, $prj, $sid) as $file) {
             $handle = fopen($file, 'r');
             if (!$handle) {
                 continue;
@@ -337,7 +338,7 @@ class FieldQualityController extends Controller
         // 1. Parse .sre: estrae solo risposte choice single (esclude bitmask multi-choice)
         $interviews = [];
         $qidNOpts   = []; // numero massimo di opzioni visto per ogni qid
-        foreach (glob($directory . '/*.sre') as $file) {
+        foreach ($this->interviewFiles($directory, $prj, $sid) as $file) {
             $handle = fopen($file, 'r');
             if (!$handle) {
                 continue;
@@ -949,7 +950,13 @@ class FieldQualityController extends Controller
     // PARSING
     // =========================================================================
 
-    private function parseSreFiles(string $directory): array
+    /** File .sre da valutare: con Ciro mai le interviste sintetiche e di collaudo */
+    private function interviewFiles(string $directory, string $prj, string $sid): array
+    {
+        return app(CiroSurveyService::class)->realFiles(glob($directory . '/*.sre') ?: [], $prj, $sid);
+    }
+
+    private function parseSreFiles(string $directory, string $prj, string $sid): array
     {
         $completeInterviews = [];
         $loiData            = [];
@@ -965,7 +972,7 @@ class FieldQualityController extends Controller
             ];
         }
 
-        foreach (glob($directory . "/*.sre") as $file) {
+        foreach ($this->interviewFiles($directory, $prj, $sid) as $file) {
             $handle = fopen($file, 'r');
             if (!$handle) {
                 continue;

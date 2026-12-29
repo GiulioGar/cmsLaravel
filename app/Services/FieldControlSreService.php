@@ -831,7 +831,7 @@ class FieldControlSreService
             }
 
             $newIndex = count($config['quota']['targets']);
-            $config['quota']['targets'][] = $newTarget;
+            $config['quota']['targets'][] = CiroSurveyService::withLeg($newTarget, $config['quota']);
 
             // Stessa forma di getQuotaTargetsList(), cosi' il frontend puo'
             // aggiungere la riga in tabella senza ricaricare la pagina.
