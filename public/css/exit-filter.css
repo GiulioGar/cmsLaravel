@@ -1,0 +1,49 @@
+/* Quale risposta fa uscire: FieldControl (card Uscite e tooltip) e Panoramica (scheda domanda e Sintesi).
+   Colori chiari di base; il tooltip ha il fondo navy. */
+.xf{
+    --xf-exit: #ea580c;
+    --xf-ink: #0f1e3d;
+    --xf-soft: #526077;
+    --xf-bar: rgba(82, 96, 119, .13);
+    --xf-hot: rgba(234, 88, 12, .2);
+}
+.xf-quotafull{ --xf-exit: #dc2626; --xf-hot: rgba(220, 38, 38, .17); }
+.fc-echart-tooltip .xf{ --xf-exit: #fdba74; --xf-ink: #fff; --xf-soft: #b6c3d6; --xf-bar: rgba(255, 255, 255, .12); --xf-hot: rgba(251, 146, 60, .38); }
+.fc-echart-tooltip .xf-quotafull{ --xf-exit: #fca5a5; --xf-hot: rgba(248, 113, 113, .38); }
+
+.xf p{ margin: 0; }
+.xf .xf-verb{ color: var(--xf-ink); font-size: .78rem; font-weight: 700; line-height: 1.4; }
+
+/* Risposta | persone | percentuale: righe compatte, la barra e' lo sfondo della riga */
+.xf-table{ display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 2px 10px; margin-top: 3px; font-size: .76rem; line-height: 1.35; }
+.xf-tr{ display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; padding: 2px 7px; border-radius: 5px; background: linear-gradient(var(--xf-bar), var(--xf-bar)) 0 0 / var(--v) 100% no-repeat; }
+.xf-th{ background: none; padding-bottom: 0; color: var(--xf-soft); font-size: .68rem; font-weight: 600; }
+.xf-th span:not(:first-child), .xf-tr b, .xf-tr em{ text-align: right; font-variant-numeric: tabular-nums; }
+.xf-label{ color: var(--xf-ink); overflow-wrap: anywhere; }
+.xf-label span + span::before{ content: ' · '; color: var(--xf-soft); }
+.xf-tr b{ color: var(--xf-ink); font-weight: 700; }
+.xf-tr em{ color: var(--xf-soft); font-style: normal; font-weight: 700; }
+.xf-tr.is-hot{ background-image: linear-gradient(var(--xf-hot), var(--xf-hot)); }
+.xf-tr.is-hot .xf-label{ font-weight: 700; }
+.xf-tr.is-hot em{ color: var(--xf-exit); font-weight: 800; }
+.xf-sub{ grid-column: 1 / -1; padding: 3px 7px 0; color: var(--xf-soft); font-size: .68rem; font-weight: 600; }
+
+/* ---- FieldControl: nel tooltip del grafico ---- */
+.fc-echart-tooltip .xf{ width: 270px; margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255, 255, 255, .14); white-space: normal; }
+.fc-echart-tooltip-note{ margin-top: 6px; color: #a9b8cf; font-size: .7rem; }
+
+/* ---- FieldControl: striscia sotto il grafico ---- */
+.xf-strip{ margin-top: 8px; padding: 9px 10px; border-radius: 11px; background: linear-gradient(120deg, #fff1e6, #f7f9fc 70%); }
+.xf-strip.is-quotafull{ background: linear-gradient(120deg, #feecec, #f7f9fc 70%); }
+.xf-strip-head{ display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; margin-bottom: 2px; color: #0f1e3d; font-size: .84rem; font-weight: 800; }
+.xf-strip-head span{ color: #526077; font-size: .72rem; font-weight: 600; }
+.xf-strip-foot{ margin: 5px 0 0; color: #526077; font-size: .7rem; }
+.fc-exit-body canvas{ cursor: pointer; }
+.xf-wait{ height: 58px; border-radius: 9px; background: linear-gradient(100deg, #eef2f7 35%, #fff 50%, #eef2f7 65%) 0 0 / 220% 100%; }
+
+@media (prefers-reduced-motion: no-preference){
+    .xf-tr{ animation: xf-run .7s cubic-bezier(.2, .8, .3, 1) backwards; }
+    .xf-wait{ animation: xf-wait 1.3s linear infinite; }
+}
+@keyframes xf-run{ from{ background-size: 0 100%; } }
+@keyframes xf-wait{ from{ background-position: 120% 0; } to{ background-position: -100% 0; } }

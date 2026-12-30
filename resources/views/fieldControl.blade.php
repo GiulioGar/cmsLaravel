@@ -2,6 +2,7 @@
 
 @section('head')
 <link rel="stylesheet" href="{{ asset('css/fieldControl.css') }}?v={{ @filemtime(public_path('css/fieldControl.css')) }}">
+<link rel="stylesheet" href="{{ asset('css/exit-filter.css') }}?v={{ @filemtime(public_path('css/exit-filter.css')) }}">
 @if(\App\Services\MulticountryService::isMulticountry($panelData->paese ?? null))
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.2.3/css/flag-icons.min.css">
 <link rel="stylesheet" href="{{ asset('css/field-countries.css') }}?v={{ @filemtime(public_path('css/field-countries.css')) }}">
@@ -1393,12 +1394,14 @@
 <script>
     window.FieldControlConfig = {
         exitCountsByKeyBySource: @json($exitCountsByKeyBySource),
+        exitFiltersUrl: @json(route('fieldControl.exitFilters', ['prj' => $prj, 'sid' => $sid])),
         dailySeriesByPanel: @json($dailySeriesByPanel),
         countryCharts: @json((object) $countryCharts)
     };
 </script>
 
 <script src="https://cdn.jsdelivr.net/npm/echarts@6/dist/echarts.min.js"></script>
+<script src="{{ asset('js/exit-filter.js') }}?v={{ @filemtime(public_path('js/exit-filter.js')) }}"></script>
 @if(!empty($countrySummary))
 <script>window.FieldCountriesTrend = @json($countrySummary['trend']);</script>
 <script src="{{ asset('js/field-countries.js') }}?v={{ @filemtime(public_path('js/field-countries.js')) }}"></script>

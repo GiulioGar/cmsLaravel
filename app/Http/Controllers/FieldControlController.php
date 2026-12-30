@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\DB;
 use App\Models\PanelControl;
 use App\Services\PrimisApiService;
 use App\Services\CiroSurveyService;
+use App\Services\ExitFilterService;
+use App\Services\PanoramicaService;
 use App\Services\FieldControlSreService;
 use App\Services\MulticountryService;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -227,11 +229,11 @@ public function index(Request $request, PrimisApiService $primis, FieldControlSr
         4 => ['key' => 'screenout', 'label' => 'Screenout', 'title' => 'Cause di screenout', 'subtitle' => 'principali domande di screenout', 'icon' => 'fa-bullseye', 'emptyTitle' => 'Nessuna intervista filtrata da analizzare', 'emptySubtitle' => "Quando ci saranno screenout, qui vedrai le domande che stanno filtrando maggiormente."],
         5 => ['key' => 'quotafull', 'label' => 'Quotafull', 'title' => 'Cause di quotafull', 'subtitle' => 'principali domande di quotafull', 'icon' => 'fa-arrow-trend-up', 'emptyTitle' => 'Nessuna intervista in quotafull da analizzare', 'emptySubtitle' => "Quando ci saranno interviste in quotafull, qui vedrai su quali domande si sono fermate."],
         7 => ['key' => 'bloccate', 'label' => 'Bloccate', 'title' => 'Cause di blocco', 'subtitle' => 'principali domande di blocco', 'icon' => 'fa-lock', 'emptyTitle' => 'Nessuna intervista bloccata da analizzare', 'emptySubtitle' => "Quando ci saranno interviste bloccate, qui vedrai su quali domande si sono fermate."],
-        0 => ['key' => 'sospese', 'label' => 'Sospese', 'title' => 'Domanda sospese', 'subtitle' => 'principali domande di sospensione', 'icon' => 'fa-pause', 'emptyTitle' => 'Nessuna intervista sospesa da analizzare', 'emptySubtitle' => "Quando ci saranno interviste in corso/sospese, qui vedrai a che domanda sono ferme."],
+        0 => ['key' => 'sospese', 'label' => 'Sospese', 'title' => 'Domanda sospese', 'subtitle' => 'ultima domanda a cui hanno risposto', 'icon' => 'fa-pause', 'emptyTitle' => 'Nessuna intervista sospesa da analizzare', 'emptySubtitle' => "Quando ci saranno interviste in corso/sospese, qui vedrai dopo quale domanda si sono fermate."],
     ];
 
-    // Doppia fonte per la "domanda di uscita": 'system' (ultima domanda da
-    // sistema, campo "ultima domanda" del .sre, default) e 'file' (ultima
+    // Doppia fonte per la "domanda di uscita": 'system' (domanda da sistema,
+    // corretta per le sospese da ExitQuestionService, default) e 'file' (ultima
     // domanda nel File Dati: con Ciro e' poco affidabile, perche' le righe sono
     // ordinate per ID e non per posizione) - toggle lato UI nella card Uscite.
     $exitSources = ['file', 'system'];
@@ -572,6 +574,45 @@ public function downloadCSV(Request $request, FieldControlSreService $sreService
     $response->headers->set('Content-Disposition', 'attachment; filename="' . $fileName . '"');
 
     return $response;
+}
+
+/**
+ * Risposta che fa uscire, per stato ed etichetta della domanda (le stesse della card Uscite).
+ * Richiesta a parte: deve leggere anche le risposte, la pagina non la aspetta.
+ */
+public function exitFilters(Request $request, PrimisApiService $primis, PanoramicaService $panoramica, ExitFilterService $exitFilter)
+{
+    ini_set('memory_limit', '512M');
+
+    $prj = (string) $request->query('prj');
+    $sid = (string) $request->query('sid');
+    if ($prj === '' || $sid === '') {
+        return response()->json(['success' => false, 'message' => 'Parametri mancanti (prj o sid).'], 422);
+    }
+
+    // La card conta solo le interviste reali
+    $panoramica->setCountry((string) $request->query('country', ''));
+    $panoramica->setExcludedKinds(implode(',', array_keys(CiroSurveyService::SPECIAL_KINDS)));
+
+    $summary = $panoramica->getSummary($prj, $sid);
+    $byId = array_column($panoramica->getQuestionCatalog($primis, $prj, $sid), null, 'id');
+    $questionMap = $this->buildQuestionMap($primis, $prj, $sid);
+
+    $filters = [];
+    foreach (ExitFilterService::FILTERS as $status) {
+        $filters[$status] = [];
+        foreach (array_keys($summary['per_question']) as $qid) {
+            $filter = isset($questionMap[$qid]) ? $exitFilter->explain($status, (int) $qid, $summary, $byId[$qid] ?? null) : null;
+            $label = $filter ? $questionMap[$qid]['code'] . ' - ' . $questionMap[$qid]['text'] : '';
+            // Due domande con la stessa etichetta sono una sola barra: vale quella con piu' uscite
+            if ($filter && $filter['exit_n'] > ($filters[$status][$label]['exit_n'] ?? 0)) {
+                $filters[$status][$label] = $filter;
+            }
+        }
+        $filters[$status] = (object) $filters[$status];
+    }
+
+    return response()->json(['success' => true, 'filters' => $filters], 200, [], JSON_INVALID_UTF8_SUBSTITUTE);
 }
 
 public function searchLog(Request $request, PrimisApiService $primis, FieldControlSreService $sreService)

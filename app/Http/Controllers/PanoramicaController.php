@@ -7,6 +7,8 @@ use Illuminate\Support\Facades\DB;
 use App\Services\PrimisApiService;
 use App\Services\PanoramicaService;
 use App\Services\PanoramicaDigestService;
+use App\Services\ExitFilterService;
+use App\Services\ExitQuestionService;
 use App\Services\MulticountryService;
 use App\Services\CiroSurveyService;
 
@@ -36,7 +38,7 @@ class PanoramicaController extends Controller
         $questions = $panoramica->getQuestionCatalog($primis, $prj, $sid);
         $summary = $panoramica->getSummary($prj, $sid);
         $panels = $panoramica->getPanelMap($prj, $sid);
-        $digest = app(PanoramicaDigestService::class)->build($summary, $questions, $country !== '');
+        $digest = app(PanoramicaDigestService::class)->build($summary, $questions, app(ExitQuestionService::class)->order($prj, $sid));
 
         return view('panoramica', [
             'prj' => $prj,
@@ -83,9 +85,16 @@ class PanoramicaController extends Controller
             }
         }
 
+        // Quale risposta fa uscire: stesso ragionamento della Sintesi
+        $summary = $panoramica->getSummary($prj, $sid);
+        $exitFilters = [];
+        foreach (ExitFilterService::FILTERS as $status) {
+            $exitFilters[$status] = app(ExitFilterService::class)->explain($status, $questionId, $summary, $question);
+        }
+
         return response()->json([
             'success' => true,
-            'data' => $panoramica->analyzeQuestion($prj, $sid, $question, $cross),
+            'data' => $panoramica->analyzeQuestion($prj, $sid, $question, $cross) + ['exit_filters' => $exitFilters],
         ]);
     }
 

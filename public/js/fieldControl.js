@@ -172,6 +172,47 @@
             return { suffix: suffix, data: countryCharts[suffix].exit };
         }));
 
+        /* ---- Risposta che fa uscire: arriva dopo la pagina, per paese ---- */
+        const exitFilters = {};     // suffisso paese => filtri per stato ed etichetta, null se la richiesta e' fallita
+        const exitStrips = [];
+        const exitRequested = {};
+
+        function exitFilterOf(suffix, statusKey, label) {
+            return exitFilters[suffix] ? (exitFilters[suffix][statusKey] || {})[label] : undefined;
+        }
+
+        function renderExitStrip(strip) {
+            const loaded = strip.suffix in exitFilters;
+            const entry = strip.entries[strip.at];
+            const filter = exitFilterOf(strip.suffix, strip.statusKey, entry.key);
+
+            strip.el.hidden = loaded && !exitFilters[strip.suffix]; // richiesta fallita
+            if (strip.el.hidden) {
+                return;
+            }
+            const exits = filter ? filter.exit_n : entry.value; // lo stesso totale della tabella
+            strip.el.innerHTML = '<div class="xf-strip-head">' + escapeHtml(entry.label) + '<span>' + num(exits) + (exits === 1 ? ' uscita' : ' uscite') + (strip.panels > 1 && filter ? ' su tutti i panel' : '') + '</span></div>'
+                + (loaded ? (ExitFilter.compact(filter, strip.statusKey) || '<div class="xf"><p class="xf-reason">' + (entry.label === 'N/A' && strip.source === 'system'
+                    ? 'Il sistema non indica la domanda di uscita: prova con il File Dati, dall\'icona del foglio qui sopra.'
+                    : 'Nessuna risposta registrata per queste uscite.') + '</p></div>') : '<div class="xf-wait" role="status" aria-label="Cerco la risposta che fa uscire"></div>')
+                + (strip.entries.length > 1 ? '<p class="xf-strip-foot">Clicca una barra per cambiare domanda.</p>' : '');
+            fitDailyCharts();
+        }
+
+        function loadExitFilters(suffix) {
+            if (!config.exitFiltersUrl || suffix in exitRequested || !exitStrips.some(function (s) { return s.suffix === suffix; })) {
+                return;
+            }
+            exitRequested[suffix] = true;
+            fetch(config.exitFiltersUrl + '&country=' + encodeURIComponent(suffix.replace('-', '')), { headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+                .then(function (response) { return response.ok ? response.json() : null; })
+                .catch(function () { return null; })
+                .then(function (data) {
+                    exitFilters[suffix] = data && data.success ? data.filters : null;
+                    exitStrips.filter(function (s) { return s.suffix === suffix; }).forEach(renderExitStrip);
+                });
+        }
+
         exitSets.forEach(function (exitSet) {
         Object.keys(exitSet.data).forEach(function (source) {
         const exitCountsByKey = exitSet.data[source] || {};
@@ -224,7 +265,8 @@
                         label: label,
                         value: values[index],
                         percentage: percentages[index],
-                        questionTooltip: questionTooltips[index]
+                        questionTooltip: questionTooltips[index],
+                        key: Object.keys(panelRows)[index]
                     });
                 }
             });
@@ -264,7 +306,9 @@
 
             const canvasWrapper = chartElement.parentElement;
             const visibleRows = Math.min(visibleLabels.length || 1, maxVisibleFiltrateRows);
-            const canvasHeight = Math.max(220, (visibleRows * rowHeight) + chartVerticalPadding);
+            // Con la striscia sotto non serve riservare spazio alle righe che non ci sono
+            const hasStrip = statusKey === 'screenout' || statusKey === 'quotafull';
+            const canvasHeight = Math.max(hasStrip ? 0 : 220, (visibleRows * rowHeight) + chartVerticalPadding);
             const scrollHeight = (visibleLabels.length * rowHeight) + chartVerticalPadding;
 
             if (canvasWrapper) {
@@ -340,6 +384,17 @@
                     trigger: 'axis',
                     confine: false,
                     appendToBody: true,
+                    // Di fianco al puntatore e sempre dentro lo schermo
+                    position: function (point, params, dom, rect, size) {
+                        const box = chartElement.getBoundingClientRect();
+                        const width = size.contentSize[0], height = size.contentSize[1];
+                        let left = point[0] - width - 18;
+                        if (box.left + left < 8) {
+                            left = box.left + point[0] + 18 + width < window.innerWidth ? point[0] + 18 : 8 - box.left;
+                        }
+                        const top = Math.max(8, Math.min(window.innerHeight - height - 8, box.top + point[1] - height / 2));
+                        return [left, top - box.top];
+                    },
                     renderMode: 'html',
                     className: 'fc-echart-tooltip',
                     backgroundColor: 'rgba(15, 23, 42, 0.96)',
@@ -379,7 +434,7 @@
                         return '' +
                             '<div class="fc-echart-tooltip-card">' +
                                 '<div class="fc-echart-tooltip-head">' +
-                                    '<div class="fc-echart-tooltip-kicker">Domanda di screenout</div>' +
+                                    '<div class="fc-echart-tooltip-kicker">' + ({ screenout: 'Domanda di screenout', quotafull: 'Domanda di quota full', bloccate: 'Bloccate a questa domanda', sospese: 'Sospese dopo questa domanda' })[statusKey] + '</div>' +
                                     '<div class="fc-echart-tooltip-code">' + escapeHtml(questionCode) + '</div>' +
                                 '</div>' +
                                 '<div class="fc-echart-tooltip-body">' +
@@ -388,9 +443,11 @@
                                     }).join('') + '</div>' +
                                     '<div class="fc-echart-tooltip-divider"></div>' +
                                     '<div class="fc-echart-tooltip-metrics">' +
-                                        formatTooltipMetric('Filtrate', String(item.value), 'is-count') +
+                                        formatTooltipMetric('Interviste', String(item.value), 'is-count') +
                                         formatTooltipMetric('% sul totale', percentageValue, 'is-percentage') +
                                     '</div>' +
+                                    ExitFilter.compact(exitFilterOf(exitSet.suffix, statusKey, filteredEntries[item.dataIndex].key), statusKey, true) +
+                                    (hasStrip && Object.keys(chartsData).length > 1 ? '<div class="fc-echart-tooltip-note">Risposte contate su tutti i panel</div>' : '') +
                                 '</div>' +
                             '</div>';
                     }
@@ -466,9 +523,56 @@
             });
 
             chart.resize();
+
+            // Sospese e bloccate non escono per una risposta
+            if (hasStrip && canvasWrapper) {
+                const strip = {
+                    el: document.createElement('div'), suffix: exitSet.suffix, statusKey: statusKey, source: source,
+                    entries: filteredEntries, at: 0, panels: Object.keys(chartsData).length
+                };
+                strip.el.className = 'xf-strip is-' + statusKey;
+                canvasWrapper.insertAdjacentElement('afterend', strip.el);
+                exitStrips.push(strip);
+                renderExitStrip(strip);
+                chart.getZr().on('click', function (event) {
+                    const row = chart.convertFromPixel({ gridIndex: 0 }, [event.offsetX, event.offsetY])[1];
+                    if (strip.entries[row]) {
+                        strip.at = row;
+                        renderExitStrip(strip);
+                    }
+                });
+            }
         });
         });
         });
+        });
+        loadExitFilters('');
+        document.addEventListener('fco:country', function (event) {
+            loadExitFilters(event.detail.code === 'total' ? '' : '-' + event.detail.code);
+        });
+    }
+
+    function num(value) {
+        return Number(value || 0).toLocaleString('it-IT', { useGrouping: 'always' });
+    }
+
+    /* Il grafico giornaliero riempie la sua scheda, alta quanto quella delle Uscite */
+    function fitDailyCharts() {
+        document.querySelectorAll('.fc-daily-chart').forEach(function (el) {
+            const card = el.closest('.card');
+            if (!card || el.offsetParent === null) {
+                return;
+            }
+            el.style.height = '';
+            const base = el.offsetHeight;
+            const free = card.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom - 20;
+            if (free > 12 && window.innerWidth >= 1200) {
+                el.style.height = Math.min(base + free, 520) + 'px';
+            }
+            const chart = window.echarts && echarts.getInstanceByDom(el);
+            if (chart) {
+                chart.resize();
+            }
         });
     }
 
@@ -592,6 +696,8 @@
         if (typeof echarts === 'undefined') {
             return;
         }
+
+        fitDailyCharts();
 
         document.querySelectorAll('.fc-chart-canvas > div[id^="chart-"], .fc-daily-chart[id^="chart-daily-"]').forEach(function (chartElement) {
             var chart = echarts.getInstanceByDom(chartElement);

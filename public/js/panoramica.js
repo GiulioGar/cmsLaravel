@@ -16,7 +16,6 @@
     var lastData = null;
     var trendChart = null;
 
-    var TYPE_LABELS = { choice: 'Scelta', scale: 'Griglia', open: 'Aperta' };
     var SERIES_COLORS = ['#2563eb', '#16a34a', '#f59e0b', '#db2777', '#0891b2', '#7c3aed',
         '#ea580c', '#65a30d', '#475569', '#dc2626', '#0d9488', '#9333ea'];
     // Sotto questa base l'incrocio non viene evidenziato
@@ -33,7 +32,7 @@
             .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
-    function fmtInt(n) { return Number(n || 0).toLocaleString('it-IT'); }
+    function fmtInt(n) { return Number(n || 0).toLocaleString('it-IT', { useGrouping: 'always' }); }
 
     function pct(part, base) { return base > 0 ? (part / base) * 100 : 0; }
 
@@ -170,10 +169,27 @@
         syncSidebarHeight();
     }
 
+    // Uscite divise per stato: una scheda alla volta, la scelta resta cambiando paese
+    var digestStatus = '';
+    function showDigestStatus(status) {
+        var body = $('pnDigestBody');
+        if (!body.querySelector('[data-dg-tab="' + status + '"]')) { return; }
+        digestStatus = status;
+        body.querySelectorAll('[data-dg-tab]').forEach(function (tab) {
+            tab.setAttribute('aria-pressed', tab.getAttribute('data-dg-tab') === status ? 'true' : 'false');
+        });
+        body.querySelectorAll('[data-dg-panel]').forEach(function (panel) {
+            panel.hidden = panel.getAttribute('data-dg-panel') !== status;
+        });
+        syncSidebarHeight();
+    }
+
     function initDigest() {
         $('pnDigestNav').addEventListener('click', showDigest);
         // domande citate nei messaggi: delega, il contenuto cambia col paese
         $('pnDigestBody').addEventListener('click', function (e) {
+            var tab = e.target.closest('[data-dg-tab]');
+            if (tab) { showDigestStatus(tab.getAttribute('data-dg-tab')); return; }
             var btn = e.target.closest('[data-dg-question]');
             if (!btn) { return; }
             var tip = window.bootstrap && bootstrap.Tooltip.getInstance(btn);
@@ -489,118 +505,282 @@
        Render
     --------------------------------------------------------------- */
     function render(data) {
-        var q = data.question;
         lastData = data;
-
         $('pnPlaceholder').classList.add('d-none');
         $('pnContent').classList.remove('d-none');
 
-        $('pnQCode').textContent = q.code;
-        $('pnQType').textContent = (TYPE_LABELS[q.type] || q.type) + (data.is_multiple ? ' multipla' : (q.type === 'choice' ? ' singola' : ''));
-
-        var qTextEl = $('pnQText');
-        disposeTextTooltips(qTextEl);
-        var qTextShort = truncateText(q.text, QTEXT_MAX);
-        qTextEl.textContent = qTextShort.text;
-        if (qTextShort.truncated) {
-            qTextEl.setAttribute('data-bs-toggle', 'tooltip');
-            qTextEl.setAttribute('data-bs-custom-class', 'pn-text-tooltip');
-            qTextEl.setAttribute('title', q.text);
-            initTextTooltips(qTextEl.parentElement);
-        } else {
-            qTextEl.removeAttribute('data-bs-toggle');
-            qTextEl.removeAttribute('data-bs-custom-class');
-            qTextEl.removeAttribute('title');
-        }
-
-        $('pnQCtx').textContent = q.context ? (q.loop ? 'Ciclo: ' : '') + q.context : '';
-        $('pnQCtx').classList.toggle('d-none', !q.context);
-
-        var nonConcluse = data.reached.sospese + data.reached.bloccate + data.reached.pending;
-        $('pnQReached').textContent = fmtInt(data.reached.total);
-
-        var outcomes = [
-            { key: 'complete', label: 'Complete', value: data.reached.complete },
-            { key: 'screenout', label: 'Screenout qui', value: data.exit_counts.screenout },
-            { key: 'quotafull', label: 'Quotafull qui', value: data.exit_counts.quotafull },
-            { key: 'pending', label: 'In corso / sospese', value: nonConcluse }
-        ].filter(function (o) { return o.value > 0; });
-
-        $('pnQOutcomes').innerHTML = outcomes.map(function (o) {
-            return '<div class="pn-qoutcome">'
-                + '<div class="pn-qoutcome-label"><span class="pn-qoutcome-dot pn-qoutcome-dot--' + o.key + '"></span>' + esc(o.label) + '</div>'
-                + '<div class="pn-qoutcome-val"><b>' + fmtInt(o.value) + '</b><span class="pn-qoutcome-pct">' + fmtPct(pct(o.value, data.reached.total)) + '</span></div>'
-                + '</div>';
-        }).join('');
-
-        renderComplete(data);
+        renderQuestionHead(data);
+        renderFlow(data);
         renderExits(data);
+        renderComplete(data);
         renderCross(data);
         renderTrend(data);
         syncSidebarHeight();
     }
 
+    /* ---------------------------------------------------------------
+       Domanda: testo e lettura in una frase dell'assistente
+    --------------------------------------------------------------- */
+    var EXIT_STATUSES = [
+        { key: 'screenout', label: 'Screenout', icon: 'fas fa-bullseye', of: 'di tutti gli screenout' },
+        { key: 'quotafull', label: 'Quota full', icon: 'fas fa-arrow-trend-up', of: 'di tutte le quota full' },
+        { key: 'sospese', label: 'Sospese', icon: 'fas fa-hourglass-half', of: 'di tutte le sospese' },
+        { key: 'bloccate', label: 'Bloccate', icon: 'fas fa-ban', of: 'di tutte le bloccate' }
+    ];
+
+    // "persone", o "interviste" con Ciro: entrambe femminili, le frasi concordano sempre
+    function people(n) {
+        var word = config.word || 'persone';
+        return fmtInt(n) + ' ' + (n === 1 ? (word === 'persone' ? 'persona' : 'intervista') : word);
+    }
+
+    function share(part, base) { return ExitFilter.pct(base > 0 ? part / base : 0); }
+
+    function typeLabel(data) {
+        var type = data.question.type;
+        if (type === 'choice') { return data.is_multiple ? 'Più risposte possibili' : 'Una sola risposta'; }
+        return { scale: 'Griglia', open: data.complete.stats ? 'Risposta con un numero' : 'Risposta scritta' }[type] || type;
+    }
+
+    /* Chi arriva = chi si ferma qui + chi va avanti; chi va avanti = chi finisce + chi si ferma dopo */
+    function flowNumbers(data) {
+        var stops = EXIT_STATUSES.map(function (s) { return { key: s.key, label: s.label, n: data.exit_counts[s.key] }; })
+            .filter(function (s) { return s.n > 0; });
+        var stopped = stops.reduce(function (sum, s) { return sum + s.n; }, 0);
+        var later = EXIT_STATUSES.map(function (s) { return { label: s.label, n: data.reached[s.key] - data.exit_counts[s.key] }; })
+            .concat({ label: 'Altro stato', n: data.reached.pending })
+            .filter(function (s) { return s.n > 0; });
+
+        return {
+            total: data.reached.total, stops: stops, stopped: stopped, onward: data.reached.total - stopped,
+            complete: data.reached.complete, later: later, laterTotal: data.reached.total - stopped - data.reached.complete
+        };
+    }
+
+    function joinWords(list) {
+        return list.length > 1 ? list.slice(0, -1).join(', ') + ' e ' + list[list.length - 1] : list.join('');
+    }
+
+    function assistantText(data, flow) {
+        if (!flow.total) { return 'Nessuno è ancora arrivato a questa domanda.'; }
+        var text = (flow.total === 1 ? 'Arriva' : 'Arrivano') + ' qui <b>' + people(flow.total) + '</b>: ';
+        text += flow.stopped === 0
+            ? 'nessuno si ferma, <b>vanno avanti tutti</b>.'
+            : '<b>' + fmtInt(flow.onward) + '</b> ' + (flow.onward === 1 ? 'va' : 'vanno') + ' avanti (' + share(flow.onward, flow.total) + ') e <b>'
+                + fmtInt(flow.stopped) + '</b> si ' + (flow.stopped === 1 ? 'ferma' : 'fermano') + '.';
+
+        var screenout = (data.exit_filters || {}).screenout;
+        var hot = screenout ? screenout.rows.filter(function (r) { return r.hot; }) : [];
+        if (hot.length && hot.length <= 3) {
+            text += ' In screenout va chi risponde ' + joinWords(hot.map(function (r) { return '<b>' + esc(r.labels.join(' · ')) + '</b>'; })) + '.';
+        }
+
+        var dist = data.complete;
+        if (data.question.type === 'choice' && dist.base > 0) {
+            var max = Math.max.apply(null, dist.counts);
+            text += ' Fra chi ha finito, la risposta più scelta è <b>' + esc(labelOf(data.question.options, dist.counts.indexOf(max), 'Opzione')) + '</b> (' + share(max, dist.base) + ').';
+        } else if (dist.stats) {
+            text += ' Fra chi ha finito, la media è <b>' + fmtNum(dist.stats.mean) + '</b>.';
+        } else if (dist.top_words && dist.top_words.length && dist.top_words[0].label !== OTHER_BUCKET) {
+            text += ' Fra chi ha finito, la parola più usata è <b>' + esc(capitalize(dist.top_words[0].label)) + '</b>.';
+        }
+        return text;
+    }
+
+    function renderQuestionHead(data) {
+        var q = data.question;
+        $('pnQCode').textContent = q.code;
+        $('pnQType').textContent = typeLabel(data);
+        $('pnQText').textContent = q.text;
+        $('pnQCtx').textContent = q.context ? (q.loop ? 'Ciclo: ' : '') + q.context : '';
+        $('pnQCtx').classList.toggle('d-none', !q.context);
+        $('pnQSay').innerHTML = assistantText(data, flowNumbers(data));
+    }
+
+    /* ---------------------------------------------------------------
+       Fiume: arrivano qui -> vanno avanti / si fermano -> come e' finita.
+       Altezze in pixel: ogni nodo resta leggibile, la banda che parte e' in proporzione
+    --------------------------------------------------------------- */
+    var FLOW = { height: 150, node: 34, wide: 62, gap: 6, band: 2 };
+
+    function stackNodes(nodes, height) {
+        var total = nodes.reduce(function (sum, n) { return sum + n.n; }, 0) || 1;
+        var top = 0;
+        nodes.forEach(function (node) {
+            node.h = Math.max(node.min || FLOW.node, Math.round(height * node.n / total));
+            node.top = top;
+            top += node.h + FLOW.gap;
+        });
+        return top - FLOW.gap;
+    }
+
+    // Bande fra una sorgente (alta sourceH, da sourceTop) e i suoi nodi
+    function flowBands(nodes, sourceTop, sourceH, height) {
+        var total = nodes.reduce(function (sum, n) { return sum + n.n; }, 0) || 1;
+        var from = sourceTop;
+        return '<svg class="pn-fl-bands" viewBox="0 0 100 ' + height + '" style="height:' + height + 'px" preserveAspectRatio="none" aria-hidden="true">'
+            + nodes.map(function (node) {
+                var h = sourceH * node.n / total;
+                var a = from, b = from + Math.max(FLOW.band, h), c = node.top, d = node.top + node.h;
+                from += h;
+                var mid = (a + b) / 2, end = (c + d) / 2;
+                return '<g class="is-' + node.key + '"><path class="pn-fl-band" d="M0 ' + a + 'C50 ' + a + ' 50 ' + c + ' 100 ' + c + 'V' + d + 'C50 ' + d + ' 50 ' + b + ' 0 ' + b + 'Z"/>'
+                    + '<path class="pn-dg-dots" vector-effect="non-scaling-stroke" d="M0 ' + mid + 'C50 ' + mid + ' 50 ' + end + ' 100 ' + end + '"/></g>';
+            }).join('') + '</svg>';
+    }
+
+    function flowNode(node, base) {
+        var tag = node.exit ? 'button' : 'div';
+        return '<' + tag + (node.exit ? ' type="button" data-flow-exit="' + node.key + '"' : '') + ' class="pn-fl-node is-' + node.key + '" style="top:' + node.top + 'px;height:' + node.h + 'px">'
+            + '<span class="pn-fl-line"><b>' + fmtInt(node.n) + '</b><span>' + esc(node.label) + '</span>' + (base ? '<em>' + share(node.n, base) + '</em>' : '') + '</span>'
+            + (node.note ? '<small>' + esc(node.note) + '</small>' : '') + '</' + tag + '>';
+    }
+
+    function renderFlow(data) {
+        var flow = flowNumbers(data);
+        var el = $('pnFlow');
+        el.classList.toggle('d-none', !flow.total);
+        if (!flow.total) { el.innerHTML = ''; return; }
+
+        var middle = flow.onward > 0 ? [{ key: 'complete', label: flow.onward === 1 ? 'va avanti' : 'vanno avanti', n: flow.onward, min: FLOW.wide }] : [];
+        middle = middle.concat(flow.stops.map(function (s) { return { key: s.key, label: s.label, n: s.n, exit: true }; }));
+        var ends = [
+            { key: 'complete', label: flow.complete === 1 ? 'ha finito' : 'hanno finito', n: flow.complete },
+            { key: 'later', label: flow.laterTotal === 1 ? 'si ferma dopo' : 'si fermano dopo', n: flow.laterTotal, min: 78,
+                note: flow.later.map(function (s) { return fmtInt(s.n) + ' ' + s.label.toLowerCase(); }).join(' · ') }
+        ].filter(function (n) { return n.n > 0; });
+
+        var height = Math.max(stackNodes(middle, FLOW.height), flow.onward > 0 ? stackNodes(ends, middle[0].h) : 0);
+        var source = { key: 'arrive', label: 'arrivano qui', n: flow.total, top: 0, h: Math.min(height, FLOW.height) };
+        if (flow.total === 1) { source.label = 'arriva qui'; }
+
+        el.innerHTML = '<div class="pn-fl-heads"><span>Chi arriva</span><span></span><span>Cosa succede qui</span><span></span><span>Come va a finire</span></div>'
+            + '<div class="pn-fl" style="height:' + height + 'px">'
+            + '<div class="pn-fl-col">' + flowNode(source) + '</div>' + flowBands(middle, 0, source.h, height)
+            + '<div class="pn-fl-col">' + middle.map(function (n) { return flowNode(n, flow.total); }).join('') + '</div>'
+            + (flow.onward > 0
+                ? flowBands(ends, 0, middle[0].h, height) + '<div class="pn-fl-col">' + ends.map(function (n) { return flowNode(n, flow.total); }).join('') + '</div>'
+                : '')
+            + '</div>'
+            + (flow.onward > 0 ? '<p class="pn-fl-ends">Fra chi va avanti: ' + ends.map(function (n) {
+                return '<b>' + fmtInt(n.n) + '</b> ' + esc(n.label) + (n.note ? ' (' + esc(n.note) + ')' : '');
+            }).join(', ') + '.</p>' : '')
+            + '<p class="pn-dg-note">Le percentuali sono calcolate su chi arriva a questa domanda.</p>';
+
+        el.querySelectorAll('[data-flow-exit]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                chosenExit = btn.getAttribute('data-flow-exit');
+                renderExits(data);
+                $('pnExitCard').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            });
+        });
+    }
+
+    /* ---------------------------------------------------------------
+       Chi si ferma qui: una scheda per stato, si apre sullo stato piu' numeroso
+    --------------------------------------------------------------- */
+    var chosenExit = null;
+
+    function renderExits(data) {
+        var active = EXIT_STATUSES.filter(function (s) { return data.exit_counts[s.key] > 0; });
+        $('pnExitCard').classList.toggle('d-none', !active.length);
+        if (!active.length) { return; }
+
+        var current = active.filter(function (s) { return s.key === chosenExit; })[0]
+            || active.reduce(function (best, s) { return data.exit_counts[s.key] > data.exit_counts[best.key] ? s : best; });
+
+        var tabs = $('pnExitTabs');
+        tabs.innerHTML = active.map(function (s) {
+            return '<button type="button" class="pn-dg-tab is-' + s.key + '" data-exit-tab="' + s.key + '" aria-pressed="' + (s === current) + '"><i class="' + s.icon + '" aria-hidden="true"></i>'
+                + esc(s.label) + ' <b>' + fmtInt(data.exit_counts[s.key]) + '</b></button>';
+        }).join('');
+        tabs.querySelectorAll('button').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                chosenExit = btn.getAttribute('data-exit-tab');
+                renderExits(data);
+                syncSidebarHeight();
+            });
+        });
+
+        $('pnFlow').querySelectorAll('[data-flow-exit]').forEach(function (btn) {
+            btn.setAttribute('aria-pressed', btn.getAttribute('data-flow-exit') === current.key ? 'true' : 'false');
+        });
+        renderExitDetail(current, data);
+    }
+
+    function renderExitDetail(status, data) {
+        var key = status.key;
+        var count = data.exit_counts[key];
+        var dist = data[key];
+        var filter = (data.exit_filters || {})[key];
+        var why = {
+            sospese: (count === 1 ? 'ha risposto a questa domanda e poi non ha' : 'hanno risposto a questa domanda e poi non hanno') + ' continuato',
+            bloccate: (count === 1 ? 'ha visto questa domanda e l\'intervista si è bloccata' : 'hanno visto questa domanda e l\'intervista si è bloccata')
+        }[key];
+
+        var html = '<p class="pn-ex-say"><b>' + people(count) + '</b>' + (why ? ' ' + why : '') + ': '
+            + share(count, data.reached.total) + ' di chi arriva qui, ' + share(count, data.totals[key]) + ' ' + status.of + '.</p>';
+
+        if (filter && filter.rows.length) {
+            html += ExitFilter.compact(filter, key);
+        } else if (dist.base > 0) {
+            // Sospese e bloccate non escono per la risposta data: si legge solo su richiesta
+            var title = 'Cosa ' + (count === 1 ? 'ha' : 'hanno') + ' risposto';
+            var answers = renderDistribution(data.question, dist, key);
+            html += why
+                ? '<details class="pn-ex-more"><summary>' + title + '</summary>' + answers + '</details>'
+                : (filter && data.question.type === 'choice' ? '<p class="pn-ex-say">' + esc(filter.title) + '</p>' : '') + '<p class="pn-sub">' + title + '</p>' + answers;
+        } else {
+            html += '<p class="pn-dg-note">Non c\'è una risposta da mostrare' + (key === 'bloccate' ? ': il blocco è arrivato prima.' : '.') + '</p>';
+        }
+
+        var el = $('pnExitDetail');
+        disposeTextTooltips(el);
+        el.className = 'pn-ex-body is-' + key;
+        el.innerHTML = html;
+        initTextTooltips(el);
+        var more = el.querySelector('.pn-ex-more');
+        if (more) { more.addEventListener('toggle', syncSidebarHeight); }
+    }
+
+    /* ---------------------------------------------------------------
+       Cosa ha risposto chi ha finito
+    --------------------------------------------------------------- */
     function renderComplete(data) {
         var q = data.question;
         var dist = data.complete;
-        $('pnCompleteNote').textContent = 'Base: ' + fmtInt(dist.base);
-        $('pnCompleteNote').title = 'Interviste complete che hanno risposto alla domanda';
+        var body = $('pnCompleteBody');
 
-        disposeTextTooltips($('pnCompleteBody'));
+        $('pnCompleteNote').textContent = people(dist.base)
+            + (data.is_multiple ? '. Ognuno può dare più risposte, quindi il totale può superare il 100%' : '');
+        disposeTextTooltips(body);
         updateCompleteExport(q, dist);
-
-        if (dist.base === 0) {
-            $('pnCompleteBody').innerHTML = emptyInline('Nessuna intervista completa ha ancora risposto a questa domanda');
-            return;
-        }
-        $('pnCompleteBody').innerHTML =
-            (data.is_multiple ? '<div class="pn-card-foot pn-card-foot--top">Risposta multipla: il totale delle percentuali può superare il 100%</div>' : '')
-            + renderDistribution(q, dist, '');
-        initTextTooltips($('pnCompleteBody'));
+        body.innerHTML = dist.base === 0
+            ? emptyInline('Nessuna intervista completa ha ancora risposto a questa domanda')
+            : renderDistribution(q, dist, '');
+        initTextTooltips(body);
     }
 
-    function renderDistribution(q, dist, variant, totalBase, variantLabel) {
-        if (q.type === 'choice') { return renderBars(q.options, dist.counts, dist.base, variant, totalBase, variantLabel); }
+    function renderDistribution(q, dist, variant) {
+        if (q.type === 'choice') { return renderBars(q.options, dist.counts, dist.base, variant); }
         if (q.type === 'scale') { return renderGrid(q, dist, variant); }
-        return renderOpen(dist);
+        return renderOpen(dist, variant);
     }
 
-    // Label troppo lunghe: troncate con tooltip grafico invece di andare a capo all'infinito
-    var BAR_LABEL_MAX = 90;
-    var QTEXT_MAX = 220;
-
-    function truncateText(text, max) {
-        text = String(text == null ? '' : text);
-        if (text.length <= max) { return { text: text, truncated: false }; }
-        return { text: text.slice(0, max - 1).replace(/\s+$/, '') + '…', truncated: true };
-    }
-
-    function renderBars(labels, counts, base, variant, totalBase, variantLabel) {
+    /* Risposta | barra | persone | %: tutte le etichette per intero, la piu' scelta in evidenza */
+    function renderBars(labels, counts, base, variant, relative) {
         var max = Math.max.apply(null, counts.concat([0]));
-        var html = '<div class="pn-bars' + (variant ? ' pn-bars--' + variant : '') + '">';
-
-        counts.forEach(function (count, idx) {
-            // Nelle uscite contano solo le risposte che le hanno generate
-            if (variant && count === 0) { return; }
-            var value = pct(count, base);
-            var cls = 'pn-bar' + (count > 0 && count === max ? ' is-top' : '') + (count === 0 ? ' is-zero' : '');
-            var globalBadge = (variant && totalBase > 0)
-                ? '<span class="pn-bar-global">' + fmtPct(pct(count, totalBase)) + ' del totale ' + esc(variantLabel) + '</span>'
-                : '';
-            var label = truncateText(labelOf(labels, idx, 'Opzione'), BAR_LABEL_MAX);
-            var labelAttrs = label.truncated
-                ? ' data-bs-toggle="tooltip" data-bs-custom-class="pn-text-tooltip" title="' + esc(labelOf(labels, idx, 'Opzione')) + '"'
-                : '';
-            html += '<div class="' + cls + '">'
-                + '<div class="pn-bar-row">'
-                + '<div class="pn-bar-track"><div class="pn-bar-fill" style="width:' + Math.min(100, value).toFixed(2) + '%"></div></div>'
-                + '<div class="pn-bar-val"><span class="pn-bar-n">' + fmtInt(count) + '</span><span class="pn-bar-pct">(' + fmtPct(value) + ')</span>' + globalBadge + '</div>'
-                + '</div>'
-                + '<div class="pn-bar-label"' + labelAttrs + '>' + esc(label.text) + '</div>'
-                + '</div>';
-        });
-
-        return html + '</div>';
+        var full = relative ? max : base; // relative: percentuali tutte piccole, barre in proporzione alla prima
+        return '<div class="pn-bars is-' + (variant || 'complete') + '" role="table">'
+            + '<div class="pn-bar pn-bar-head" role="row"><span role="columnheader">Risposta</span><span aria-hidden="true"></span><span role="columnheader">' + (config.word === 'interviste' ? 'Interviste' : 'Persone') + '</span><span role="columnheader">%</span></div>'
+            + counts.map(function (count, idx) {
+                // Fra chi si ferma contano solo le risposte date davvero
+                if (variant && count === 0) { return ''; }
+                return '<div class="pn-bar' + (count > 0 && count === max ? ' is-top' : '') + (count === 0 ? ' is-zero' : '') + '" role="row">'
+                    + '<span class="pn-bar-label" role="cell">' + esc(labelOf(labels, idx, 'Opzione')) + '</span>'
+                    + '<span class="pn-bar-track" aria-hidden="true"><i style="width:' + Math.min(100, pct(count, full)).toFixed(2) + '%;--k:' + Math.min(idx, 14) + '"></i></span>'
+                    + '<b role="cell">' + fmtInt(count) + '</b><em role="cell">' + share(count, base) + '</em></div>';
+            }).join('') + '</div>';
     }
 
     var GRID_COLORS = {
@@ -616,22 +796,22 @@
         var cols = q.cols || [];
         var rows = q.rows || [];
 
-        var html = '<div class="pn-grid-wrap"><table class="pn-grid"><thead><tr><th class="pn-grid-rowhead"></th>';
+        var html = '<p class="pn-dg-note">Ogni riga vale 100%: più il colore è forte, più quella risposta è stata scelta. Il bordo segna la più scelta della riga.</p>'
+            + '<div class="pn-grid-wrap"><table class="pn-grid"><thead><tr><th class="pn-grid-rowhead"></th>';
         cols.forEach(function (col, cIdx) {
             html += '<th>' + esc(labelOf(cols, cIdx, 'Col.')) + '</th>';
         });
-        html += '<th>Base</th></tr></thead><tbody>';
+        html += '<th>Hanno risposto</th></tr></thead><tbody>';
 
         dist.counts.forEach(function (rowCounts, rIdx) {
             var rowBase = dist.row_bases[rIdx] || 0;
+            var max = Math.max.apply(null, rowCounts.concat([0]));
             html += '<tr><td class="pn-grid-rowhead">' + esc(labelOf(rows, rIdx, 'Riga')) + '</td>';
             rowCounts.forEach(function (count) {
                 var value = pct(count, rowBase);
-                var alpha = rowBase > 0 ? (0.06 + (value / 100) * 0.6).toFixed(3) : 0;
-                var light = value >= 55;
-                html += '<td style="background:rgba(' + rgb + ',' + alpha + ');' + (light ? 'color:#fff' : '') + '">'
-                    + fmtInt(count)
-                    + '<small' + (light ? ' style="color:rgba(255,255,255,.85)"' : '') + '>' + (rowBase > 0 ? fmtPct(value) : '–') + '</small></td>';
+                var alpha = rowBase > 0 ? (0.05 + (value / 100) * 0.6).toFixed(3) : 0;
+                html += '<td' + (count === 0 ? ' class="is-zero"' : (count === max ? ' class="is-top"' : '')) + ' style="background-color:rgba(' + rgb + ',' + alpha + ')">'
+                    + fmtInt(count) + '<small>' + (rowBase > 0 ? share(count, rowBase) : '–') + '</small></td>';
             });
             html += '<td class="pn-grid-base">' + fmtInt(rowBase) + '</td></tr>';
         });
@@ -643,76 +823,61 @@
         return text.charAt(0).toUpperCase() + text.slice(1);
     }
 
-    function renderOpen(dist) {
+    // Etichetta con cui PanoramicaService raccoglie i testi fuori dai primi 10
+    var OTHER_BUCKET = 'Altro';
+
+    /* Colonne: quante persone per ogni fascia di valori, scura quella del valore centrale */
+    function renderNumbers(stats, variant) {
         var html = '';
-        if (dist.stats) {
-            var s = dist.stats;
-            html += '<div class="pn-stats">'
-                + stat('Risposte numeriche', fmtInt(s.count))
-                + stat('Media', fmtNum(s.mean))
-                + stat('Mediana', fmtNum(s.median))
-                + stat('Minimo', fmtNum(s.min))
-                + stat('Massimo', fmtNum(s.max))
-                + '</div>';
+        var bins = stats.bins || [];
+        if (bins.length > 1) {
+            var max = Math.max.apply(null, bins.map(function (b) { return b.n; }));
+            html += '<div class="pn-hist is-' + (variant || 'complete') + '">' + bins.map(function (b, i) {
+                var mid = (b.from === null || stats.median >= b.from) && (b.to === null || stats.median < b.to + 1);
+                var label = b.from === null ? 'fino a ' + fmtNum(b.to) : (b.to === null ? fmtNum(b.from) + ' e oltre' : (b.from === b.to ? fmtNum(b.from) : fmtNum(b.from) + '–' + fmtNum(b.to)));
+                return '<div class="pn-hist-col' + (mid ? ' is-mid' : '') + '"><b>' + fmtInt(b.n) + '</b><i style="height:' + (max ? Math.max(b.n ? 3 : 0, Math.round(110 * b.n / max)) : 0) + 'px;--k:' + i + '"></i><span>' + label + '</span></div>';
+            }).join('') + '</div>';
         }
-        if (dist.non_numeric > 0) {
-            html += '<div class="pn-info"><i class="fas fa-pen me-1"></i>' + fmtInt(dist.non_numeric)
-                + ' risposte testuali (non numeriche) su ' + fmtInt(dist.base) + '.</div>';
-        }
-        if (dist.noise > 0) {
-            html += '<div class="pn-info"><i class="fas fa-circle-minus me-1"></i>' + fmtInt(dist.noise)
-                + ' risposte senza contenuto ("non so", "nessuno", ecc., in qualsiasi lingua), escluse dalle percentuali qui sotto.</div>';
-        }
-
-        var contentCount = (dist.non_numeric || 0) - (dist.noise || 0);
-
-        if (dist.sample_too_small) {
-            if (contentCount > 0) {
-                html += '<div class="pn-info">Solo ' + fmtInt(contentCount)
-                    + ' risposte con contenuto: campione troppo piccolo per mostrare le più frequenti.</div>';
-            }
-        } else if (dist.top_texts && dist.top_texts.length) {
-            html += '<div class="pn-open-group-head">'
-                + '<span class="pn-open-group-title">Risposte testuali più frequenti</span>'
-                + '<i class="fas fa-circle-info pn-open-info" data-bs-toggle="tooltip" data-bs-html="true" '
-                + 'data-bs-custom-class="pn-split-tooltip" title="' + esc(OPEN_SPLIT_TOOLTIP) + '"></i>'
-                + '</div>';
-
-            var textLabels = dist.top_texts.map(function (t) { return capitalize(t.label); });
-            var textCounts = dist.top_texts.map(function (t) { return t.count; });
-            html += '<div class="pn-open-sub">'
-                + '<div class="pn-open-sub-head"><span class="pn-open-sub-title"><i class="fas fa-quote-right"></i>Risposte intere più date</span></div>'
-                + renderBars(textLabels, textCounts, contentCount)
-                + '</div>';
-
-            if (dist.top_words && dist.top_words.length) {
-                var wordLabels = dist.top_words.map(function (t) { return capitalize(t.label); });
-                var wordCounts = dist.top_words.map(function (t) { return t.count; });
-                html += '<div class="pn-open-sub">'
-                    + '<div class="pn-open-sub-head"><span class="pn-open-sub-title"><i class="fas fa-tags"></i>Parole più ricorrenti</span></div>'
-                    + renderBars(wordLabels, wordCounts, contentCount)
-                    + '</div>';
-            }
-        }
-        return html || emptyInline('Nessuna risposta');
+        var facts = [['Media', stats.mean], ['Valore centrale', stats.median], ['Più basso', stats.min], ['Più alto', stats.max]];
+        return html + '<div class="pn-facts">' + facts.map(function (f) {
+            return '<span>' + f[0] + ' <b>' + fmtNum(f[1]) + '</b></span>';
+        }).join('') + '</div>' + (stats.count > 1 ? '<p class="pn-dg-note">Valore centrale: metà ha risposto questo numero o meno, metà questo numero o più.</p>' : '');
     }
 
-    // Tooltip statico (sempre lo stesso contenuto, non dipende dalla domanda):
-    // spiega con un esempio la differenza tra le due liste qui sopra.
-    // Niente <table>: il sanitizer HTML dei tooltip Bootstrap lo rimuoverebbe.
-    var OPEN_SPLIT_TOOLTIP = '<div class="pn-split-tooltip-content">'
-        + '<div class="pn-split-tooltip-row"><i class="fas fa-quote-right"></i><div>'
-        + '<b>Risposte intere</b><br>Conta le frasi scritte in modo quasi identico.'
-        + '<span class="pn-split-tooltip-ex">"troppo caro" e "caro" → frasi diverse, non si somma</span>'
-        + '</div></div>'
-        + '<div class="pn-split-tooltip-row"><i class="fas fa-tags"></i><div>'
-        + '<b>Parole più ricorrenti</b><br>Conta ogni parola anche se compare in frasi diverse.'
-        + '<span class="pn-split-tooltip-ex">"prezzo alto" e "prezzo eccessivo" → "prezzo" conta 2 volte</span>'
-        + '</div></div>'
-        + '</div>';
+    function renderOpen(dist, variant) {
+        var html = dist.stats ? renderNumbers(dist.stats, variant) : '';
+        var written = (dist.non_numeric || 0) - (dist.noise || 0);
+        var noise = dist.noise > 0
+            ? '<p class="pn-dg-note">' + fmtInt(dist.noise) + (dist.noise === 1 ? ' risposta' : ' risposte') + ' senza contenuto ("non so", "nessuno"...) non ' + (dist.noise === 1 ? 'è contata' : 'sono contate') + ' qui.</p>'
+            : '';
 
-    // Mostra/nasconde il link "Esporta risposte" nell'header del box Report
-    // complete: solo per domande aperte con una Top list da esportare.
+        if (dist.sample_too_small) {
+            return (html + (written > 0 ? '<p class="pn-dg-note">' + (written === 1 ? 'C\'è una sola risposta scritta: è troppo poco' : 'Ci sono solo ' + fmtInt(written) + ' risposte scritte: sono troppo poche')
+                + ' per dire quali sono le più frequenti.</p>' : '') + noise) || emptyInline('Nessuna risposta');
+        }
+
+        var isListed = function (t) { return t.label !== OTHER_BUCKET; };
+        var words = (dist.top_words || []).filter(isListed);
+        var texts = (dist.top_texts || []).filter(isListed);
+        var rest = (dist.top_texts || []).filter(function (t) { return !isListed(t); })[0];
+
+        if (words.length) {
+            var max = words[0].count;
+            html += '<p class="pn-sub">Le parole più usate</p><div class="pn-cloud">' + words.map(function (w, i) {
+                return '<span style="--s:' + (w.count / max).toFixed(2) + ';--k:' + i + '">' + esc(capitalize(w.label)) + ' <b>' + fmtInt(w.count) + '</b></span>';
+            }).join('') + '</div>';
+        }
+        if (texts.length) {
+            html += '<p class="pn-sub">Le risposte scritte più spesso in modo uguale</p>'
+                + renderBars(texts.map(function (t) { return capitalize(t.label); }), texts.map(function (t) { return t.count; }), written, variant, true);
+        }
+        if (rest) {
+            html += '<p class="pn-dg-note">Le altre ' + fmtInt(rest.count) + ' risposte sono state scritte in modo diverso' + (variant ? '.' : ': le leggi tutte con Esporta risposte.') + '</p>';
+        }
+        return (html + noise) || emptyInline('Nessuna risposta');
+    }
+
+    // "Esporta risposte" nell'intestazione: solo per le domande aperte con testi da leggere
     function updateCompleteExport(q, dist) {
         var link = $('pnCompleteExport');
         var canExport = q.type === 'open' && config.exportOpenUrl && dist.top_texts && dist.top_texts.length;
@@ -726,155 +891,12 @@
         }
     }
 
-    function stat(key, value) {
-        return '<div class="pn-stat"><div class="pn-stat-key">' + esc(key) + '</div><div class="pn-stat-val">' + value + '</div></div>';
-    }
-
-    /* ---------------------------------------------------------------
-       Uscite e sospensioni: un'unica card con un tab per stato (solo
-       quelli con almeno un caso), per non impilare piu' box in verticale
-    --------------------------------------------------------------- */
-    var EXIT_STATUSES = [
-        { key: 'screenout', label: 'Screenout', icon: 'fas fa-bullseye' },
-        { key: 'quotafull', label: 'Quotafull', icon: 'fas fa-arrow-trend-up' },
-        { key: 'bloccate', label: 'Bloccate', icon: 'fas fa-ban' },
-        { key: 'sospese', label: 'Sospese', icon: 'fas fa-hourglass-half' }
-    ];
-    var currentExitTab = null;
-    var lastExitData = null;
-
     function debounce(fn, wait) {
         var t;
         return function () {
             clearTimeout(t);
             t = setTimeout(fn, wait);
         };
-    }
-
-    function renderExits(data) {
-        lastExitData = data;
-        var card = $('pnExitCard');
-        var active = EXIT_STATUSES.filter(function (s) { return data.exit_counts[s.key] > 0; });
-
-        if (!active.length) {
-            card.classList.add('d-none');
-            $('pnDuo').classList.remove('is-split');
-            return;
-        }
-        card.classList.remove('d-none');
-        $('pnDuo').classList.toggle('is-split', data.question.type !== 'scale');
-
-        if (!currentExitTab || !active.some(function (s) { return s.key === currentExitTab; })) {
-            currentExitTab = active[0].key;
-        }
-
-        // Sempre e solo icone: l'etichetta e il numero restano nel tooltip,
-        // mai nel bottone (niente logica legata allo spazio disponibile).
-        // Con un solo stato disponibile non c'e' nulla da scegliere: il menu
-        // tab verrebbe mostrato vuoto di significato, meglio nasconderlo.
-        var tabsEl = $('pnExitTabs');
-        tabsEl.classList.toggle('d-none', active.length <= 1);
-        disposeTextTooltips(tabsEl);
-        tabsEl.innerHTML = active.map(function (s) {
-            return '<button type="button" class="pn-exit-tab' + (s.key === currentExitTab ? ' is-active' : '') + '" data-exit-tab="' + s.key + '"'
-                + ' data-bs-toggle="tooltip" data-bs-custom-class="pn-text-tooltip" title="' + esc(s.label) + ': ' + fmtInt(data.exit_counts[s.key]) + '">'
-                + '<span class="pn-exit-tab-icon"><i class="' + s.icon + '"></i></span>'
-                + '</button>';
-        }).join('');
-        initTextTooltips(tabsEl);
-
-        tabsEl.querySelectorAll('.pn-exit-tab').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                currentExitTab = btn.getAttribute('data-exit-tab');
-                renderExits(data);
-            });
-        });
-
-        var nonConcluse = data.reached.sospese + data.reached.bloccate + data.reached.pending;
-        var baseText = 'Base: ' + fmtInt(data.reached.total);
-        if (nonConcluse > 0) {
-            baseText += ' (' + fmtInt(nonConcluse) + ' ancora in corso)';
-        }
-        $('pnExitBase').textContent = baseText;
-        $('pnExitBase').title = 'Interviste arrivate alla domanda'
-            + (nonConcluse > 0 ? ', di cui ' + fmtInt(nonConcluse) + ' sospese o bloccate (non ancora complete né uscite)' : '');
-
-        renderExitDetail(currentExitTab, data);
-        renderExitSummary(data);
-    }
-
-    /* Riepilogo sempre visibile con tutti gli stati (non solo quello
-       selezionato nelle tab), ordinato dal piu' numeroso */
-    function renderExitSummary(data) {
-        var rows = [{ key: 'complete', label: 'Complete', value: data.reached.complete }]
-            .concat(EXIT_STATUSES.map(function (s) {
-                return { key: s.key, label: s.label + ' qui', value: data.exit_counts[s.key] };
-            }))
-            .filter(function (r) { return r.value > 0; })
-            .sort(function (a, b) { return b.value - a.value; });
-
-        var max = rows.reduce(function (m, r) { return Math.max(m, r.value); }, 0);
-
-        $('pnExitSummary').innerHTML = '<div class="pn-exit-summary-title">Riepilogo per stato</div>'
-            + '<div class="pn-exit-summary-list">' + rows.map(function (r) {
-                var width = max > 0 ? Math.max(3, Math.round(r.value / max * 100)) : 0;
-                return '<div class="pn-exit-summary-row">'
-                    + '<span class="pn-exit-summary-dot pn-exit-summary-dot--' + r.key + '"></span>'
-                    + '<span class="pn-exit-summary-label">' + esc(r.label) + '</span>'
-                    + '<div class="pn-exit-summary-track"><div class="pn-exit-summary-fill pn-exit-summary-fill--' + r.key + '" style="width:' + width + '%"></div></div>'
-                    + '<span class="pn-exit-summary-val"><b>' + fmtInt(r.value) + '</b><small>' + fmtPct(pct(r.value, data.reached.total)) + '</small></span>'
-                    + '</div>';
-            }).join('') + '</div>';
-    }
-
-    var exitDistOpen = false;
-
-    function renderExitDetail(statusKey, data) {
-        var meta = EXIT_STATUSES.filter(function (s) { return s.key === statusKey; })[0];
-        var title = meta.label.toLowerCase();
-        var count = data.exit_counts[statusKey];
-        var totalStatus = data.totals[statusKey];
-        var dist = data[statusKey];
-        var el = $('pnExitDetail');
-
-        disposeTextTooltips(el);
-        el.className = 'pn-exit pn-exit--' + statusKey;
-        var html = '<div class="pn-exit-kpis">'
-            + '<div class="pn-exit-main"><span class="pn-exit-main-val">' + fmtInt(count) + '</span><span class="pn-exit-main-key">' + esc(title) + ' qui</span></div>'
-            + '<div class="pn-exit-kpi-row">'
-            + exitKpi(fmtPct(pct(count, data.reached.total)), 'degli arrivati qui', fmtInt(data.reached.total))
-            + exitKpi(fmtPct(pct(count, totalStatus)), 'del totale ' + title, fmtInt(totalStatus))
-            + '</div>'
-            + '</div>';
-
-        if (dist.base > 0) {
-            html += '<div class="pn-collapsible' + (exitDistOpen ? ' is-open' : '') + '">'
-                + '<button type="button" class="pn-exit-sub pn-collapse-head" id="pnExitDistToggle" aria-expanded="' + (exitDistOpen ? 'true' : 'false') + '" aria-controls="pnExitDistBody">'
-                + '<span>Risposta all\'ultima domanda da sistema</span>'
-                + '<i class="fas fa-chevron-down pn-collapse-caret"></i>'
-                + '</button>'
-                + '<div class="pn-exit-dist-body" id="pnExitDistBody">' + renderDistribution(data.question, dist, statusKey, totalStatus, title) + '</div>'
-                + '</div>';
-        } else {
-            html += emptyInline('Nessuna risposta registrata alla domanda per queste interviste');
-        }
-
-        el.innerHTML = html;
-        initTextTooltips(el);
-
-        var distToggle = $('pnExitDistToggle');
-        if (distToggle) {
-            distToggle.addEventListener('click', function () {
-                exitDistOpen = !exitDistOpen;
-                renderExitDetail(statusKey, data);
-            });
-        }
-    }
-
-    function exitKpi(value, label, base) {
-        return '<div class="pn-exit-kpi"><span class="pn-exit-kpi-val">' + value + '</span>'
-            + '<span class="pn-exit-kpi-key">' + esc(label) + '</span>'
-            + '<span class="pn-exit-kpi-base">(' + base + ')</span></div>';
     }
 
     /* ---------------------------------------------------------------
@@ -938,7 +960,7 @@
             tools.classList.add('d-none');
             sub.classList.add('d-none');
             $('pnCrossBody').innerHTML = '<div class="pn-cross-hint"><i class="fas fa-shuffle"></i>'
-                + '<span>Scegli una variabile o una domanda a scelta per confrontare le risposte delle complete tra gruppi diversi.</span></div>';
+                + '<span>Scegli un gruppo o un\'altra domanda: vedrai come cambiano le risposte, sempre fra chi ha finito l\'intervista.</span></div>';
             return;
         }
 
@@ -2202,6 +2224,7 @@
 
         initTextTooltips(list);
         initTextTooltips($('pnDigestBody'));
+        if (digestStatus) { showDigestStatus(digestStatus); }
         bindQuestionList();
         list.querySelectorAll('.pn-qfamily').forEach(function (family) {
             if (openFamilies.indexOf(family.getAttribute('data-family')) !== -1) { setFamilyOpen(family, true); }

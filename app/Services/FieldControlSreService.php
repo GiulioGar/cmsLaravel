@@ -1255,8 +1255,9 @@ class FieldControlSreService
     /**
      * @param array|null $ciro CiroSurveyService::inspect() se il questionario e' Ciro: tipo di intervista e
      *                         dispositivo si leggono dalle domande SYNTH e DEVICE (il tag device= non c'e' piu')
+     * @param array|null $order ExitQuestionService::order(): se presente calcola anche exit_question_code
      */
-    public function parseSreFile(string $file, ?array $ciro = null): array
+    public function parseSreFile(string $file, ?array $ciro = null, ?array $order = null): array
     {
         $line = $this->readFirstLineFromSre($file);
         $data = $this->parseSreLine($line);
@@ -1270,6 +1271,10 @@ class FieldControlSreService
             ? app(CiroSurveyService::class)->readSre($file, $ciro)
             : ['kind' => CiroSurveyService::KIND_REAL, 'device' => null];
 
+        $statusCode = (int) $this->getSreValue($data, $columns['status'], -1);
+        $systemCode = (int) $this->getSreValue($data, $columns['last_question_code'], 0);
+        $answered = $this->extractQuestionCodesFromFile($file);
+
         return [
             'file' => $file,
             'file_number' => $this->extractSreFileNumber($file),
@@ -1279,9 +1284,10 @@ class FieldControlSreService
             'start_date' => $this->getSreValue($data, $columns['start_date']),
             'end_date' => $this->getSreValue($data, $columns['end_date']),
             'duration' => (int) $this->getSreValue($data, $columns['duration'], 0),
-            'status_code' => (int) $this->getSreValue($data, $columns['status'], -1),
-            'last_question_code' => (int) $this->getSreValue($data, $columns['last_question_code'], 0),
-            'last_file_question_code' => $this->extractLastQuestionCodeFromFile($file),
+            'status_code' => $statusCode,
+            'last_question_code' => $systemCode,
+            'last_file_question_code' => $answered ? end($answered) : 0,
+            'exit_question_code' => $order === null ? $systemCode : app(ExitQuestionService::class)->resolve($statusCode, $systemCode, $answered, $order),
             'device' => $ciroData['device'] ?? $this->normalizeDevice($this->extractTaggedFieldValue($data, 'device')),
             'kind' => $ciroData['kind'],
         ];
@@ -1316,6 +1322,7 @@ class FieldControlSreService
         $uidsToCheck = [];
         $ciro = app(CiroSurveyService::class)->inspect($prj, $sid);
         $ciro = $ciro['is_ciro'] ? $ciro : null;
+        $order = app(ExitQuestionService::class)->order($prj, $sid);
 
         /*
         |--------------------------------------------------------------------------
@@ -1323,7 +1330,7 @@ class FieldControlSreService
         |--------------------------------------------------------------------------
         */
         foreach ($files as $file) {
-            $parsed = $this->parseSreFile($file, $ciro);
+            $parsed = $this->parseSreFile($file, $ciro, $order);
 
             if (empty($parsed)) {
                 continue;
@@ -1693,8 +1700,8 @@ public function buildDataSummaryByDateFromInterviews(array $interviews): array
      * - 'file': usa last_file_question_code ("ultima domanda nel
      *   File Dati", verificata scorrendo l'ultima riga del .sre), con
      *   fallback su last_question_code solo se il file non ha un valore valido.
-     * - 'system': usa sempre last_question_code ("ultima domanda da sistema"); e' la vista predefinita
-     *   della card Uscite.
+     * - 'system': vista predefinita della card Uscite, usa exit_question_code: la domanda da sistema,
+     *   corretta per le sospese (vedi ExitQuestionService).
      *
      * Ritorna [status_code => [panel => [label => count]]].
      */
@@ -1712,7 +1719,7 @@ public function buildDataSummaryByDateFromInterviews(array $interviews): array
             $panel = $interview['panel'];
 
             if ($source === 'system') {
-                $questionId = (int) $interview['last_question_code'];
+                $questionId = (int) ($interview['exit_question_code'] ?? $interview['last_question_code']);
             } else {
                 $lastFileQuestionCode = (int) ($interview['last_file_question_code'] ?? 0);
                 $questionId = $lastFileQuestionCode > 0 ? $lastFileQuestionCode : (int) $interview['last_question_code'];
@@ -1722,10 +1729,9 @@ public function buildDataSummaryByDateFromInterviews(array $interviews): array
                 $countsByStatus[$statusCode][$panel] = [];
             }
 
-            $question = $questionMap[$questionId] ?? [
-                'code' => 'N/A',
-                'text' => 'Domanda non trovata',
-            ];
+            $question = $questionId > 0 && $questionMap
+                ? ExitQuestionService::label($questionId, $questionMap)
+                : ['code' => 'N/A', 'text' => 'Domanda non trovata'];
 
             $label = $question['code'] . ' - ' . $question['text'];
 
@@ -1913,34 +1919,24 @@ public function buildDataSummaryByDateFromInterviews(array $interviews): array
         return $index !== null ? ($data[$index] ?? $default) : $default;
     }
 
-    private function extractLastQuestionCodeFromFile(string $file): int
+    /** ID delle domande con una riga nel File Dati, nell'ordine del file */
+    private function extractQuestionCodesFromFile(string $file): array
     {
         if (!is_readable($file)) {
-            return 0;
+            return [];
         }
 
         $lines = @file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
 
-        if (!is_array($lines) || count($lines) < 2) {
-            return 0;
-        }
-
-        for ($i = count($lines) - 1; $i >= 1; $i--) {
-            $line = trim((string) $lines[$i]);
-
-            if ($line === '') {
-                continue;
-            }
-
-            $parts = explode(';', $line);
-            $questionCode = isset($parts[1]) ? trim((string) $parts[1]) : '';
-
+        $codes = [];
+        foreach (is_array($lines) ? array_slice($lines, 1) : [] as $line) {
+            $questionCode = trim(explode(';', trim((string) $line), 3)[1] ?? '');
             if ($questionCode !== '' && is_numeric($questionCode)) {
-                return (int) $questionCode;
+                $codes[] = (int) $questionCode;
             }
         }
 
-        return 0;
+        return $codes;
     }
 
     private function buildQuestionTooltipHtml(int $questionId, array $questionMap, string $tooltipPrefix): string

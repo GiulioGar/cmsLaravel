@@ -51,6 +51,7 @@ foreach ($sidebarEntries as $i => $entry) {
 @section('head')
 <link rel="stylesheet" href="{{ asset('css/fieldControl.css') }}">
 <link rel="stylesheet" href="{{ asset('css/panoramica.css') }}?v={{ @filemtime(public_path('css/panoramica.css')) }}">
+<link rel="stylesheet" href="{{ asset('css/exit-filter.css') }}?v={{ @filemtime(public_path('css/exit-filter.css')) }}">
 @if(!empty($multiCountry))
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/flag-icons/7.2.3/css/flag-icons.min.css">
 <link rel="stylesheet" href="{{ asset('css/field-countries.css') }}?v={{ @filemtime(public_path('css/field-countries.css')) }}">
@@ -160,7 +161,7 @@ foreach ($sidebarEntries as $i => $entry) {
                 @include('partials.panoramica-ai-icon', ['class' => 'pn-ai-icon--nav'])
                 <span class="pn-digest-nav-body">
                     <span class="pn-digest-nav-title">Sintesi del field</span>
-                    <span class="pn-digest-nav-sub">Come sta andando, in breve</span>
+                    <span class="pn-digest-nav-sub">Come va e dove escono</span>
                 </span>
                 <i class="fas fa-chevron-right pn-digest-nav-caret"></i>
             </button>
@@ -237,12 +238,12 @@ foreach ($sidebarEntries as $i => $entry) {
                     @include('partials.panoramica-ai-icon', ['class' => 'pn-ai-icon--lg'])
                     <div>
                         <div class="pn-digest-title">Sintesi del field</div>
-                        <div class="pn-digest-sub">Riassunto automatico delle interviste lette finora</div>
+                        <div class="pn-digest-sub">Come sta andando e dove escono</div>
                     </div>
                     <span class="pn-digest-badge"><span class="pn-digest-badge-dot"></span>Assistente field</span>
                 </div>
                 <div class="pn-digest-body" id="pnDigestBody">
-                    @include('partials.panoramica-digest', ['digest' => $digest])
+                    @include('partials.panoramica-digest', ['digest' => $digest, 'word' => empty($kindCounts) ? 'persone' : 'interviste'])
                 </div>
             </section>
 
@@ -253,72 +254,53 @@ foreach ($sidebarEntries as $i => $entry) {
             </div>
 
             <div id="pnContent" class="d-none">
-                {{-- Domanda selezionata --}}
-                <section class="pn-card pn-qcard">
-                    <div class="pn-qcard-grid">
-                        <div class="pn-qcard-left">
-                            <div class="pn-qcard-top">
-                                <span class="pn-qcard-code" id="pnQCode"></span>
-                                <span class="pn-chip" id="pnQType"></span>
-                                <span class="pn-chip pn-chip--cross d-none" id="pnQCtx"></span>
-                                @if(!empty($multiCountry))
-                                    <span class="pn-chip pn-chip--country" data-pn-country hidden><span class="fi" data-pn-flag></span><span data-pn-name></span></span>
-                                @endif
-                                <span class="pn-qcard-reach-inline" title="Interviste arrivate a questa domanda">
-                                    <i class="fas fa-user-check"></i>
-                                    <b id="pnQReached"></b> arrivati alla domanda
-                                </span>
-                            </div>
-                            <div class="pn-qcard-text" id="pnQText"></div>
+                {{-- Domanda: la lettura in una frase, poi chi arriva, chi si ferma e chi va avanti --}}
+                <section class="pn-card pn-q">
+                    <div class="pn-digest-head pn-q-head">
+                        <div class="pn-qcard-top">
+                            <span class="pn-qcard-code" id="pnQCode"></span>
+                            <span class="pn-chip" id="pnQType"></span>
+                            <span class="pn-chip pn-chip--cross d-none" id="pnQCtx"></span>
+                            @if(!empty($multiCountry))
+                                <span class="pn-chip pn-chip--country" data-pn-country hidden><span class="fi" data-pn-flag></span><span data-pn-name></span></span>
+                            @endif
                         </div>
-                        <div class="pn-qcard-right">
-                            <div class="pn-qcard-right-head">
-                                <span class="pn-qcard-right-title">Esiti della domanda</span>
-                                <span class="pn-qcard-right-note">% sugli arrivati</span>
-                            </div>
-                            <div class="pn-qoutcomes" id="pnQOutcomes"></div>
+                        <div class="pn-qcard-text" id="pnQText"></div>
+                    </div>
+                    <div class="pn-digest-body">
+                        <div class="pn-dg-say is-sospese">
+                            @include('partials.panoramica-ai-icon', ['class' => 'pn-ai-icon--sm'])
+                            <p id="pnQSay" aria-live="polite"></p>
+                        </div>
+                        <div id="pnFlow"></div>
+                        <div class="pn-ex d-none" id="pnExitCard">
+                            <h3 class="pn-q-title">Chi si ferma qui</h3>
+                            <div class="pn-dg-tabs" id="pnExitTabs"></div>
+                            <div id="pnExitDetail"></div>
                         </div>
                     </div>
                 </section>
 
-                {{-- Report complete e uscite: affiancati su desktop --}}
-                <div class="pn-duo" id="pnDuo">
-                    <section class="pn-card" id="pnCompleteCard">
-                        <div class="pn-card-head">
-                            <div class="pn-card-title"><i class="fas fa-circle-check pn-ico pn-ico--complete"></i>Report complete</div>
-                            <div class="pn-card-head-right">
-                                <a class="pn-card-export d-none" id="pnCompleteExport" href="#" target="_blank" rel="noopener">
-                                    <i class="fas fa-file-csv me-1"></i>Esporta risposte
-                                </a>
-                                <div class="pn-card-base" id="pnCompleteNote"></div>
-                            </div>
+                <section class="pn-card pn-q">
+                    <div class="pn-card-head">
+                        <div>
+                            <h3 class="pn-q-title">Cosa ha risposto chi ha finito l'intervista</h3>
+                            <p class="pn-q-note" id="pnCompleteNote"></p>
                         </div>
-                        <div class="pn-card-body" id="pnCompleteBody"></div>
-                    </section>
-
-                    <section class="pn-card d-none" id="pnExitCard">
-                        <div class="pn-card-head">
-                            <div class="pn-card-title"><i class="fas fa-shuffle pn-ico pn-ico--exit"></i>Uscite e sospensioni</div>
-                            <div class="pn-card-base" id="pnExitBase"></div>
-                        </div>
-                        <div class="pn-card-body">
-                            <div class="pn-exit-tabs" id="pnExitTabs"></div>
-                            <div class="pn-exit-layout">
-                                <div class="pn-exit" id="pnExitDetail"></div>
-                                <div class="pn-exit-summary" id="pnExitSummary"></div>
-                            </div>
-                            <div class="pn-card-foot">Interviste ferme su questa domanda (ultima domanda da sistema)</div>
-                        </div>
-                    </section>
-                </div>
+                        <a class="pn-card-export d-none" id="pnCompleteExport" href="#" target="_blank" rel="noopener">
+                            <i class="fas fa-file-csv me-1"></i>Esporta risposte
+                        </a>
+                    </div>
+                    <div class="pn-digest-body" id="pnCompleteBody"></div>
+                </section>
 
                 {{-- Incrocio: selettore nell'intestazione della sezione --}}
                 <section class="pn-card" id="pnCrossCard">
                     <div class="pn-card-head pn-card-head--cross">
-                        <label class="pn-card-title mb-0" for="pnCrossSelect"><i class="fas fa-shuffle pn-ico pn-ico--cross"></i>Incrocio per</label>
+                        <label class="pn-card-title mb-0" for="pnCrossSelect"><i class="fas fa-shuffle pn-ico pn-ico--cross"></i>Confronta le risposte per</label>
                         <div class="pn-cross-picker">
                     <select id="pnCrossSelect" class="pn-select">
-                        <option value="">Nessun incrocio</option>
+                        <option value="">Nessun confronto</option>
                         @if($hasMultiplePanels || !empty($crossVariables))
                             <optgroup label="Panel e variabili">
                                 @if($hasMultiplePanels)
@@ -421,11 +403,13 @@ foreach ($sidebarEntries as $i => $entry) {
         exportOpenUrl: @json(route('panoramica.exportOpen')),
         pageUrl: @json(route('panoramica.index')),
         country: @json($country ?? ''),
-        excluded: @json($excluded)
+        excluded: @json($excluded),
+        word: @json(empty($kindCounts) ? 'persone' : 'interviste')
     };
 </script>
 @if(!empty($multiCountry))
 <script src="{{ asset('js/field-countries.js') }}?v={{ @filemtime(public_path('js/field-countries.js')) }}"></script>
 @endif
+<script src="{{ asset('js/exit-filter.js') }}?v={{ @filemtime(public_path('js/exit-filter.js')) }}"></script>
 <script src="{{ asset('js/panoramica.js') }}?v={{ @filemtime(public_path('js/panoramica.js')) }}"></script>
 @endsection

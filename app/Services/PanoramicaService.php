@@ -46,11 +46,18 @@ class PanoramicaService
 
     private $fileLists = [];
 
+    /** @var ExitQuestionService */
+    private $exitQuestion;
+
+    /** @var array ordine del questionario della ricerca in lettura, per la domanda di uscita */
+    private $order = [];
+
     /** @var array file .sre => tipo di intervista, gia' letti in questa richiesta */
     private $fileKinds = [];
 
-    public function __construct(FieldControlSreService $sre, PanoramicaSdlService $sdl, MulticountryService $multicountry, CiroSurveyService $ciro)
+    public function __construct(FieldControlSreService $sre, PanoramicaSdlService $sdl, MulticountryService $multicountry, CiroSurveyService $ciro, ExitQuestionService $exitQuestion)
     {
+        $this->exitQuestion = $exitQuestion;
         $this->ciro = $ciro;
         $this->sre = $sre;
         $this->sdl = $sdl;
@@ -109,6 +116,7 @@ class PanoramicaService
     /** File .sre da analizzare: paese scelto, senza i tipi di intervista esclusi */
     private function sreFiles(string $prj, string $sid): array
     {
+        $this->order = $this->exitQuestion->order($prj, $sid);
         $files = $this->countryFiles($prj, $sid);
         $inspection = $this->excludedKinds ? $this->ciro->inspect($prj, $sid) : null;
 
@@ -145,7 +153,7 @@ class PanoramicaService
 
     public function getQuestionCatalog(PrimisApiService $primis, string $prj, string $sid): array
     {
-        $cacheKey = "panoramica_catalog_v4_{$prj}_{$sid}";
+        $cacheKey = "panoramica_catalog_v5_{$prj}_{$sid}";
 
         return Cache::remember($cacheKey, now()->addMinutes(10), function () use ($primis, $prj, $sid) {
             try {
@@ -239,7 +247,7 @@ class PanoramicaService
      */
     public function getSummary(string $prj, string $sid): array
     {
-        $cacheKey = "panoramica_summary_v6_{$prj}_{$sid}_{$this->filterKey()}";
+        $cacheKey = "panoramica_summary_v8_{$prj}_{$sid}_{$this->filterKey()}";
 
         return Cache::remember($cacheKey, now()->addMinutes(5), function () use ($prj, $sid) {
             $files = $this->sreFiles($prj, $sid);
@@ -259,6 +267,9 @@ class PanoramicaService
             // per differenza si ricava cosa scelgono quelli che proseguono, e quindi
             // il filtro di uscita (es. esce chi NON sceglie un'opzione)
             $answerCounts = [];
+            // Come sopra per le risposte numeriche (es. eta'): [qid][valore] e [stato][qid][valore]
+            $numberCounts = [];
+            $exitNumbers = [];
             $variableValues = [];
             $variablePresence = [];
             // [variabile][qid][valore][opzione] => conteggio, per associare etichette
@@ -318,19 +329,28 @@ class PanoramicaService
                         foreach ($this->parseChoice($parts) as $idx) {
                             $answerCounts[$qid][$idx] = ($answerCounts[$qid][$idx] ?? 0) + 1;
                         }
+                    } elseif (($number = $this->wholeNumber($parts)) !== null) {
+                        $numberCounts[$qid][$number] = ($numberCounts[$qid][$number] ?? 0) + 1;
                     }
                 }
 
                 $exitQid = $interview['exit_qid'];
                 $exitKey = $status === self::STATUS_COMPLETE ? null : $this->statusKey($status);
-                if ($exitQid > 0 && $exitKey !== null && isset($perQuestion[$exitQid])) {
+                if ($exitQid > 0 && $exitKey !== null) {
+                    // Bloccate: la domanda e' stata vista ma non ha una riga, eppure ci sono arrivate
+                    if (!isset($interview['rows'][$exitQid])) {
+                        $perQuestion[$exitQid] = $perQuestion[$exitQid] ?? ['reached' => 0, 'complete' => 0, 'screenout' => 0, 'quotafull' => 0, 'sospese' => 0, 'bloccate' => 0];
+                        $perQuestion[$exitQid]['reached']++;
+                    }
                     $perQuestion[$exitQid][$exitKey]++;
 
-                    $parts = $interview['rows'][$exitQid];
+                    $parts = $interview['rows'][$exitQid] ?? [];
                     if (($parts[0] ?? '') === 'choice') {
                         foreach ($this->parseChoice($parts) as $idx) {
                             $exitAnswers[$exitKey][$exitQid][$idx] = ($exitAnswers[$exitKey][$exitQid][$idx] ?? 0) + 1;
                         }
+                    } elseif (($number = $this->wholeNumber($parts)) !== null) {
+                        $exitNumbers[$exitKey][$exitQid][$number] = ($exitNumbers[$exitKey][$exitQid][$number] ?? 0) + 1;
                     }
                 }
             }
@@ -358,6 +378,8 @@ class PanoramicaService
                 'per_question' => $perQuestion,
                 'exit_answers' => $exitAnswers,
                 'answer_counts' => $answerCounts,
+                'exit_numbers' => $exitNumbers,
+                'number_counts' => $numberCounts,
                 'variables'    => $variables,
                 'variable_links' => $this->findVariableLinks($variables, $variablePairs, $variablePresence),
             ];
@@ -572,18 +594,18 @@ class PanoramicaService
                 $totals[$statusKey]++;
             }
 
-            if (!isset($interview['rows'][$qid])) {
+            $parts = $interview['rows'][$qid] ?? null;
+            $exitsHere = $interview['exit_qid'] === $qid && $statusKey !== null && $statusKey !== 'complete';
+            if ($parts === null && !$exitsHere) {
                 continue;
             }
-
-            $parts = $interview['rows'][$qid];
             $reached['total']++;
             if ($statusKey === null) {
                 continue;
             }
             $reached[$statusKey]++;
 
-            if ($type === 'choice' && count($parts) >= 5) {
+            if ($type === 'choice' && $parts !== null && count($parts) >= 5) {
                 $isMultiple = true;
             }
 
@@ -632,10 +654,12 @@ class PanoramicaService
                         $this->accumulate($crossDist[$category], $question, $parts, $lang);
                     }
                 }
-            } elseif ($interview['exit_qid'] === $qid) {
-                // Uscita (screenout/quotafull) avvenuta proprio su questa domanda
+            } elseif ($exitsHere) {
+                // Uscita avvenuta proprio su questa domanda; nelle bloccate manca la risposta
                 $exitCounts[$statusKey]++;
-                $this->accumulate($exits[$statusKey], $question, $parts, $lang);
+                if ($parts !== null) {
+                    $this->accumulate($exits[$statusKey], $question, $parts, $lang);
+                }
                 if ($day !== null) {
                     $daily[$day][$statusKey]++;
                 }
@@ -826,7 +850,6 @@ class PanoramicaService
         $columns = $this->sre->getSreColumnMap($header);
 
         $rows = [];
-        $exitQid = 0;
         $count = count($lines);
         for ($i = 1; $i < $count; $i++) {
             $parts = explode(';', trim((string) $lines[$i]));
@@ -835,14 +858,11 @@ class PanoramicaService
             }
             $qid = (int) $parts[1];
             $rows[$qid] = $parts;
-            $exitQid = $qid;
         }
 
-        // con Ciro le righe sono ordinate per ID e non per posizione: l'ultima non e' quella di uscita
+        $status = (int) ($header[$columns['status']] ?? -1);
         $systemQid = (int) ($header[$columns['last_question_code']] ?? 0);
-        if (isset($rows[$systemQid])) {
-            $exitQid = $systemQid;
-        }
+        $exitQid = $this->exitQuestion->resolve($status, $systemQid, array_keys($rows), $this->order);
 
         $rawDate = $header[$columns['end_date']] ?? '';
         if ($rawDate === '' || $rawDate === 'N/A') {
@@ -861,7 +881,7 @@ class PanoramicaService
         }
 
         return [
-            'status'   => (int) ($header[$columns['status']] ?? -1),
+            'status'   => $status,
             'day'      => $date ? $date->format('Y-m-d') : null,
             'rows'     => $rows,
             'exit_qid' => $exitQid,
@@ -1189,6 +1209,17 @@ class PanoramicaService
      * Esclude variabili tecniche: sys*, pan (gestito come "Panel"), lang,
      * randomizzazioni tipo r12 / Svar3.
      */
+    /** Numero intero di una risposta aperta breve, come l'eta'; null per tutto il resto (telefoni e CAP compresi) */
+    private function wholeNumber(array $parts): ?int
+    {
+        if (($parts[0] ?? '') !== 'open') {
+            return null;
+        }
+        $value = trim($this->openValue($parts));
+
+        return preg_match('/^\d{1,4}$/', $value) ? (int) $value : null;
+    }
+
     private function isCrossableVariable(string $key): bool
     {
         if ($key === '' || $key === 'pan' || $key === 'lang' || stripos($key, 'sys') === 0) {
@@ -1223,6 +1254,49 @@ class PanoramicaService
         return $idx >= 0 ? [$idx] : [];
     }
 
+    /**
+     * Fasce per il grafico dei numeri (al massimo 12, a passi tondi). I pochi valori estremi finiscono
+     * nella prima o nell'ultima fascia, che resta aperta: from o to a null.
+     */
+    public static function numberBins(array $sorted): array
+    {
+        $last = count($sorted) - 1;
+        if ($last < 1) {
+            return [];
+        }
+        $low = (int) floor($sorted[(int) floor($last * .01)]);
+        $high = (int) floor($sorted[(int) ceil($last * .99)]);
+
+        $step = 1;
+        for ($power = 1; intdiv($high, $step) - intdiv($low, $step) >= 12; $power *= 10) {
+            foreach ([1, 2, 5] as $factor) {
+                $step = $factor * $power;
+                if (intdiv($high, $step) - intdiv($low, $step) < 12) {
+                    break;
+                }
+            }
+        }
+
+        $first = (int) floor($low / $step);
+        $size = (int) floor($high / $step) - $first + 1;
+        $counts = array_fill(0, $size, 0);
+        foreach ($sorted as $value) {
+            $counts[max(0, min($size - 1, (int) floor($value / $step) - $first))]++;
+        }
+
+        $bins = [];
+        foreach ($counts as $i => $n) {
+            $from = ($first + $i) * $step;
+            $bins[] = [
+                'from' => $i === 0 && $sorted[0] < $from ? null : $from,
+                'to'   => $i === $size - 1 && $sorted[$last] >= $from + $step ? null : $from + $step - 1,
+                'n'    => $n,
+            ];
+        }
+
+        return $bins;
+    }
+
     private function finalizeDistribution(array $dist, string $type): array
     {
         if ($type !== 'open') {
@@ -1242,6 +1316,7 @@ class PanoramicaService
                 'max'    => $values[$n - 1],
                 'mean'   => round(array_sum($values) / $n, 1),
                 'median' => $n % 2 ? $values[$mid] : ($values[$mid - 1] + $values[$mid]) / 2,
+                'bins'   => self::numberBins($values),
             ];
         }
 
@@ -1300,7 +1375,9 @@ class PanoramicaService
         // Spazio prima di ogni tag: evita parole incollate quando il tag viene rimosso
         $text = html_entity_decode(strip_tags(str_replace('<', ' <', $text)), ENT_QUOTES, 'UTF-8');
         $text = preg_replace('/\$\(\s*(?:document|window|this|[\'"][^\'"]*[\'"])\s*\)\s*\.[\s\S]*?\}\s*\)\s*;?/u', ' ', $text);
-        $text = preg_replace('/\bfunction\s*\([^)]*\)\s*\{[^{}]*\}\s*;?/u', ' ', $text);
+        $text = preg_replace('/\bfunction\s*\w*\s*\([^)]*\)\s*\{[^{}]*\}\s*;?/u', ' ', $text);
+        // Chiusure di script rimaste davanti al testo: "});En su casa..."
+        $text = preg_replace('/^[\s})\];]+/u', '', $text);
 
         return trim(preg_replace('/\s+/u', ' ', $text));
     }
