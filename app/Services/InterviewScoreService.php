@@ -161,7 +161,7 @@ class InterviewScoreService
     // GRIGLIE
     // =========================================================================
 
-    /** Per intervista: griglie valutabili e quante compilate con una risposta sola. */
+    /** Per intervista: griglie valutabili e quelle compilate con una risposta sola (id domanda => risposta). */
     private function grids(array $read): array
     {
         $byInterview = $seen = $flat = [];
@@ -177,7 +177,7 @@ class InterviewScoreService
                     continue;
                 }
                 $isFlat                                   = count(array_unique($values)) === 1;
-                $byInterview[$iv['iid']][$question]       = $isFlat;
+                $byInterview[$iv['iid']][$question]       = $isFlat ? (string) $values[0] : null;
                 $seen[$question]                          = ($seen[$question] ?? 0) + 1;
                 $flat[$question]                          = ($flat[$question] ?? 0) + ($isFlat ? 1 : 0);
             }
@@ -187,18 +187,18 @@ class InterviewScoreService
         foreach ($byInterview as $iid => $questions) {
             $counted = 0;
             $same    = [];
-            foreach ($questions as $question => $isFlat) {
+            foreach ($questions as $question => $answer) {
                 // Se la maggioranza risponde sempre uguale e' la domanda a essere fatta cosi'
                 if ($flat[$question] / $seen[$question] >= self::GRID_USUAL_FLAT) {
                     continue;
                 }
                 $counted++;
-                if ($isFlat) {
-                    $same[] = (int) $question;
+                if ($answer !== null) {
+                    $same[(int) $question] = $answer;
                 }
             }
             if ($counted >= self::GRID_MIN_COUNT) {
-                $result[(string) $iid] = ['counted' => $counted, 'same' => count($same), 'questions' => $same];
+                $result[(string) $iid] = ['counted' => $counted, 'same' => count($same), 'answers' => $same];
             }
         }
 

@@ -9,23 +9,20 @@ use App\Services\FieldControlSreService;
 use App\Services\CiroSurveyService;
 use App\Services\InterviewScoreService;
 use App\Services\InterviewSimilarityService;
+use App\Services\QualityPageService;
+use App\Services\UserStandingService;
 use Illuminate\Support\Facades\Log;
 use App\Models\UserQuality;
 
 class FieldQualityController extends Controller
 {
-    public function index(Request $request, PrimisApiService $primis, FieldControlSreService $sreService)
+    public function index(Request $request, PrimisApiService $primis, QualityPageService $page, UserStandingService $standing)
     {
         ini_set('memory_limit', '512M');
         set_time_limit(0);
 
         $prj = $request->query('prj');
         $sid = $request->query('sid');
-
-        // Dati leggeri per le modali condivise Download/Reset Bloccate (toolbar in alto)
-        $toolbarSummary = $sreService->getLightPanelSummary($prj, $sid);
-        $panelCounts = $toolbarSummary['panelCounts'];
-        $counts = $toolbarSummary['counts'];
 
         $directory = base_path("var/imr/fields/{$prj}/{$sid}/results");
         if (!is_dir($directory)) {
@@ -35,30 +32,13 @@ class FieldQualityController extends Controller
         // 1) Parsing file .sre — singolo pass per file
         $parsed             = $this->parseSreFiles($directory, (string) $prj, (string) $sid);
         $completeInterviews = $parsed['interviews'];
-        $loiData            = $parsed['loiData'];
         $openQuestionsData  = $parsed['openQuestions'];
 
-        // 2) Singola chiamata API Primis (riusata per questionMap e questionsFromApi)
-        $apiResponse      = $primis->listQuestions($prj, $sid);
-        $questionsFromApi = $apiResponse['questions'] ?? [];
-        $questionMap      = $this->buildQuestionMap($apiResponse);
+        // 2) Codici e testi delle domande
+        $questionMap = $this->buildQuestionMap($primis->listQuestions($prj, $sid));
 
         // 3) Arricchimento dati con codici domanda e flag fake
         $this->populateOpenQuestionsDetails($openQuestionsData, $questionMap);
-        $this->sortOpenQuestions($openQuestionsData);
-
-        // Pre-calcola open rows per la view: fake prima (per IID), poi non-fake (per IID).
-        // Cap a 1500 per evitare HTML/browser OOM quando ci sono molte interviste.
-        $openTotalCount = count($openQuestionsData);
-        $sortedOpen = $openQuestionsData;
-        usort($sortedOpen, function ($a, $b) {
-            $fa = !empty($a['isFake']) ? 0 : 1;
-            $fb = !empty($b['isFake']) ? 0 : 1;
-            return $fa !== $fb ? $fa - $fb : ((int) $a['iid'] <=> (int) $b['iid']);
-        });
-        $allOpenRows  = array_slice($sortedOpen, 0, 1500);
-        $fakeOpenRows = array_values(array_filter($allOpenRows, fn ($r) => !empty($r['isFake'])));
-        unset($sortedOpen);
 
         // 4) Voto di qualità: parte da 100 e perde punti per durata, aperte e griglie
         $this->countSuspiciousOpen($completeInterviews, $openQuestionsData);
@@ -67,66 +47,38 @@ class FieldQualityController extends Controller
         // 5) Salva i voti in t_user_quality (aggiorna quelli già presenti)
         $this->persistQualityScores($completeInterviews, $prj, $sid);
 
-        // 7) Statistiche e classificazione — su TUTTE le interviste (incluse le Bad Quality):
-        //    restano comunque interviste complete con una valutazione reale, quindi vanno
-        //    considerate nella media/percentuali, ma il conteggio le distingue (badQualityCount).
-        $badQualityCount = count(array_filter($completeInterviews, fn ($iv) => ($iv['status'] ?? 3) === 10));
-
-        $stats          = $this->computeScoreStats($completeInterviews);
-        $classification = $this->computeQualityClassification($completeInterviews);
-
-        // 7b) Ledger Bad Quality: la fonte di verità dello stato resta il campo 'status' letto
-        //     dal .sre; questo batch join serve solo per arricchire la UI (chi/quando ha flaggato).
-        $ivIids = array_column($completeInterviews, 'iid');
-        $ledgerByIid = DB::table('t_interview_quality_flag')
+        // 6) Chi ha segnalato le Bad Quality e nome/email degli utenti. Lo stato vero resta quello del .sre
+        $flags = DB::table('t_interview_quality_flag')
             ->where('prj', $prj)->where('sid', $sid)
-            ->whereIn('iid', $ivIids)
             ->where('is_active', 1)
-            ->get()
+            ->get(['iid', 'flagged_by'])
             ->keyBy('iid');
-
-        foreach ($completeInterviews as &$iv) {
-            $iv['is_bad_quality'] = ($iv['status'] ?? 3) === 10;
-            $iv['flag_meta']      = $ledgerByIid->get($iv['iid']);
-        }
-        unset($iv);
-
-        // 8b) Nome/email per UID (batch whereIn, evita N+1 su centinaia/migliaia di righe)
-        $ivUids = array_unique(array_column($completeInterviews, 'uid'));
-        $userInfoByUid = DB::table('t_user_info')
-            ->whereIn('user_id', $ivUids)
-            ->select('user_id', 'first_name', 'second_name', 'email')
-            ->get()
+        $users = DB::table('t_user_info')
+            ->whereIn('user_id', array_values(array_unique(array_column($completeInterviews, 'uid'))))
+            ->get(['user_id', 'first_name', 'second_name', 'email', 'active', 'reg_date'])
             ->keyBy('user_id');
 
-        // 9) Dati DB (navbar e panel)
+        $payload = $page->payload($completeInterviews, $openQuestionsData, $questionMap, $users, $flags, $standing->forSurvey($users, (string) $prj, (string) $sid));
+
+        // Dopo whitelist e blacklist la pagina richiede solo i dati, senza ricaricarsi
+        if ($request->query('format') === 'json') {
+            return response()->json($payload, 200, [], JSON_INVALID_UTF8_SUBSTITUTE);
+        }
+
+        // 7) Dati DB (navbar e panel)
         $ricercheInCorso = DB::table('t_panel_control')
             ->where('stato', 0)
             ->orderBy('description', 'asc')
             ->get(['sur_id', 'description', 'prj']);
         $panelData = DB::table('t_panel_control')->where('sur_id', $sid)->first();
 
-        return view('fieldQuality', array_merge([
-            'prj'                => $prj,
-            'sid'                => $sid,
-            'panelData'          => $panelData,
-            'panelCounts'        => $panelCounts,
-            'counts'             => $counts,
-            'ricercheInCorso'    => $ricercheInCorso,
-            'averageScore'       => $stats['average'],
-            'maxScore'           => $stats['max'],
-            'minScore'           => $stats['min'],
-            'completeInterviews' => $completeInterviews,
-            'badQualityCount'    => $badQualityCount,
-            'loiData'            => $loiData,
-            'openQuestionsData'  => $openQuestionsData,
-            'questionMap'        => $questionMap,
-            'questionsFromApi'   => $questionsFromApi,
-            'allOpenRows'        => $allOpenRows,
-            'fakeOpenRows'       => $fakeOpenRows,
-            'openTotalCount'     => $openTotalCount,
-            'userInfoByUid'      => $userInfoByUid,
-        ], $classification));
+        return view('fieldQuality', [
+            'prj'             => $prj,
+            'sid'             => $sid,
+            'panelData'       => $panelData,
+            'ricercheInCorso' => $ricercheInCorso,
+            'payload'         => $payload,
+        ]);
     }
 
     // =========================================================================
@@ -443,13 +395,11 @@ class FieldQualityController extends Controller
     private function parseSreFiles(string $directory, string $prj, string $sid): array
     {
         $completeInterviews = [];
-        $loiData            = [];
         $openQuestionsData  = [];
 
         if (!is_dir($directory)) {
             return [
                 'interviews'    => $completeInterviews,
-                'loiData'       => $loiData,
                 'openQuestions' => $openQuestionsData,
             ];
         }
@@ -555,15 +505,8 @@ class FieldQualityController extends Controller
                 'loiSec'             => $loiSec,
                 'questionsAnswered'  => $questionsAnswered,
                 'pathSignature'      => $pathSignature,
+                'endedAt'            => QualityPageService::endedAt($data[6 + $offset] ?? null, $data[5 + $offset] ?? null),
                 'score'              => null,
-            ];
-
-            $loiData[] = [
-                'iid'               => $iid,
-                'uid'               => $uid,
-                'panel'             => $panelUsed,
-                'loi'               => $this->formatLoiSec($loiSec),
-                'questionsAnswered' => $questionsAnswered,
             ];
         }
 
@@ -574,11 +517,10 @@ class FieldQualityController extends Controller
         // pagina live e t_user_quality vedono sempre la stessa etichetta - prima
         // la correzione avveniva solo al momento di persistere (persistQualityScores),
         // quando la pagina aveva gia' mostrato "Interactive" per errore.
-        $this->correctMislabeledInteractivePanel($completeInterviews, $loiData, $openQuestionsData);
+        $this->correctMislabeledInteractivePanel($completeInterviews, $openQuestionsData);
 
         return [
             'interviews'    => $completeInterviews,
-            'loiData'       => $loiData,
             'openQuestions' => $openQuestionsData,
         ];
     }
@@ -589,7 +531,7 @@ class FieldQualityController extends Controller
      * per correggere le righe erroneamente etichettate "Interactive" da
      * detectPanel() quando il .sre non contiene pan=.
      */
-    private function correctMislabeledInteractivePanel(array &$completeInterviews, array &$loiData, array &$openQuestionsData): void
+    private function correctMislabeledInteractivePanel(array &$completeInterviews, array &$openQuestionsData): void
     {
         $interactiveUids = [];
         foreach ($completeInterviews as $iv) {
@@ -617,102 +559,8 @@ class FieldQualityController extends Controller
         };
 
         $fix($completeInterviews);
-        $fix($loiData);
         $fix($openQuestionsData);
     }
-
-    private function formatSeconds(int $seconds): string
-    {
-        if ($seconds <= 0) {
-            return '00:00';
-        }
-        $h = (int) floor($seconds / 3600);
-        $m = (int) floor(($seconds % 3600) / 60);
-        $s = $seconds % 60;
-        if ($h > 0) {
-            return sprintf('%02d:%02d:%02d', $h, $m, $s);
-        }
-        return sprintf('%02d:%02d', $m, $s);
-    }
-
-    private function formatLoiSec(float $loiSec): string
-    {
-        return $this->formatSeconds((int) $loiSec);
-    }
-
-    private function sortOpenQuestions(array &$data): void
-    {
-        usort($data, function ($a, $b) {
-            $aFake = $a['isFake'] ? 1 : 0;
-            $bFake = $b['isFake'] ? 1 : 0;
-            if ($aFake !== $bFake) {
-                return $bFake - $aFake;
-            }
-            if ($a['uid'] !== $b['uid']) {
-                return $a['uid'] <=> $b['uid'];
-            }
-            return $a['iid'] <=> $b['iid'];
-        });
-    }
-
-    // =========================================================================
-    // STATISTICHE
-    // =========================================================================
-
-    private function computeScoreStats(array $interviews): array
-    {
-        $validScores = array_values(
-            array_filter(array_column($interviews, 'score'), fn($s) => $s !== null)
-        );
-
-        if (empty($validScores)) {
-            return ['average' => null, 'max' => null, 'min' => null];
-        }
-
-        return [
-            'average' => round(array_sum($validScores) / count($validScores), 1),
-            'max'     => round(max($validScores), 1),
-            'min'     => round(min($validScores), 1),
-        ];
-    }
-
-    private function computeQualityClassification(array $interviews): array
-    {
-        $total     = count($interviews);
-        $evaluable = array_values(
-            array_filter($interviews, fn($iv) => $iv['score'] !== null)
-        );
-        $evaluableCount = count($evaluable);
-        $notEvaluable   = $total - $evaluableCount;
-
-        $high   = count(array_filter($evaluable, fn($iv) => $iv['score'] >= 70));
-        $accept = count(array_filter($evaluable, fn($iv) => $iv['score'] >= 50 && $iv['score'] < 70));
-        $low    = $evaluableCount - $high - $accept;
-
-        if ($evaluableCount > 0) {
-            $pctHigh   = round($high   / $evaluableCount * 100);
-            $pctAccept = round($accept / $evaluableCount * 100);
-            $pctLow    = 100 - $pctHigh - $pctAccept;
-        } else {
-            $pctHigh = $pctAccept = $pctLow = 0;
-        }
-
-        $pctNotEvaluable = $total > 0 ? round($notEvaluable / $total * 100) : 0;
-
-        return [
-            'totalInterviews'        => $total,
-            'evaluableInterviews'    => $evaluableCount,
-            'notEvaluableInterviews' => $notEvaluable,
-            'pctHigh'                => $pctHigh,
-            'pctAccept'              => $pctAccept,
-            'pctLow'                 => $pctLow,
-            'pctNotEvaluable'        => $pctNotEvaluable,
-        ];
-    }
-
-    // =========================================================================
-    // QUESTION MAP (Primis API)
-    // =========================================================================
 
     private function buildQuestionMap(array $apiResponse): array
     {
@@ -727,6 +575,8 @@ class FieldQualityController extends Controller
                 $questionMap[$id] = [
                     'code' => $q['code'] ?? 'N/A',
                     'text' => $q['text'] ?? 'No text',
+                    'rows' => $q['rows'] ?? [],
+                    'cols' => $q['cols'] ?? [],
                 ];
             }
         }
@@ -896,7 +746,7 @@ class FieldQualityController extends Controller
     }
 
     // =========================================================================
-    // LOI — FUNZIONI DI RIFERIMENTO NORMALIZZATO
+    // SALVATAGGIO DEI VOTI
     // =========================================================================
 
     private function persistQualityScores(array $interviews, string $prj, string $sid): void

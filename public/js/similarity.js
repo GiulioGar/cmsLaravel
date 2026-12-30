@@ -80,8 +80,8 @@
     function run() {
         var btn = $('btnSimilarity'), started = Date.now();
         btn.disabled = true;
-        panel.hidden = false;
         panel.classList.add('is-scanning');
+        panel.dispatchEvent(new CustomEvent('similarity:start'));
         $('simCsv').hidden = true;
         $('simSub').textContent = 'Confronto a coppie di tutte le interviste complete';
         rewrite($('simKpis'), '');
@@ -89,15 +89,21 @@
             '<div class="sm-scan"><div class="sm-scan-stage">' + sheet('a') + sheet('b') + '<i class="sm-scan-beam"></i></div>'
             + '<p class="sm-scan-text">Sto confrontando le risposte <b id="simClock">0 s</b></p>'
             + '<p class="sm-scan-note">Con migliaia di interviste possono servire circa 30 secondi.</p></div>');
-        panel.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' });
 
         var timer = setInterval(function () {
             var c = $('simClock');
             if (c) { c.textContent = Math.round((Date.now() - started) / 1000) + ' s'; }
         }, 500);
-        function done() { clearInterval(timer); btn.disabled = false; panel.classList.remove('is-scanning'); }
+        function done(groups) {
+            clearInterval(timer);
+            btn.disabled = false;
+            btn.lastElementChild.textContent = groups ? 'Ripeti il controllo' : 'Riprova';
+            panel.classList.remove('is-scanning');
+            // La pagina riporta i gruppi anche nell'elenco delle interviste
+            panel.dispatchEvent(new CustomEvent('similarity:end', { detail: groups || null }));
+        }
 
-        post(panel.dataset.check).then(function (d) { done(); show(d); }).catch(function (e) {
+        post(panel.dataset.check).then(function (d) { show(d); done(state.groups); }).catch(function (e) {
             done();
             rewrite(body, '<div class="sm-error"><b>Analisi non riuscita.</b> ' + esc(e.message) + '</div>');
         });
@@ -497,7 +503,6 @@
         if (!panel) { return; }
         body = $('simBody');
         $('btnSimilarity').addEventListener('click', run);
-        $('simClose').addEventListener('click', function () { panel.hidden = true; });
         $('simCsv').addEventListener('click', csv);
         body.addEventListener('click', onClick);
         body.addEventListener('change', function (e) {

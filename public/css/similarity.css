@@ -302,3 +302,7 @@
     .sm-panel, .sm-panel *, .sm-panel *::after{ animation: none !important; transition: none !important; }
     .sm-card{ opacity: 1; transform: none; }
 }
+
+/* ---- Pannello aperto dal bottone in alto ---- */
+#fqDupPane .sm-title{ font-size: 1.35rem; color: #fff; }
+.is-scanning #btnSimilarity{ display: none; }

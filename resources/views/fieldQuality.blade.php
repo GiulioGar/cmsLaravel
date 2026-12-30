@@ -4,323 +4,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ asset('css/fieldControl.css') }}">
-<style>
-/* ================================================================
-   DASHBOARD QUALITÀ — Design System dq-*
-
-/* ---- Panel badge (IN / OUT) nelle tabelle LOI e Scale ---- */
-.dq-panel-badge {
-    display: inline-flex; align-items: center; justify-content: center;
-    width: 18px; height: 18px; border-radius: 4px;
-    font-size: .72rem;
-    cursor: default; vertical-align: middle; margin-right: .3rem;
-    flex-shrink: 0;
-}
-.dq-panel-badge-in {
-    background: oklch(93% 0.07 145); color: oklch(32% 0.13 145);
-    border: 1px solid oklch(76% 0.11 145);
-}
-.dq-panel-badge-out {
-    background: oklch(93% 0.01 250); color: oklch(45% 0.02 250);
-    border: 1px solid oklch(82% 0.02 250);
-}
-/* ---- UID cliccabile (solo panel Interactive) ---- */
-.dq-uid-link {
-    color: inherit; text-decoration: none;
-    border-bottom: 1px dotted oklch(60% 0.02 250);
-}
-.dq-uid-link:hover { color: oklch(42% 0.18 250); border-bottom-color: oklch(42% 0.18 250); }
-   ================================================================ */
-body { font-family: 'Inter', system-ui, sans-serif; }
-
-.dq-sections {
-    display: flex;
-    flex-direction: column;
-    gap: 24px;
-    padding-bottom: 48px;
-}
-
-/* Page header */
-.dq-page-header {
-    border-left: 4px solid oklch(55% 0.10 255);
-    padding-left: 16px;
-    margin-bottom: 4px;
-}
-.dq-page-header-inner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-}
-.dq-page-title {
-    font-size: 20px;
-    font-weight: 800;
-    color: oklch(22% 0.02 250);
-    letter-spacing: -0.02em;
-    margin: 0;
-    line-height: 1.2;
-}
-.dq-page-sub {
-    font-size: 12px;
-    color: oklch(50% 0.02 250);
-    margin: 4px 0 0;
-}
-.dq-page-badge {
-    font-size: 12px;
-    font-weight: 600;
-    color: oklch(40% 0.10 255);
-    background: oklch(95% 0.04 255);
-    border: 1px solid oklch(85% 0.06 255);
-    padding: 5px 14px;
-    border-radius: 999px;
-    white-space: nowrap;
-}
-
-/* Cards */
-.dq-card {
-    background: #fff;
-    border: 1px solid oklch(92% 0.006 250);
-    border-radius: 16px;
-    overflow: hidden;
-    box-shadow: 0 1px 3px oklch(20% 0.02 260 / 0.06), 0 1px 2px oklch(20% 0.02 260 / 0.04);
-    transition: box-shadow .2s ease;
-}
-.dq-card:hover {
-    box-shadow: 0 8px 24px -8px oklch(30% 0.05 260 / 0.18);
-}
-
-/* Card header */
-.dq-card-header {
-    padding: 18px 24px;
-    border-bottom: 1px solid oklch(92% 0.006 250);
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    gap: 12px;
-}
-.dq-border-blue  { border-left: 4px solid oklch(55% 0.10 255); }
-.dq-border-teal  { border-left: 4px solid oklch(55% 0.10 190); }
-.dq-border-amber { border-left: 4px solid oklch(55% 0.10 80);  }
-.dq-border-red   { border-left: 4px solid oklch(55% 0.10 25);  }
-.dq-border-green { border-left: 4px solid oklch(55% 0.10 145); }
-
-.dq-header-left    { display: flex; align-items: center; gap: 10px; }
-.dq-section-title  { font-size: 16px; font-weight: 700; }
-.dq-header-right   { font-size: 12px; color: oklch(45% 0.02 250); }
-
-/* LOI + Griglia affiancate */
-.dq-side-by-side { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
-@media (max-width: 900px) { .dq-side-by-side { grid-template-columns: 1fr; } }
-
-/* Stat grid */
-.dq-stat-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 1px;
-    background: oklch(92% 0.006 250);
-}
-.dq-stat-cell   { background: #fff; padding: 22px 24px; }
-.dq-stat-label  {
-    display: flex; align-items: center; gap: 6px;
-    color: oklch(45% 0.02 250);
-    font-weight: 600; text-transform: uppercase;
-    letter-spacing: 0.04em; font-size: 12px;
-}
-.dq-stat-value {
-    font-size: 32px; font-weight: 800; margin-top: 8px;
-    font-variant-numeric: tabular-nums;
-}
-.dq-progress-bar  { height: 6px; background: oklch(92% 0.006 250); border-radius: 3px; margin-top: 10px; overflow: hidden; }
-.dq-progress-fill { height: 100%; border-radius: 3px; }
-.dq-distrib-bar   { display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin-top: 14px; }
-.dq-distrib-legend { display: flex; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
-.dq-distrib-dot   { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; }
-
-/* Panel breakdown */
-.dq-panel-wrap  { padding: 20px 24px 24px; }
-.dq-panel-title { font-size: 13px; font-weight: 700; margin-bottom: 10px; color: oklch(35% 0.02 250); }
-
-/* Tables */
-.dq-table  { width: 100%; border-collapse: collapse; font-size: 13px; }
-.dq-thead  { text-align: left; background: oklch(98% 0.004 250); border-bottom: 1px solid oklch(90% 0.006 250); }
-.dq-th     { padding: 12px 16px; font-weight: 600; color: oklch(45% 0.02 250); }
-.dq-table-scroll .dq-th {
-    position: sticky; top: 0; z-index: 2;
-    background: oklch(98% 0.004 250);
-    box-shadow: 0 1px 0 oklch(90% 0.006 250);
-}
-.dq-row    { border-bottom: 1px solid oklch(94% 0.006 250); }
-.dq-row:hover { background: oklch(97.5% 0.008 260); }
-.dq-td        { padding: 14px 16px; vertical-align: top; }
-.dq-td-mono   { font-family: 'SF Mono', Consolas, monospace; font-size: 12px; color: oklch(35% 0.02 250); }
-.dq-td-panel  { color: oklch(40% 0.02 250); }
-
-/* Score ring — badge circolare stile gauge */
-.dq-score-ring {
-    --ring-pct: 0;
-    --ring-color: oklch(70% 0.01 250);
-    width: 38px; height: 38px;
-    border-radius: 50%;
-    background: conic-gradient(var(--ring-color) calc(var(--ring-pct) * 1%), oklch(93% 0.006 250) 0);
-    display: inline-flex; align-items: center; justify-content: center;
-    position: relative;
-    box-shadow: 0 2px 6px -1px oklch(30% 0.04 260 / 0.15);
-}
-.dq-score-ring::after {
-    content: '';
-    position: absolute; inset: 4px;
-    border-radius: 50%;
-    background: #fff;
-    box-shadow: inset 0 1px 3px rgba(0,0,0,.06);
-}
-.dq-score-ring-label {
-    position: relative; z-index: 1;
-    font-size: 12px; font-weight: 800;
-    letter-spacing: -0.02em;
-}
-
-.dq-cap-pill {
-    display: inline-flex; align-items: center; gap: 3px;
-    background: oklch(95% 0.04 25); color: oklch(48% 0.16 25);
-    font-size: 10px; font-weight: 700; padding: 2px 7px;
-    border-radius: 5px; margin-top: 6px;
-}
-
-/* Stato label */
-.dq-stato-high    { font-size: 12px; font-weight: 700; color: oklch(40% 0.13 150); }
-.dq-stato-accept  { font-size: 12px; font-weight: 700; color: oklch(42% 0.13 75);  }
-.dq-stato-low     { font-size: 12px; font-weight: 700; color: oklch(45% 0.16 25);  }
-.dq-stato-unknown { font-size: 12px; font-weight: 700; color: oklch(50% 0.02 250); }
-
-/* Motivazioni */
-.dq-mot-list { margin: 0; padding-left: 16px; color: oklch(35% 0.02 250); font-size: 12.5px; line-height: 1.6; }
-
-/* Filter inputs & buttons */
-.dq-filter-input {
-    border: 1px solid oklch(88% 0.006 250); border-radius: 8px;
-    padding: 8px 12px; font-size: 13px; width: 200px;
-    font-family: inherit; outline: none;
-}
-.dq-filter-input:focus { border-color: oklch(55% 0.10 255); }
-.dq-filter-select {
-    border: 1px solid oklch(88% 0.006 250); border-radius: 8px;
-    padding: 8px 12px; font-size: 13px;
-    font-family: inherit; color: oklch(30% 0.02 250); outline: none;
-}
-.dq-filter-select:focus { border-color: oklch(55% 0.10 255); }
-
-.dq-btn {
-    display: inline-flex; align-items: center; gap: 6px;
-    border-radius: 8px; padding: 8px 14px;
-    font-size: 13px; font-weight: 700;
-    text-decoration: none; white-space: nowrap;
-    cursor: pointer; font-family: inherit;
-    transition: opacity .15s ease, transform .1s ease;
-}
-.dq-btn:hover  { opacity: 0.85; }
-.dq-btn:active { transform: scale(0.97); }
-.dq-btn-outline-teal { border: 1px solid oklch(55% 0.10 190); color: oklch(45% 0.10 190); background: none; }
-.dq-btn-outline-red  { border: 1px solid oklch(55% 0.10 25);  color: oklch(45% 0.10 25);  background: none; }
-.dq-btn-outline      { border: 1px solid oklch(88% 0.006 250); color: oklch(35% 0.02 250); background: none; }
-.dq-btn-amber        { background: oklch(55% 0.10 80); color: #fff; border: none; }
-
-/* Info/popover button */
-.dq-info-btn {
-    background: none; border: none; padding: 4px;
-    color: oklch(65% 0.06 255); cursor: pointer;
-    line-height: 1; border-radius: 4px;
-    transition: color .15s, background .15s;
-}
-.dq-info-btn:hover { color: oklch(45% 0.12 255); background: oklch(95% 0.04 255); }
-
-/* LOI sotto-soglia */
-.dq-badge-sottosoglia {
-    background: oklch(95% 0.05 75); color: oklch(48% 0.14 75);
-    font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 6px;
-}
-/* LOI non valutabile (troppo alta) */
-.dq-badge-nonvalutabile {
-    background: oklch(93% 0.01 250); color: oklch(50% 0.03 250);
-    font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 6px;
-}
-
-/* Scale level badges */
-.dq-badge-scale-normale  { background: oklch(95% 0.04 150); color: oklch(45% 0.12 150); font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 6px; }
-.dq-badge-scale-sospetta { background: oklch(95% 0.05 75);  color: oklch(48% 0.12 75);  font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 6px; }
-.dq-badge-scale-daverif  { background: oklch(95% 0.04 25);  color: oklch(48% 0.12 25);  font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 6px; }
-
-/* Bad Quality flag */
-.dq-badge-badquality {
-    background: oklch(93% 0.08 25); color: oklch(42% 0.16 25);
-    font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 6px;
-    display: inline-block; margin-bottom: 4px;
-}
-.dq-bq-btn {
-    display: block; margin: 0 auto; font-size: 11px; font-weight: 600;
-    padding: 3px 10px; border-radius: 6px; border: 1px solid transparent;
-    cursor: pointer; background: none;
-}
-.dq-bq-btn--flag { color: oklch(48% 0.16 25); border-color: oklch(85% 0.06 25); background: oklch(97% 0.02 25); }
-.dq-bq-btn--flag:hover { background: oklch(93% 0.06 25); }
-.dq-bq-btn--unflag { color: oklch(45% 0.02 250); border-color: oklch(85% 0.01 250); background: oklch(97% 0.005 250); }
-.dq-bq-btn--unflag:hover { background: oklch(93% 0.01 250); }
-
-/* Open fake badge */
-.dq-fake-badge { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 6px; }
-.dq-fake-low   { background: oklch(95% 0.05 75); color: oklch(48% 0.14 75); }
-.dq-fake-high  { background: oklch(95% 0.04 25); color: oklch(48% 0.16 25); }
-
-/* Risposta open evidenziata */
-.dq-response-cell {
-    display: inline-block;
-    font-family: 'SF Mono', Consolas, monospace;
-    font-size: 12px; background: oklch(97% 0.006 250);
-    border-radius: 6px; color: oklch(30% 0.02 250);
-    padding: 3px 8px; max-width: 300px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-
-/* Panel text colors */
-.dq-text-green { color: oklch(45% 0.11 150); font-weight: 600; }
-.dq-text-amber { color: oklch(48% 0.12 75);  font-weight: 600; }
-.dq-text-red   { color: oklch(48% 0.15 25);  font-weight: 600; }
-
-/* Table footer */
-.dq-table-footer {
-    padding: 12px 24px;
-    border-top: 1px solid oklch(92% 0.006 250);
-    font-size: 12px; color: oklch(45% 0.02 250);
-}
-.dq-table-scroll { overflow-x: auto; max-height: 420px; overflow-y: auto; }
-
-/* Section fade-in */
-.dq-section { animation: dq-fade .5s ease both; }
-@keyframes dq-fade {
-    from { opacity: 0; transform: translateY(6px); }
-    to   { opacity: 1; transform: translateY(0); }
-}
-
-/* Responsive */
-@media (max-width: 900px) {
-    .dq-stat-grid { grid-template-columns: repeat(2, 1fr); }
-}
-@media (max-width: 600px) {
-    .dq-stat-grid { grid-template-columns: 1fr; }
-}
-
-/* Pulsante Controlla duplicati */
-.dq-btn-sim {
-    background: oklch(97% 0.03 80); color: oklch(45% 0.14 80);
-    border: 1px solid oklch(82% 0.08 80); font-size: 13px;
-}
-.dq-btn-sim:disabled { opacity: .6; cursor: not-allowed; }
-@keyframes dq-spin { to { transform: rotate(360deg); } }
-.dq-spin { animation: dq-spin .8s linear infinite; flex-shrink: 0; }
-</style>
     <link rel="stylesheet" href="{{ asset('css/similarity.css') }}?v={{ @filemtime(public_path('css/similarity.css')) }}">
-    {{-- fieldQuality.css rimosso: sostituito dal design system dq-* inline --}}
+    <link rel="stylesheet" href="{{ asset('css/fieldQuality.css') }}?v={{ @filemtime(public_path('css/fieldQuality.css')) }}">
 @endsection
 
 @section('content')
@@ -389,1122 +74,169 @@ body { font-family: 'Inter', system-ui, sans-serif; }
 </nav>
 <!-- FINE NAVBAR -->
 
-@php
-    /* ---- Panel stats per breakdown table (include anche le Bad Quality) ---- */
-    $panelStats = [];
-    foreach ($completeInterviews as $iv) {
-        $pKey = ($iv['panel'] ?: 'N/D');
-        if (!isset($panelStats[$pKey])) {
-            $panelStats[$pKey] = ['count'=>0,'scores'=>[],'lois'=>[],'high'=>0,'accept'=>0,'low'=>0];
-        }
-        $panelStats[$pKey]['count']++;
-        if (($iv['loiSec'] ?? 0) > 0) {
-            $panelStats[$pKey]['lois'][] = $iv['loiSec'];
-        }
-        if ($iv['score'] !== null) {
-            $panelStats[$pKey]['scores'][] = $iv['score'];
-            $s = (int) $iv['score'];
-            if      ($s >= 70) $panelStats[$pKey]['high']++;
-            elseif  ($s >= 50) $panelStats[$pKey]['accept']++;
-            else               $panelStats[$pKey]['low']++;
-        }
-    }
-    foreach ($panelStats as $pKey => &$ps) {
-        sort($ps['lois']);
-        $n = count($ps['lois']);
-        $ps['loiMedian'] = $n > 0
-            ? ($n % 2 === 0
-                ? ($ps['lois'][$n/2-1] + $ps['lois'][$n/2]) / 2
-                : $ps['lois'][($n-1)/2])
-            : 0;
-        $_mS = (int)$ps['loiMedian'];
-        $_mH = (int)floor($_mS / 3600);
-        $_mM = (int)floor(($_mS % 3600) / 60);
-        $_mSec = $_mS % 60;
-        $ps['loiMedianFmt'] = $_mH > 0
-            ? sprintf('%02d:%02d:%02d', $_mH, $_mM, $_mSec)
-            : sprintf('%02d:%02d', $_mM, $_mSec);
-        $ps['avgScore'] = count($ps['scores']) > 0
-            ? round(array_sum($ps['scores']) / count($ps['scores']), 1)
-            : null;
-        $ev = count($ps['scores']);
-        $ps['pctHigh']   = $ev > 0 ? round($ps['high']   / $ev * 100) : 0;
-        $ps['pctAccept'] = $ev > 0 ? round($ps['accept'] / $ev * 100) : 0;
-        $ps['pctLow']    = $ev > 0 ? 100 - $ps['pctHigh'] - $ps['pctAccept'] : 0;
-    }
-    unset($ps);
+<div id="fq" class="fq"
+    data-prj="{{ $prj }}"
+    data-sid="{{ $sid }}"
+    data-token="{{ csrf_token() }}"
+    data-refresh="{{ route('fieldQuality.index', ['prj' => $prj, 'sid' => $sid, 'format' => 'json']) }}"
+    data-flag="{{ route('fieldQuality.badQuality.flag') }}"
+    data-unflag="{{ route('fieldQuality.badQuality.unflag') }}"
+    data-bulk="{{ route('fieldQuality.badQuality.flagBulk') }}"
+    data-whitelist="{{ route('fieldQuality.addToWhiteList') }}"
+    data-blacklist="{{ route('fieldQuality.addToBlackList') }}"
+    data-user="{{ url('/user') }}">
 
-    /* ---- Open: fake per IID + solo righe fake ---- */
-    $openFakeByIid = [];
-    foreach ($openQuestionsData as $row) {
-        $iid = $row['iid'];
-        if (!isset($openFakeByIid[$iid])) {
-            $openFakeByIid[$iid] = ['fake'=>0,'total'=>0];
-        }
-        $openFakeByIid[$iid]['total']++;
-        if (!empty($row['isFake'])) $openFakeByIid[$iid]['fake']++;
-    }
-    /* $fakeOpenRows, $allOpenRows, $openTotalCount — pre-calcolati dal controller (cap 1500) */
-
-    /* ---- Panel unici per dropdown filtri ---- */
-    $uniquePanels = array_unique(array_column($completeInterviews, 'panel'));
-    sort($uniquePanels);
-
-    /* ---- LOI lookup per IID — pre-calcolati dal controller ---- */
-    /* helper per formattare secondi in mm:ss o hh:mm:ss (usato nella view) */
-    $fmtLoi = function($s) {
-        $s = (int) $s;
-        if ($s <= 0) { return '—'; }
-        $h = (int) floor($s / 3600);
-        $m = (int) floor(($s % 3600) / 60);
-        $sec = $s % 60;
-        if ($h > 0) { return sprintf('%02d:%02d:%02d', $h, $m, $sec); }
-        return sprintf('%02d:%02d', $m, $sec);
-    };
-    $ivByIid     = array_column($completeInterviews, null, 'iid');
-    $loiSecByIid = array_column($completeInterviews, 'loiSec', 'iid');
-    $checkNames  = ['speed' => 'Durata', 'open' => 'Aperte', 'grid' => 'Griglie'];
-
-    /* Durata mediana di tutte le interviste */
-    $_obsLois = array_values(array_filter($loiSecByIid, fn($s) => $s > 0));
-    sort($_obsLois);
-    $_obsN = count($_obsLois);
-    $_obsMedianSec = $_obsN > 0
-        ? ($_obsN % 2 === 0
-            ? ($_obsLois[$_obsN/2 - 1] + $_obsLois[$_obsN/2]) / 2.0
-            : (float)$_obsLois[($_obsN-1)/2])
-        : 0;
-    $loiObsMedianFmt = $fmtLoi((int)round($_obsMedianSec));
-
-    /* ---- Ordina le tabelle per IID numerico ---- */
-    /* $allOpenRows e $fakeOpenRows già ordinati dal controller (fake-first, poi IID) */
-    usort($completeInterviews, fn($a, $b) => (int)$a['iid'] <=> (int)$b['iid']);
-    usort($loiData,            fn($a, $b) => (int)$a['iid'] <=> (int)$b['iid']);
-    $gridRows = array_values(array_filter($completeInterviews, fn($iv) => !empty($iv['grid']['same'])));
-    usort($gridRows, fn($a, $b) => [$b['grid']['same'] / $b['grid']['counted'], $b['grid']['same'], (int)$a['iid']] <=> [$a['grid']['same'] / $a['grid']['counted'], $a['grid']['same'], (int)$b['iid']]);
-@endphp
-
-<!-- ================================================================
-     DASHBOARD
-     ================================================================ -->
-<div class="dq-sections">
-
-    <div class="dq-page-header">
-        <div class="dq-page-header-inner">
-            <div>
-                <h1 class="dq-page-title">Dashboard Qualità Interviste</h1>
-                <p class="dq-page-sub">Monitoraggio qualità dati e controlli antifrode &middot; {{ $panelData->description ?? ($prj . '/' . $sid) }}</p>
-            </div>
-            <div style="display:flex;align-items:center;gap:10px;">
-                <button id="btnSimilarity" class="dq-btn dq-btn-sim">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="9" r="6"/><circle cx="15" cy="15" r="6"/></svg>
-                    Controlla duplicati
-                </button>
-                <span class="dq-page-badge">{{ $totalInterviews }} interviste</span>
-            </div>
+    <div class="fq-top">
+        <div>
+            <h1>Controllo Qualità</h1>
+            <p>{{ $panelData->description ?? ($prj . ' / ' . $sid) }}</p>
+        </div>
+        <div class="fq-top-tools">
+        <div class="fq-find">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <input type="search" id="fqFind" role="combobox" aria-expanded="false" aria-controls="fqFindList" aria-autocomplete="list" autocomplete="off" placeholder="Vai a un'intervista: numero, UID o nome" aria-label="Vai a un'intervista">
+            <ul id="fqFindList" role="listbox" aria-label="Interviste trovate" hidden></ul>
+        </div>
+        <button type="button" id="fqDupBtn" class="fq-dup" aria-expanded="false" aria-controls="fqDupPane">
+            <span class="fq-dup-in">
+                <span class="fq-dup-icon" aria-hidden="true"><i></i><i></i></span>
+                <span id="fqDupText" aria-live="polite">Controlla duplicati</span>
+                <i class="bi bi-chevron-down" aria-hidden="true"></i>
+            </span>
+        </button>
         </div>
     </div>
 
-    @include('partials.similarity-panel')
+    {{-- Si apre dal bottone qui sopra --}}
+    <div id="fqDupPane" hidden>
+        @include('partials.similarity-panel')
+    </div>
 
-    <!-- ============================================================
-         1. VALUTAZIONE GENERALE
-         ============================================================ -->
-    <section id="sez-generale" class="dq-card dq-section" style="animation-delay:.02s;">
-        <div class="dq-card-header dq-border-blue">
-            <div class="dq-header-left">
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="oklch(45% 0.12 255)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
-                <span class="dq-section-title">Valutazione generale</span>
-            </div>
-            <span class="dq-header-right">{{ $totalInterviews }} interviste totali</span>
-        </div>
+    {{-- Filtro di pagina: vale per tutte le sezioni sotto --}}
+    <div id="fqPanels" class="fq-panels" role="group" aria-label="Panel" hidden></div>
 
-        <!-- 4 stat cards -->
-        <div class="dq-stat-grid">
-            <div class="dq-stat-cell">
-                <div class="dq-stat-label">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>
-                    Interviste
-                </div>
-                <div class="dq-stat-value">{{ $totalInterviews }}</div>
-                @if($notEvaluableInterviews > 0)
-                <div style="font-size:11px;color:oklch(55% 0.02 250);margin-top:4px;">{{ $notEvaluableInterviews }} non valutabili</div>
-                @endif
-                @if($badQualityCount > 0)
-                <div style="font-size:11px;color:oklch(48% 0.16 25);margin-top:4px;">di cui {{ $badQualityCount }} bad quality</div>
-                @endif
+    <section class="fq-hero" aria-label="Sintesi della qualità">
+        <div class="fq-hero-main">
+            <div class="fq-gauge">
+                <svg viewBox="0 0 160 160" aria-hidden="true">
+                    <defs>
+                        <linearGradient id="fqGaugeInk" x1="0" y1="0" x2="1" y2="1">
+                            <stop offset="0" stop-color="#4ade80"/><stop offset="1" stop-color="#38bdf8"/>
+                        </linearGradient>
+                    </defs>
+                    <circle class="fq-gauge-bg" cx="80" cy="80" r="68" pathLength="100"/>
+                    <circle class="fq-gauge-fg" id="fqGauge" cx="80" cy="80" r="68" pathLength="100"/>
+                </svg>
+                <div><b id="fqAverage">–</b><span>voto medio</span></div>
             </div>
-            <div class="dq-stat-cell">
-                <div class="dq-stat-label">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
-                    Score medio
-                </div>
-                <div style="display:flex;align-items:baseline;gap:6px;margin-top:8px;">
-                    <div class="dq-stat-value" style="margin-top:0;">{{ $averageScore ?? '—' }}</div>
-                    @if($averageScore !== null)<div style="font-size:13px;color:oklch(45% 0.02 250);">/100</div>@endif
-                </div>
-                @if($averageScore !== null)
-                <div class="dq-progress-bar">
-                    <div class="dq-progress-fill" style="width:{{ $averageScore }}%;background:oklch(55% 0.13 150);"></div>
-                </div>
-                @endif
-                @if($maxScore !== null && $minScore !== null)
-                <div style="font-size:11px;color:oklch(55% 0.02 250);margin-top:6px;">
-                    <span style="color:oklch(45% 0.13 150);">▲ {{ $maxScore }}</span>
-                    &nbsp;·&nbsp;
-                    <span style="color:oklch(48% 0.16 25);">▼ {{ $minScore }}</span>
-                </div>
-                @endif
-            </div>
-            <div class="dq-stat-cell">
-                <div class="dq-stat-label">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-                    Durate LOI
-                </div>
-                <div style="margin-top:8px;">
-                    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-                        <div style="font-size:11px;color:oklch(50% 0.02 250);display:flex;align-items:center;gap:3px;">
-                            Durata mediana
-                            <span class="dq-loi-info-pop" data-loi-key="obs"
-                                  style="cursor:help;color:oklch(60% 0.08 250);font-size:12px;line-height:1;">ⓘ</span>
-                        </div>
-                        <div style="font-size:15px;font-weight:700;color:oklch(25% 0.02 250);font-variant-numeric:tabular-nums;">{{ $loiObsMedianFmt }}</div>
-                    </div>
-                </div>
-            </div>
-            <div class="dq-stat-cell">
-                <div class="dq-stat-label">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
-                    Distribuzione qualità
-                </div>
-                <div class="dq-distrib-bar">
-                    <div style="width:{{ $pctHigh }}%;background:oklch(55% 0.13 150);"></div>
-                    <div style="width:{{ $pctAccept }}%;background:oklch(58% 0.14 75);"></div>
-                    <div style="width:{{ $pctLow }}%;background:oklch(55% 0.17 25);"></div>
-                </div>
-                <div class="dq-distrib-legend">
-                    <div style="font-size:11px;color:oklch(45% 0.02 250);"><span class="dq-distrib-dot" style="background:oklch(55% 0.13 150);"></span>Regolare {{ $pctHigh }}%</div>
-                    <div style="font-size:11px;color:oklch(45% 0.02 250);"><span class="dq-distrib-dot" style="background:oklch(58% 0.14 75);"></span>Da controllare {{ $pctAccept }}%</div>
-                    <div style="font-size:11px;color:oklch(45% 0.02 250);"><span class="dq-distrib-dot" style="background:oklch(55% 0.17 25);"></span>Anomala {{ $pctLow }}%</div>
-                </div>
+            <div class="fq-verdict" aria-live="polite">
+                <h2 id="fqHeadline"></h2>
+                <p id="fqSubline"></p>
             </div>
         </div>
 
-        <!-- Dettaglio per panel -->
-        @if(!empty($panelStats))
-        <div class="dq-panel-wrap">
-            <div class="dq-panel-title">Dettaglio per panel</div>
-            <table class="dq-table">
-                <thead class="dq-thead">
-                    <tr>
-                        <th class="dq-th">Panel</th>
-                        <th class="dq-th">Interviste</th>
-                        <th class="dq-th">Score medio</th>
-                        <th class="dq-th">Regolare</th>
-                        <th class="dq-th">Da controllare</th>
-                        <th class="dq-th">Anomala</th>
-                        <th class="dq-th">Durata mediana</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach($panelStats as $pName => $ps)
-                    <tr class="dq-row">
-                        <td class="dq-td" style="font-weight:600;">{{ $pName }}</td>
-                        <td class="dq-td" style="font-variant-numeric:tabular-nums;">{{ $ps['count'] }}</td>
-                        <td class="dq-td" style="font-variant-numeric:tabular-nums;">{{ $ps['avgScore'] ?? '—' }}</td>
-                        <td class="dq-td dq-text-green">{{ $ps['pctHigh'] }}%</td>
-                        <td class="dq-td dq-text-amber">{{ $ps['pctAccept'] }}%</td>
-                        <td class="dq-td dq-text-red">{{ $ps['pctLow'] }}%</td>
-                        <td class="dq-td" style="font-variant-numeric:tabular-nums;">{{ $ps['loiMedianFmt'] }}</td>
-                    </tr>
-                    @endforeach
-                </tbody>
-            </table>
+        <div class="fq-kpis" id="fqKpis" role="group" aria-label="Filtra per esito"></div>
+
+        <div class="fq-mosaic">
+            <div class="fq-mosaic-head">
+                <p>Ogni quadratino è un'intervista. Cliccalo per aprirla.</p>
+                <div class="fq-switch" id="fqOrder" role="group" aria-label="Ordine dei quadratini">
+                    <button type="button" data-order="score" aria-pressed="true">Dal voto più basso</button>
+                    <button type="button" data-order="date" aria-pressed="false">In ordine di data</button>
+                </div>
+            </div>
+            <div class="fq-mosaic-stage">
+                <canvas id="fqMosaic" role="img" aria-label="Mosaico delle interviste colorate per esito. Le stesse interviste sono elencate più sotto."></canvas>
+                <div id="fqMosaicTip" class="fq-mosaic-tip tip-chart" hidden></div>
+            </div>
         </div>
-        @endif
     </section>
 
-    <!-- ============================================================
-         2. LISTA INTERVISTE
-         ============================================================ -->
-    <section id="sez-interviste" class="dq-card dq-section" style="animation-delay:.08s;">
-        <div class="dq-card-header dq-border-teal">
-            <div class="dq-header-left">
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="oklch(45% 0.12 190)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>
-                <span class="dq-section-title">Valutazione singole interviste</span>
-            </div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-                <input id="flt-iv-search" placeholder="Cerca ID / UID…" class="dq-filter-input">
-                <select id="flt-iv-panel" class="dq-filter-select">
-                    <option value="">Tutti i panel</option>
-                    @foreach($uniquePanels as $p)
-                    <option value="{{ strtolower($p) }}">{{ $p }}</option>
-                    @endforeach
-                </select>
-                <select id="flt-iv-tier" class="dq-filter-select">
-                    <option value="">Tutte le qualità</option>
-                    <option value="regolare">Regolare</option>
-                    <option value="incerta">Da controllare</option>
-                    <option value="anomala">Anomala</option>
-                </select>
-                <div style="display:flex;align-items:center;gap:6px;">
-                    <label for="flt-iv-score-max" style="font-size:12px;color:oklch(45% 0.02 250);white-space:nowrap;">Score ≤</label>
-                    <input type="number" id="flt-iv-score-max" class="dq-filter-input" min="0" max="100" step="1"
-                           placeholder="100" style="width:70px;">
-                </div>
-                <button class="dq-btn dq-btn-outline-teal" onclick="exportCsv('tbl-interviews', ['','ID','UID','Nome','Email','Panel','Score','Stato','Bad Quality'])">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                    Esporta CSV
-                </button>
-            </div>
-        </div>
-
-        <div id="iv-bulk-bar" style="display:none;align-items:center;gap:12px;padding:8px 20px;background:oklch(97% 0.02 25);border-bottom:1px solid oklch(90% 0.03 25);">
-            <span id="iv-bulk-count" style="font-size:12px;font-weight:600;color:oklch(45% 0.02 250);">0 selezionate</span>
-            <button type="button" class="dq-bq-btn dq-bq-btn--flag" style="display:inline-block;" onclick="bulkFlagBadQuality()">Segnala selezionate come Bad Quality</button>
-        </div>
-
-        @if(count($completeInterviews) > 0)
-        <div class="dq-table-scroll" style="max-height:1320px;">
-            <table id="tbl-interviews" class="dq-table" style="min-width:980px;">
-                <thead class="dq-thead">
-                    <tr>
-                        <th class="dq-th" style="width:32px;text-align:center;">
-                            <input type="checkbox" id="iv-select-all" onclick="toggleSelectAllBadQuality(this)">
-                        </th>
-                        <th class="dq-th">ID</th>
-                        <th class="dq-th">UID</th>
-                        <th class="dq-th">Nome</th>
-                        <th class="dq-th">Email</th>
-                        <th class="dq-th">Panel</th>
-                        <th class="dq-th">Score</th>
-                        <th class="dq-th">Stato</th>
-                        <th class="dq-th" style="width:130px;text-align:center;">Bad Quality</th>
-                        <th class="dq-th" style="width:40px;text-align:center;">Info</th>
-                    </tr>
-                </thead>
-                <tbody>
-                @foreach($completeInterviews as $interview)
-                @php
-                    $ivSc    = $interview['score'] !== null ? (int) $interview['score'] : null;
-                    $ivTier  = $interview['tier'];
-                    $ivRingColor = $ivTier === 'regolare' ? 'oklch(52% 0.15 150)'
-                                 : ($ivTier === 'incerta' ? 'oklch(58% 0.15 75)'
-                                 : ($ivTier === 'anomala' ? 'oklch(58% 0.19 25)' : 'oklch(70% 0.01 250)'));
-                    $ivStatoCls = $ivTier === 'regolare' ? 'dq-stato-high'
-                                : ($ivTier === 'incerta' ? 'dq-stato-accept'
-                                : ($ivTier === 'anomala' ? 'dq-stato-low' : 'dq-stato-unknown'));
-                    $ivMotData = array_map(fn($l) => ['label' => $l['area'], 'text' => '−' . $l['points'] . ($l['points'] === 1 ? ' punto. ' : ' punti. ') . $l['text']], $interview['losses']);
-                    if (!$ivMotData) {
-                        $ivMotData[] = ['label' => 'Esito', 'text' => $ivSc === null ? 'Mancano i dati per dare un voto' : 'Nessun problema trovato'];
-                    }
-                    $ivMotData[] = ['label' => 'Controlli', 'text' => implode(', ', array_intersect_key($checkNames, array_filter($interview['checks']))) ?: 'Nessuno possibile'];
-                    $ivPanelLow = strtolower($interview['panel'] ?? '');
-                    $ivUserInfo = $userInfoByUid->get($interview['uid']);
-                    $ivFullName = $ivUserInfo ? trim(($ivUserInfo->first_name ?? '') . ' ' . ($ivUserInfo->second_name ?? '')) : '';
-                @endphp
-                <tr class="dq-row"
-                    data-iid="{{ $interview['iid'] }}"
-                    data-uid="{{ $interview['uid'] }}"
-                    data-panel="{{ $ivPanelLow }}"
-                    data-tier="{{ $ivTier }}"
-                    data-score="{{ $ivSc !== null ? $ivSc : '' }}"
-                    data-bad-quality="{{ $interview['is_bad_quality'] ? '1' : '0' }}">
-                    <td class="dq-td" style="text-align:center;vertical-align:middle;">
-                        @if(!$interview['is_bad_quality'])
-                            <input type="checkbox" class="iv-row-chk" data-iid="{{ $interview['iid'] }}" onclick="syncBulkBadQualityBar()">
-                        @endif
-                    </td>
-                    <td class="dq-td" style="font-weight:600;">{{ $interview['iid'] }}</td>
-                    <td class="dq-td dq-td-mono">
-                        @if(($interview['panel'] ?? '') === 'Interactive')
-                            <a href="{{ url('user/' . $interview['uid']) }}" target="_blank" rel="noopener" class="dq-uid-link">{{ $interview['uid'] }}</a>
-                        @else
-                            {{ $interview['uid'] }}
-                        @endif
-                    </td>
-                    <td class="dq-td">{{ $ivFullName ?: '—' }}</td>
-                    <td class="dq-td" style="color:oklch(45% 0.02 250);font-size:12px;">{{ $ivUserInfo->email ?? '—' }}</td>
-                    <td class="dq-td dq-td-panel">{{ $interview['panel'] ?? '—' }}</td>
-                    <td class="dq-td">
-                        @if($ivSc !== null)
-                            <div class="dq-score-ring" style="--ring-pct:{{ $ivSc }};--ring-color:{{ $ivRingColor }};">
-                                <span class="dq-score-ring-label" style="color:{{ $ivRingColor }};">{{ $ivSc }}</span>
-                            </div>
-                        @else
-                            <span style="color:oklch(55% 0.02 250);font-size:13px;">—</span>
-                        @endif
-                    </td>
-                    <td class="dq-td">
-                        <div class="{{ $ivStatoCls }}">{{ mb_strtoupper($interview['rating_label'] ?? 'N/D', 'UTF-8') }}</div>
-                    </td>
-                    <td class="dq-td" style="text-align:center;vertical-align:middle;">
-                        @if($interview['is_bad_quality'])
-                            <span class="dq-badge-badquality" title="Bad Quality — segnalata da {{ optional($interview['flag_meta'])->flagged_by ?? 'N/D' }}">Segnalata</span>
-                            <button type="button" class="dq-bq-btn dq-bq-btn--unflag"
-                                    onclick="toggleBadQuality(this, '{{ $interview['iid'] }}', false)">Ripristina</button>
-                        @else
-                            <button type="button" class="dq-bq-btn dq-bq-btn--flag"
-                                    onclick="toggleBadQuality(this, '{{ $interview['iid'] }}', true)">Segnala</button>
-                        @endif
-                    </td>
-                    <td class="dq-td" style="text-align:center;vertical-align:middle;padding:0 12px;">
-                        <button type="button" class="dq-info-btn"
-                            data-bs-toggle="popover"
-                            data-bs-trigger="hover focus"
-                            data-bs-placement="left"
-                            data-fq-mot="{{ json_encode($ivMotData) }}">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
-                        </button>
-                    </td>
-                </tr>
-                @endforeach
-                </tbody>
-            </table>
-        </div>
-        <div class="dq-table-footer" id="iv-count">
-            {{ $totalInterviews - $badQualityCount }} complete
-            @if($badQualityCount > 0)
-                <span style="color:oklch(48% 0.16 25);">({{ $badQualityCount }} bad quality)</span>
-            @endif
-        </div>
-        @else
-        <div style="padding:24px;color:oklch(55% 0.02 250);font-style:italic;">Nessuna intervista completa trovata.</div>
-        @endif
-    </section>
-
-    <!-- ============================================================
-         3. CONTROLLO DOMANDE APERTE
-         ============================================================ -->
-    <section id="sez-open" class="dq-card dq-section" style="animation-delay:.14s;">
-        <div class="dq-card-header dq-border-red">
-            <div class="dq-header-left">
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="oklch(45% 0.14 25)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4"/><path d="M12 17h.01"/><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/></svg>
-                <div>
-                    <div class="dq-section-title">Controllo domande aperte</div>
-                    <div style="font-size:12px;color:oklch(45% 0.02 250);margin-top:2px;">Risposte segnalate per probabilità di risposta non autentica</div>
-                </div>
-            </div>
-            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-                <input id="flt-open-search" placeholder="Cerca ID / UID…" class="dq-filter-input">
-                <select id="flt-open-panel" class="dq-filter-select">
-                    <option value="">Tutti i panel</option>
-                    @foreach($uniquePanels as $p)
-                    <option value="{{ strtolower($p) }}">{{ $p }}</option>
-                    @endforeach
-                </select>
-                <button id="flt-open-all" class="dq-btn dq-btn-outline">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-                    Mostra tutte
-                </button>
-                <button class="dq-btn dq-btn-outline-red" onclick="exportCsv('tbl-open', ['ID','UID','Panel','Codice','Risposta','Fake%'])">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                    Esporta CSV
-                </button>
-            </div>
-        </div>
-
-        @if(count($allOpenRows) > 0)
-        <div class="dq-table-scroll">
-            <table id="tbl-open" class="dq-table" style="min-width:820px;">
-                <thead class="dq-thead">
-                    <tr>
-                        <th class="dq-th">ID</th>
-                        <th class="dq-th">UID</th>
-                        <th class="dq-th">Panel</th>
-                        <th class="dq-th">Codice</th>
-                        <th class="dq-th">Risposta</th>
-                        <th class="dq-th" style="text-align:right;">Fake %</th>
-                        <th class="dq-th" style="width:32px;"></th>
-                    </tr>
-                </thead>
-                <tbody>
-                @foreach($allOpenRows as $index => $open)
-                @php
-                    $modalId     = "modalOpen_{$open['iid']}_{$index}";
-                    $iidStats    = $openFakeByIid[$open['iid']] ?? null;
-                    $iFake       = $iidStats['fake']  ?? 0;
-                    $iTotal      = $iidStats['total'] ?? 0;
-                    $iPct        = $iTotal > 0 ? round($iFake / $iTotal * 100) : 0;
-                    $fakeCls     = $iPct >= 50 ? 'dq-fake-high' : 'dq-fake-low';
-                    $openPanelLow = strtolower($open['panel'] ?? '');
-                    $isRowFake   = !empty($open['isFake']);
-                @endphp
-                <tr class="dq-row"
-                    data-iid="{{ $open['iid'] }}"
-                    data-uid="{{ $open['uid'] }}"
-                    data-panel="{{ $openPanelLow }}"
-                    data-fake="{{ $isRowFake ? '1' : '0' }}"
-                    @if(!$isRowFake) style="display:none;" @endif>
-                    <td class="dq-td" style="font-weight:600;padding:12px 16px;">{{ $open['iid'] }}</td>
-                    <td class="dq-td dq-td-mono" style="padding:12px 16px;">
-                        @if(($open['panel'] ?? '') === 'Interactive')
-                            <a href="{{ url('user/' . $open['uid']) }}" target="_blank" rel="noopener" class="dq-uid-link">{{ $open['uid'] }}</a>
-                        @else
-                            {{ $open['uid'] }}
-                        @endif
-                    </td>
-                    <td class="dq-td" style="color:oklch(40% 0.02 250);padding:12px 16px;">{{ $open['panel'] }}</td>
-                    <td class="dq-td" style="padding:12px 16px;">
-                        <span class="fq-codice-pop"
-                              data-codice="{{ $open['codice'] }}"
-                              data-qtext="{{ $open['tooltip'] }}"
-                              style="font-family:'SF Mono',Consolas,monospace;font-size:12px;color:oklch(45% 0.02 250);cursor:pointer;text-decoration:underline dotted #aaa;text-underline-offset:3px;">
-                            {{ $open['codice'] }}
-                        </span>
-                    </td>
-                    <td class="dq-td" style="padding:12px 16px;">
-                        <span class="dq-response-cell">{{ $open['openResponse'] }}</span>
-                    </td>
-                    <td class="dq-td" style="text-align:right;padding:12px 16px;">
-                        <span class="dq-fake-badge {{ $fakeCls }}">{{ $iPct }}%</span>
-                    </td>
-                    <td class="dq-td" style="padding:12px 16px;">
-                        <button class="dq-info-btn" data-bs-toggle="modal" data-bs-target="#{{ $modalId }}"
-                                style="color:oklch(50% 0.08 80);">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-                        </button>
-                    </td>
-                </tr>
-                @endforeach
-                </tbody>
-            </table>
-        </div>
-
-        <div class="dq-table-footer">
-            <span id="open-count-label">{{ count($fakeOpenRows) }} sospette</span>
-            <span style="color:oklch(65% 0.02 250);margin:0 6px;">/</span>
-            <span style="color:oklch(55% 0.02 250);">{{ $openTotalCount }} totali</span>
-            @if($openTotalCount > count($allOpenRows))
-                <span style="color:oklch(55% 0.02 250);font-size:.78em;margin-left:.4rem;">(visualizzate {{ count($allOpenRows) }})</span>
-            @endif
-        </div>
-        @else
-        <div style="padding:24px;color:oklch(55% 0.02 250);font-style:italic;">Nessuna risposta aperta disponibile.</div>
-        @endif
-    </section>
-
-    <!-- ============================================================
-         4+5. LOI + GRIGLIA — affiancate
-         ============================================================ -->
-    <div class="dq-side-by-side">
-
-        <section id="sez-loi" class="dq-card dq-section" style="animation-delay:.20s;">
-            <div class="dq-card-header dq-border-amber">
-                <div class="dq-header-left">
-                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="oklch(45% 0.12 80)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-                    <div>
-                        <div class="dq-section-title">Controllo LOI</div>
-                        <div style="font-size:12px;color:oklch(45% 0.02 250);margin-top:2px;">
-                            Durata mediana: <strong>{{ $loiObsMedianFmt }}</strong>
-                        </div>
-                    </div>
-                </div>
-                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                    <input id="flt-loi-search" placeholder="Cerca ID…" class="dq-filter-input" style="width:130px;">
-                    <button id="flt-loi-btn" class="dq-btn dq-btn-outline" style="font-size:12px;padding:6px 10px;">
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
-                        Meno di metà del tempo tipico
-                    </button>
-                    <button id="flt-loi-sort" class="dq-btn dq-btn-amber" style="font-size:12px;padding:6px 10px;">
-                        LOI &darr;
-                    </button>
-                </div>
-            </div>
-
-            @if(count($loiData) > 0)
-            <div class="dq-table-scroll">
-                <table id="tbl-loi" class="dq-table">
-                    <thead class="dq-thead">
-                        <tr>
-                            <th class="dq-th">ID</th>
-                            <th class="dq-th">UID</th>
-                            <th class="dq-th">LOI</th>
-                            <th class="dq-th">Tempo tipico</th>
-                            <th class="dq-th">Valutazione</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                    @foreach($loiData as $item)
-                    @php
-                        $lIid        = $item['iid'];
-                        $lIv      = $ivByIid[$lIid] ?? [];
-                        $lSpeed   = $lIv['speed'] ?? null;
-                        $lSec     = $loiSecByIid[$lIid] ?? 0;
-                        $lLoss    = collect($lIv['losses'] ?? [])->firstWhere('area', 'Durata');
-                        $lPoints  = $lLoss['points'] ?? 0;
-                        $lBadge   = $lSpeed === null ? ['bg-secondary', 'Non valutabile']
-                                  : ($lPoints === 0 ? ['bg-success', 'Nella norma']
-                                  : ($lPoints < 30 ? ['bg-warning text-dark', 'Veloce'] : ['bg-danger', 'Molto veloce']));
-                        $lLoiInfo = json_encode([
-                            'actual'  => $fmtLoi($lSec),
-                            'typical' => $lSpeed ? $fmtLoi(round($lSpeed['expected'])) : null,
-                            'pct'     => $lSpeed ? round($lSpeed['ratio'] * 100) . '%' : null,
-                            'points'  => $lPoints,
-                        ], JSON_UNESCAPED_UNICODE);
-                    @endphp
-                    <tr class="dq-row"
-                        data-iid="{{ $lIid }}"
-                        data-uid="{{ $item['uid'] }}"
-                        data-ratio="{{ $lSpeed['ratio'] ?? '' }}"
-                        data-loi-sec="{{ $lSec }}">
-                        <td class="dq-td" style="font-weight:600;padding:10px 14px;">{{ $lIid }}</td>
-                        <td class="dq-td dq-td-mono" style="padding:10px 14px;">
-                            @php $lPanel = $item['panel'] ?? ''; @endphp
-                            <span class="dq-panel-badge {{ $lPanel === 'Interactive' ? 'dq-panel-badge-in' : 'dq-panel-badge-out' }}"
-                                  data-bs-toggle="tooltip" data-bs-title="{{ $lPanel ?: '—' }}">
-                                @if($lPanel === 'Interactive')
-                                    <i class="bi bi-person-fill"></i>
-                                @else
-                                    <i class="bi bi-globe"></i>
-                                @endif
-                            </span>
-                            @if($lPanel === 'Interactive')
-                                <a href="{{ url('user/' . $item['uid']) }}" target="_blank" rel="noopener" class="dq-uid-link">{{ $item['uid'] }}</a>
-                            @else
-                                {{ $item['uid'] }}
-                            @endif
-                        </td>
-                        <td class="dq-td" style="font-variant-numeric:tabular-nums;padding:10px 14px;">{{ $item['loi'] }}</td>
-                        <td class="dq-td" style="font-variant-numeric:tabular-nums;padding:10px 14px;color:oklch(50% 0.02 250);">{{ $lSpeed ? $fmtLoi(round($lSpeed['expected'])) : '—' }}</td>
-                        <td class="dq-td" style="padding:10px 14px;">
-                            <span class="badge {{ $lBadge[0] }} dq-loi-badge" data-loi-info='{{ $lLoiInfo }}' style="cursor:pointer;font-size:11px;">{{ $lBadge[1] }}</span>
-                        </td>
-                    </tr>
-                    @endforeach
-                    </tbody>
-                </table>
-            </div>
-            @else
-            <div style="padding:24px;color:oklch(55% 0.02 250);font-style:italic;">Nessun dato LOI disponibile.</div>
-            @endif
+    <div class="fq-grid">
+        <section class="fq-card">
+            <h2>Come sono distribuiti i voti</h2>
+            <p class="fq-note">Clicca una colonna per vedere quelle interviste.</p>
+            <div id="fqScores" class="fq-chart"></div>
         </section>
-
-        <section id="sez-griglia" class="dq-card dq-section" style="animation-delay:.26s;">
-            <div class="dq-card-header dq-border-green">
-                <div class="dq-header-left">
-                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="oklch(45% 0.12 145)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-                    <div><div class="dq-section-title">Qualità griglie</div><div style="font-size:12px;color:oklch(45% 0.02 250);margin-top:2px;">Interviste con la stessa risposta su tutte le righe</div></div>
-                </div>
-                <input id="flt-scale-search" placeholder="Cerca ID…" class="dq-filter-input" style="width:130px;">
-            </div>
-
-            @if(count($gridRows) > 0)
-            <div class="dq-table-scroll">
-                <table id="tbl-scale" class="dq-table">
-                    <thead class="dq-thead">
-                        <tr>
-                            <th class="dq-th">ID</th>
-                            <th class="dq-th">UID</th>
-                            <th class="dq-th">Tutte uguali</th>
-                            <th class="dq-th">Domande</th>
-                            <th class="dq-th">Punti</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                    @foreach($gridRows as $gRow)
-                    @php $gLoss = collect($gRow['losses'])->firstWhere('area', 'Griglie'); @endphp
-                    <tr class="dq-row" data-iid="{{ $gRow['iid'] }}" data-uid="{{ $gRow['uid'] }}">
-                        <td class="dq-td" style="font-weight:600;padding:10px 14px;">{{ $gRow['iid'] }}</td>
-                        <td class="dq-td dq-td-mono" style="padding:10px 14px;">
-                            @if(($gRow['panel'] ?? '') === 'Interactive')
-                                <a href="{{ url('user/' . $gRow['uid']) }}" target="_blank" rel="noopener" class="dq-uid-link">{{ $gRow['uid'] }}</a>
-                            @else
-                                {{ $gRow['uid'] }}
-                            @endif
-                        </td>
-                        <td class="dq-td" style="padding:10px 14px;white-space:nowrap;"><strong>{{ $gRow['grid']['same'] }}</strong> su {{ $gRow['grid']['counted'] }}</td>
-                        <td class="dq-td" style="padding:10px 14px;font-size:12px;overflow-wrap:anywhere;">{{ implode(', ', array_map(fn($q) => $questionMap[$q]['code'] ?? $q, $gRow['grid']['questions'])) }}</td>
-                        <td class="dq-td {{ $gLoss ? 'dq-text-red' : '' }}" style="padding:10px 14px;white-space:nowrap;">{{ $gLoss ? '−' . $gLoss['points'] : '0' }}</td>
-                    </tr>
-                    @endforeach
-                    </tbody>
-                </table>
-            </div>
-            @else
-            <div style="padding:24px;color:oklch(55% 0.02 250);font-style:italic;">Nessuna griglia compilata con una sola risposta.</div>
-            @endif
+        <section class="fq-card">
+            <h2>Dove si perdono i punti</h2>
+            <p class="fq-note">Ogni intervista parte da 100. Clicca un problema per vedere chi lo ha.</p>
+            <div id="fqAreas" class="fq-areas"></div>
         </section>
+        <section class="fq-card fq-wide" id="fqDaysCard" hidden>
+            <h2>Qualità giorno per giorno</h2>
+            <p class="fq-note">Interviste completate ogni giorno, divise per esito. Clicca un giorno per aprirlo nell'elenco.</p>
+            <div id="fqDays" class="fq-chart"></div>
+        </section>
+        <section class="fq-card fq-wide" id="fqCompareCard" hidden>
+            <h2>Confronto fra panel</h2>
+            <p class="fq-note">Clicca un panel per vedere solo le sue interviste in tutta la pagina.</p>
+            <div id="fqCompare" class="fq-compare"></div>
+        </section>
+    </div>
 
-    </div><!-- /dq-side-by-side -->
+    <section class="fq-card" id="fqListCard">
+        <div class="fq-card-head">
+            <div>
+                <h2>Interviste</h2>
+                <p class="fq-note" id="fqListCount" aria-live="polite"></p>
+            </div>
+            <div class="fq-tools">
+                <select id="fqSort" class="fq-input" aria-label="Ordina">
+                    <option value="worst">Voto più basso</option>
+                    <option value="best">Voto più alto</option>
+                    <option value="recent">Più recenti</option>
+                    <option value="iid">Numero intervista</option>
+                </select>
+                <button type="button" class="fq-btn" id="fqCsv"><i class="bi bi-download" aria-hidden="true"></i> Scarica Excel (.csv)</button>
+            </div>
+        </div>
+        <div class="fq-filters">
+            <input type="search" id="fqSearch" class="fq-input" placeholder="Numero, UID, nome o email" aria-label="Filtra l'elenco">
+            <select id="fqArea" class="fq-input" aria-label="Problema">
+                <option value="">Qualsiasi problema</option>
+                <option value="Durata">Durata</option>
+                <option value="Aperte">Risposte aperte</option>
+                <option value="Griglie">Griglie</option>
+                <option value="Duplicati">Duplicati</option>
+            </select>
+            <select id="fqStanding" class="fq-input" aria-label="Situazione dell'utente"></select>
+            <div id="fqTiers" class="fq-seg" role="group" aria-label="Esito"></div>
+        </div>
+        <div id="fqChips" class="fq-chips"></div>
+        <div id="fqBulk" class="fq-bulk" hidden>
+            <b id="fqBulkCount"></b>
+            <button type="button" class="fq-btn fq-btn-hot" id="fqBulkFlag">Segnala come Bad Quality</button>
+            <button type="button" class="fq-btn" id="fqBulkClear">Annulla selezione</button>
+        </div>
+        <div id="fqList" class="fq-list"></div>
+    </section>
 
-</div><!-- /dq-sections -->
+    <section class="fq-card" id="fqDetails">
+        <div class="fq-tabs" role="tablist" aria-label="Dettagli per tipo di controllo">
+            <button type="button" role="tab" id="fqTab-open" aria-controls="fqPane" data-tab="open"><i class="bi bi-chat-left-text" aria-hidden="true"></i> Risposte aperte <em></em></button>
+            <button type="button" role="tab" id="fqTab-speed" aria-controls="fqPane" data-tab="speed"><i class="bi bi-stopwatch" aria-hidden="true"></i> Durata <em></em></button>
+            <button type="button" role="tab" id="fqTab-grid" aria-controls="fqPane" data-tab="grid"><i class="bi bi-grid-3x3" aria-hidden="true"></i> Griglie <em></em></button>
+        </div>
+        <div id="fqPane" role="tabpanel" class="fq-pane"></div>
+    </section>
+
+    {{-- Ricorda il filtro attivo quando l'elenco non e' sullo schermo --}}
+    <div id="fqFloat" class="fq-float" hidden>
+        <span id="fqFloatText"></span>
+        <button type="button" id="fqFloatGo">Vai all'elenco</button>
+        <button type="button" id="fqFloatClear">Togli i filtri</button>
+    </div>
+</div>
 
 </div><!-- /container field-control-container -->
 
-{{-- Modali risposta aperta — fuori da ogni card/transform/overflow --}}
-@foreach($allOpenRows as $index => $open)
-@php
-    $modalId = "modalOpen_{$open['iid']}_{$index}";
-    $mCat    = $open['category'] ?? 'weak';
-    $mReason = $open['reason']   ?? '—';
-    $mBadge  = $mCat === 'strong' ? 'danger' : ($mCat === 'medium' ? 'warning text-dark' : 'secondary');
-    $mLabel  = $mCat === 'strong' ? 'Forte'  : ($mCat === 'medium' ? 'Medio' : 'Debole');
-@endphp
-<div class="modal fade" id="{{ $modalId }}" tabindex="-1" aria-labelledby="{{ $modalId }}Label" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-scrollable">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title" id="{{ $modalId }}Label">Risposta Aperta — IID {{ $open['iid'] }}</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <div class="modal-body">
-                <p><strong>Testo:</strong></p>
-                <p>{{ $open['openResponse'] }}</p>
-                @if(!empty($open['isFake']) && $open['isFake'] === true)
-                <div class="alert alert-light border py-2 px-3 mb-2" style="font-size:0.85em">
-                    <strong>Classificazione:</strong>
-                    <span class="badge bg-{{ $mBadge }} ms-1">{{ $mLabel }}</span>
-                    &nbsp;<span class="text-muted">{{ $mReason }}</span>
-                </div>
-                @endif
-                <hr/>
-                <div class="d-grid gap-2">
-                    <button class="btn" style="background-color:white;color:black;border:1px solid #ccc"
-                        onclick="addToWhiteList('{{ $open['openResponse'] }}')">
-                        Aggiungi a Whitelist
-                    </button>
-                    <button class="btn" style="background-color:black;color:white;border:1px solid #000"
-                        onclick="addToBlackList('{{ $open['openResponse'] }}')">
-                        Aggiungi a Blacklist
-                    </button>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Chiudi</button>
-            </div>
-        </div>
-    </div>
-</div>
-@endforeach
-
+<script type="application/json" id="fqData">{!! json_encode($payload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE) !!}</script>
 @endsection
 
 @section('scripts')
 @include('partials.field-toolbar-scripts')
+<script src="https://cdn.jsdelivr.net/npm/echarts@6/dist/echarts.min.js"></script>
 <script src="{{ asset('js/similarity.js') }}?v={{ @filemtime(public_path('js/similarity.js')) }}"></script>
-
-<script>
-function toggleBadQuality(btn, iid, flag) {
-    var url = flag
-        ? '{{ route("fieldQuality.badQuality.flag") }}'
-        : '{{ route("fieldQuality.badQuality.unflag") }}';
-
-    btn.disabled = true;
-    btn.style.opacity = '.5';
-
-    fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
-        body: JSON.stringify({ prj: '{{ $prj }}', sid: '{{ $sid }}', iid: iid })
-    })
-    .then(function(r) { return r.json(); })
-    .then(function(d) {
-        if (d.success) {
-            location.reload();
-        } else {
-            btn.disabled = false;
-            btn.style.opacity = '1';
-            alert(d.error || 'Operazione non riuscita.');
-        }
-    })
-    .catch(function() {
-        btn.disabled = false;
-        btn.style.opacity = '1';
-        alert('Errore di rete.');
-    });
-}
-
-function toggleSelectAllBadQuality(el) {
-    document.querySelectorAll('#tbl-interviews tbody tr').forEach(function (row) {
-        if (row.style.display === 'none') return;
-        var chk = row.querySelector('.iv-row-chk');
-        if (chk) chk.checked = el.checked;
-    });
-    syncBulkBadQualityBar();
-}
-
-function syncBulkBadQualityBar() {
-    var checked = document.querySelectorAll('#tbl-interviews tbody .iv-row-chk:checked');
-    var bar = document.getElementById('iv-bulk-bar');
-    var count = document.getElementById('iv-bulk-count');
-    if (checked.length > 0) {
-        bar.style.display = 'flex';
-        count.textContent = checked.length + ' selezionate';
-    } else {
-        bar.style.display = 'none';
-    }
-}
-
-function bulkFlagBadQuality() {
-    var checked = document.querySelectorAll('#tbl-interviews tbody .iv-row-chk:checked');
-    if (checked.length === 0) return;
-
-    var iids = Array.from(checked).map(function (chk) { return chk.dataset.iid; });
-    if (!confirm('Segnalare ' + iids.length + ' interviste come Bad Quality?')) return;
-
-    var btn = document.querySelector('#iv-bulk-bar button');
-    btn.disabled = true;
-    btn.style.opacity = '.5';
-
-    fetch('{{ route("fieldQuality.badQuality.flagBulk") }}', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
-        body: JSON.stringify({ prj: '{{ $prj }}', sid: '{{ $sid }}', iids: iids })
-    })
-    .then(function(r) { return r.json(); })
-    .then(function(d) {
-        if (d.failed > 0) {
-            var errors = d.results.filter(function (r) { return !r.success; })
-                .map(function (r) { return r.iid + ': ' + r.error; }).join('\n');
-            alert(d.flagged + ' segnalate, ' + d.failed + ' fallite:\n' + errors);
-        }
-        location.reload();
-    })
-    .catch(function() {
-        btn.disabled = false;
-        btn.style.opacity = '1';
-        alert('Errore di rete.');
-    });
-}
-
-document.addEventListener('DOMContentLoaded', function () {
-
-    /* ---- Dropdown navbar (workaround AdminKit app.js conflict) ---- */
-    (function initDropdowns() {
-        var toggles = document.querySelectorAll('.custom-navbar [data-bs-toggle="dropdown"]');
-        toggles.forEach(function (toggleEl) {
-            var instance = bootstrap.Dropdown.getOrCreateInstance(toggleEl);
-            toggleEl.addEventListener('click', function (event) {
-                event.preventDefault();
-                event.stopPropagation();
-                toggles.forEach(function (other) {
-                    if (other !== toggleEl) {
-                        var otherInst = bootstrap.Dropdown.getInstance(other);
-                        if (otherInst) otherInst.hide();
-                    }
-                });
-                var menu = toggleEl.nextElementSibling;
-                if (menu && menu.classList.contains('show')) {
-                    instance.hide();
-                } else {
-                    instance.show();
-                }
-            });
-        });
-        document.addEventListener('click', function (event) {
-            if (!event.target.closest('.custom-navbar .dropdown')) {
-                toggles.forEach(function (toggleEl) {
-                    var inst = bootstrap.Dropdown.getInstance(toggleEl);
-                    if (inst) inst.hide();
-                });
-            }
-        });
-    })();
-
-    /* ---- Tooltip semplici ---- */
-    document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function (el) {
-        new bootstrap.Tooltip(el, { trigger: 'hover focus' });
-    });
-
-    /* ---- Popover card Durate LOI ---- */
-    var _loiPopContent = {
-        obs: {
-            title: 'Durata mediana',
-            body: '<div style="padding:6px 2px;font-size:12px;line-height:1.6;">'
-                + 'Metà delle interviste dura meno, metà di più.<br><br>'
-                + 'Per il voto ogni intervista è confrontata con chi ha fatto un numero simile di domande.'
-                + '</div>',
-        },
-    };
-    document.querySelectorAll('.dq-loi-info-pop').forEach(function (el) {
-        var key = el.dataset.loiKey;
-        var cfg = _loiPopContent[key];
-        if (!cfg) return;
-        new bootstrap.Popover(el, {
-            html: true,
-            trigger: 'hover focus',
-            placement: 'top',
-            sanitize: false,
-            title: '<span style="font-size:.8rem;font-weight:600;">' + cfg.title + '</span>',
-            content: cfg.body,
-        });
-    });
-
-    /* ---- Popover codice domanda ---- */
-    document.querySelectorAll('.fq-codice-pop').forEach(function (el) {
-        new bootstrap.Popover(el, {
-            html: true,
-            trigger: 'hover focus',
-            placement: 'auto',
-            sanitize: false,
-            title: '<span style="font-size:.8rem;font-weight:600">' + el.dataset.codice + '</span>'
-                 + (el.dataset.qid ? '<span style="font-size:.75rem;color:#888;font-weight:400;margin-left:6px">#' + el.dataset.qid + '</span>' : ''),
-            content: '<span style="font-size:.78rem;color:#555">' + el.dataset.qtext + '</span>',
-        });
-    });
-
-    /* ---- Popover motivazioni interviste (hover) ---- */
-    document.querySelectorAll('.dq-info-btn[data-fq-mot]').forEach(function (el) {
-        var items = [];
-        try { items = JSON.parse(el.dataset.fqMot || '[]'); } catch(e) {}
-
-        var labelColor = { Aperte:'oklch(45% 0.12 255)', Griglie:'oklch(45% 0.12 145)', Durata:'oklch(45% 0.12 80)' };
-
-        var rows = items.map(function(item) {
-            var esc = (item.text || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-            var col = labelColor[item.label] || 'oklch(50% 0.02 250)';
-            return '<div style="display:flex;gap:10px;align-items:baseline;padding:5px 0;border-bottom:1px solid oklch(93% 0.006 250);">'
-                 + '<span style="font-size:10px;font-weight:700;color:' + col + ';text-transform:uppercase;min-width:64px;flex-shrink:0;">' + item.label + '</span>'
-                 + '<span style="font-size:12px;color:oklch(28% 0.02 250);line-height:1.5;">' + esc + '</span>'
-                 + '</div>';
-        }).join('');
-
-        var content = rows
-            ? '<div style="min-width:260px;max-width:340px;padding:2px 0;">' + rows + '</div>'
-            : '<span style="font-size:12px;color:oklch(55% 0.02 250);font-style:italic;">Nessun criterio disponibile</span>';
-
-        new bootstrap.Popover(el, {
-            html: true,
-            content: content,
-            trigger: 'hover focus',
-            placement: 'left',
-            title: '<span style="font-size:12px;font-weight:700;color:oklch(28% 0.02 250);">Perché questo voto</span>',
-            sanitize: false
-        });
-    });
-
-    /* ---- Popover valutazione LOI ---- */
-    document.querySelectorAll('.dq-loi-badge').forEach(function (el) {
-        var d = {};
-        try { d = JSON.parse(el.dataset.loiInfo || '{}'); } catch(e) {}
-
-        var rows = [['Durata', d.actual]];
-        if (d.typical) { rows.push(['Tempo tipico', d.typical], ['Rispetto al tipico', d.pct], ['Punti tolti', d.points]); }
-        else { rows.push(['Voto', 'Mancano i dati per un confronto']); }
-
-        var html = rows.map(function(r) {
-            return '<div style="display:flex;gap:8px;padding:3px 0;border-bottom:1px solid oklch(93% 0.006 250);">'
-                + '<span style="font-size:11px;color:oklch(50% 0.02 250);min-width:130px;flex-shrink:0;">' + r[0] + '</span>'
-                + '<span style="font-size:11px;color:oklch(22% 0.02 250);font-weight:500;">' + r[1] + '</span>'
-                + '</div>';
-        }).join('');
-        var content = '<div style="min-width:260px;max-width:340px;padding:2px 0;">' + html + '</div>';
-
-        new bootstrap.Popover(el, {
-            html:      true,
-            content:   content,
-            trigger:   'hover focus',
-            placement: 'left',
-            title:     '<span style="font-size:12px;font-weight:700;color:oklch(28% 0.02 250);">Dettaglio durata</span>',
-            sanitize:  false,
-        });
-    });
-
-    /* ================================================================
-       FILTRI
-       ================================================================ */
-
-    function filterRows(tableId, testFn) {
-        var visible = 0;
-        document.querySelectorAll('#' + tableId + ' tbody tr:not(.modal)').forEach(function (row) {
-            if (row.classList.contains('modal') || row.closest('.modal')) return;
-            var show = testFn(row);
-            row.style.display = show ? '' : 'none';
-            if (show) visible++;
-        });
-        return visible;
-    }
-
-    function iidUidMatch(row, q) {
-        if (!q) return true;
-        return (row.dataset.iid || '').toLowerCase().includes(q)
-            || (row.dataset.uid || '').toLowerCase().includes(q);
-    }
-
-    /* -- Lista interviste -- */
-    var fltIvSearch   = document.getElementById('flt-iv-search');
-    var fltIvPanel    = document.getElementById('flt-iv-panel');
-    var fltIvTier     = document.getElementById('flt-iv-tier');
-    var fltIvScoreMax = document.getElementById('flt-iv-score-max');
-    var ivCount       = document.getElementById('iv-count');
-
-    function applyIvFilter() {
-        var q  = (fltIvSearch   ? fltIvSearch.value.trim().toLowerCase() : '');
-        var p  = (fltIvPanel    ? fltIvPanel.value.toLowerCase()  : '');
-        var t  = (fltIvTier     ? fltIvTier.value.toLowerCase()   : '');
-        var sm = (fltIvScoreMax && fltIvScoreMax.value !== '') ? parseFloat(fltIvScoreMax.value) : null;
-        var n = filterRows('tbl-interviews', function (row) {
-            var rowScore = row.dataset.score !== '' ? parseFloat(row.dataset.score) : null;
-            return iidUidMatch(row, q)
-                && (!p || (row.dataset.panel || '') === p)
-                && (!t || (row.dataset.tier  || '') === t)
-                && (sm === null || (rowScore !== null && rowScore <= sm));
-        });
-        if (ivCount) {
-            var bqVisible = document.querySelectorAll('#tbl-interviews tbody tr[data-bad-quality="1"]:not([style*="display: none"])').length;
-            var complete = n - bqVisible;
-            ivCount.textContent = complete + ' complete' + (bqVisible > 0 ? ' (' + bqVisible + ' bad quality)' : '');
-        }
-    }
-    if (fltIvSearch)   fltIvSearch.addEventListener('input', applyIvFilter);
-    if (fltIvPanel)    fltIvPanel.addEventListener('change', applyIvFilter);
-    if (fltIvTier)     fltIvTier.addEventListener('change', applyIvFilter);
-    if (fltIvScoreMax) fltIvScoreMax.addEventListener('input', applyIvFilter);
-
-    /* -- LOI: filtro sotto-soglia + ricerca + ordinamento -- */
-    var loiActive = false;
-    var loiSortDir = 'desc';
-    var loiBtn     = document.getElementById('flt-loi-btn');
-    var loiSort    = document.getElementById('flt-loi-sort');
-    var loiSearch  = document.getElementById('flt-loi-search');
-
-    function applyLoiFilter() {
-        var q = (loiSearch ? loiSearch.value.trim().toLowerCase() : '');
-        filterRows('tbl-loi', function (row) {
-            return iidUidMatch(row, q)
-                && (!loiActive || (parseFloat(row.dataset.ratio) < 0.5));
-        });
-    }
-    function sortLoi() {
-        var tbody = document.querySelector('#tbl-loi tbody');
-        if (!tbody) return;
-        var rows = Array.from(tbody.querySelectorAll('tr'));
-        rows.sort(function (a, b) {
-            var sa = parseInt(a.dataset.loiSec) || 0;
-            var sb = parseInt(b.dataset.loiSec) || 0;
-            return loiSortDir === 'desc' ? sb - sa : sa - sb;
-        });
-        rows.forEach(function (r) { tbody.appendChild(r); });
-    }
-    if (loiBtn) {
-        loiBtn.addEventListener('click', function () {
-            loiActive = !loiActive;
-            loiBtn.style.background    = loiActive ? 'oklch(55% 0.10 80)' : '';
-            loiBtn.style.color         = loiActive ? '#fff' : '';
-            loiBtn.style.borderColor   = loiActive ? 'oklch(55% 0.10 80)' : '';
-            applyLoiFilter();
-        });
-    }
-    if (loiSort) {
-        loiSort.addEventListener('click', function () {
-            loiSortDir = loiSortDir === 'desc' ? 'asc' : 'desc';
-            loiSort.textContent = 'Ordina per LOI ' + (loiSortDir === 'desc' ? '↓' : '↑');
-            sortLoi();
-        });
-    }
-    if (loiSearch) loiSearch.addEventListener('input', applyLoiFilter);
-
-    /* -- Domande aperte: toggle tutte / solo sospette -- */
-    var fltOpenAll  = document.getElementById('flt-open-all');
-    var openShowAll = false;
-    var fltOpenSearch = document.getElementById('flt-open-search');
-    function applyOpenVisibility() {
-        var p = fltOpenPanel ? fltOpenPanel.value.toLowerCase() : '';
-        var q = fltOpenSearch ? fltOpenSearch.value.toLowerCase() : '';
-        var rows = document.querySelectorAll('#tbl-open tbody tr');
-        var visible = 0;
-        rows.forEach(function(row) {
-            var isFake   = row.dataset.fake === '1';
-            var panelOk  = !p || (row.dataset.panel || '') === p;
-            var searchOk = !q || (row.dataset.iid || '').toLowerCase().includes(q)
-                               || (row.dataset.uid || '').toLowerCase().includes(q);
-            var show     = (openShowAll || isFake) && panelOk && searchOk;
-            row.style.display = show ? '' : 'none';
-            if (show) visible++;
-        });
-        var lbl = document.getElementById('open-count-label');
-        if (lbl) lbl.textContent = visible + (openShowAll ? ' risposte' : ' sospette');
-    }
-    if (fltOpenAll) {
-        fltOpenAll.addEventListener('click', function () {
-            openShowAll = !openShowAll;
-            fltOpenAll.innerHTML = openShowAll
-                ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg> Solo sospette'
-                : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> Mostra tutte';
-            applyOpenVisibility();
-        });
-    }
-
-    /* -- Domande aperte: filtro panel + ricerca -- */
-    var fltOpenPanel = document.getElementById('flt-open-panel');
-    if (fltOpenPanel) fltOpenPanel.addEventListener('change', applyOpenVisibility);
-    if (fltOpenSearch) fltOpenSearch.addEventListener('input', applyOpenVisibility);
-
-    /* -- Scale: ricerca -- */
-    var fltScaleSearch = document.getElementById('flt-scale-search');
-    if (fltScaleSearch) {
-        fltScaleSearch.addEventListener('input', function () {
-            var q = fltScaleSearch.value.trim().toLowerCase();
-            filterRows('tbl-scale', function (row) { return iidUidMatch(row, q); });
-        });
-    }
-
-    /* -- Auto-fill UID from URL param (e.g. coming from user profile) -- */
-    var urlUid = new URLSearchParams(window.location.search).get('uid');
-    if (urlUid && fltIvSearch) {
-        fltIvSearch.value = urlUid;
-        applyIvFilter();
-    }
-});
-
-/* ================================================================
-   EXPORT CSV
-   ================================================================ */
-function exportCsv(tableId, headers) {
-    var rows = [];
-    rows.push(headers.join(','));
-    document.querySelectorAll('#' + tableId + ' tbody tr').forEach(function (row) {
-        if (row.style.display === 'none') return;
-        if (row.closest('.modal')) return;
-        var cells = row.querySelectorAll('td');
-        var cols = [];
-        cells.forEach(function (td) {
-            var txt = td.innerText.replace(/\n/g,' ').replace(/,/g,' ').trim();
-            cols.push('"' + txt + '"');
-        });
-        if (cols.length > 0) rows.push(cols.join(','));
-    });
-    var csv  = rows.join('\n');
-    var blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    var url  = URL.createObjectURL(blob);
-    var a    = document.createElement('a');
-    a.href   = url;
-    a.download = tableId + '.csv';
-    a.click();
-    URL.revokeObjectURL(url);
-}
-
-/* ================================================================
-   WHITELIST / BLACKLIST
-   ================================================================ */
-function addToWhiteList(responseText) {
-    fetch("{{ route('fieldQuality.addToWhiteList') }}", {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
-        body: JSON.stringify({ text: responseText })
-    })
-    .then(res => res.json())
-    .then(data => {
-        if (data.success) { alert('Aggiunto alla whitelist!'); window.location.reload(); }
-        else              { alert('Errore: ' + data.message); }
-    })
-    .catch(() => alert('Errore durante l\'aggiunta alla whitelist.'));
-}
-
-function addToBlackList(responseText) {
-    fetch("{{ route('fieldQuality.addToBlackList') }}", {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': '{{ csrf_token() }}' },
-        body: JSON.stringify({ text: responseText })
-    })
-    .then(res => res.json())
-    .then(data => {
-        if (data.success) { alert('Aggiunto alla blacklist!'); window.location.reload(); }
-        else              { alert('Errore: ' + data.message); }
-    })
-    .catch(() => alert('Errore durante l\'aggiunta alla blacklist.'));
-}
-</script>
-
+<script src="{{ asset('js/fieldQuality.js') }}?v={{ @filemtime(public_path('js/fieldQuality.js')) }}"></script>
 @endsection
